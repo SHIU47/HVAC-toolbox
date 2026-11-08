@@ -3168,14 +3168,29 @@ setInterval(() => {
                 // 到 receptacle 頂 4.15 之間即 tap-off box 本體，見 buildAisleBusways()）→
                 // 黑色軟管自然垂落弧 → 機櫃背面置中 PDU 頂（y=pdu.yTop，x=櫃位∓0.05，z=±pdu.z，
                 // 沿用 E2 收斂終點）。每櫃每列 2 條（A/B）= 12×2×2 = 48 條。
-                const receptTopY = 4.15, receptBotY = 3.75, receptSegH = (receptTopY - receptBotY) / 5;
+                const receptBotY = 3.75; // twist-lock 連接器下緣 = 黑色軟管起點
                 const pduTopY = PDU.yTop;
                 // 使用者目視回報修正：busway 應在熱通道艙牆外側（冷通道/機櫃上空區），不應在艙內。
                 // 須與 buildAisleBusways() 的 BUS_OUTER_Z/BUS_INNER_Z 完全一致（艙牆 wallZ=0.90，
                 // 內緣 0.885；BUS_INNER_Z=1.10 距內緣 0.155 淨距，在艙外）。
                 const BUS_OUTER_Z = 1.35, BUS_INNER_Z = 1.10;
 
-                const receptRedMatrices = [], receptWhiteMatrices = [], plugMatrices = [];
+                const cordMatrices = [], connBlueMatrices = [], connRedMatrices = [], connRingMatrices = [], plugMatrices = [];
+                if (!this.materials.connBlue) {
+                    this.materials.connBlue = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45 });
+                    this.materials.connRed = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
+                }
+                // 插接箱底部電纜固定頭 y（與 buildAisleBusways：buswayY 4.35 − 半高 0.06 − 0.012 − 箱高 0.17 − 固定頭 0.02）
+                const plugGlandBotY = 4.35 - 0.06 - 0.012 - 0.17 - 0.02;
+                const pushSeg = (arr, a, b) => {
+                    const d = new THREE.Object3D();
+                    const dir = b.clone().sub(a);
+                    d.position.copy(a).add(b).multiplyScalar(0.5);
+                    d.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+                    d.scale.set(1, dir.length(), 1);
+                    d.updateMatrix();
+                    arr.push(d.matrix.clone());
+                };
                 const buildWhipHoseGeo = (busZ, pduZ, plugDx) => {
                     const curve = new THREE.CatmullRomCurve3([
                         new THREE.Vector3(0, receptBotY, busZ),
@@ -3204,12 +3219,12 @@ setInterval(() => {
                             { busZ: outerZ, hoseArr: row.outerHoseArr, plugDx: -0.05 }, // A-feed（藍）
                             { busZ: innerZ, hoseArr: row.innerHoseArr, plugDx: 0.05 },  // B-feed（紅）
                         ].forEach(feed => {
-                            // 紅白條紋 receptacle（5 節，紅3白2交替，紅頭尾），懸掛於對應 busway 的
-                            // tap-off box 正下方（x=rackX，z=該 busway 自身 z）
-                            for (let s = 0; s < 5; s++) {
-                                const sy = receptTopY - (s + 0.5) * receptSegH;
-                                this.pushInstMatrix(s % 2 === 0 ? receptRedMatrices : receptWhiteMatrices, rackX, sy, feed.busZ);
-                            }
+                            // 插接箱電纜：由 plug-in 固定頭（x 經 _busPlugX 避開橫擔）垂降至 twist-lock 連接器
+                            // （x=rackX），連接器下接原有黑色軟管至 PDU。A-feed 藍、B-feed 紅。
+                            const plugX = this._busPlugX(rackX);
+                            pushSeg(cordMatrices, new THREE.Vector3(plugX, plugGlandBotY, feed.busZ), new THREE.Vector3(rackX, receptBotY + 0.05, feed.busZ));
+                            this.pushInstMatrix(feed.plugDx < 0 ? connBlueMatrices : connRedMatrices, rackX, receptBotY + 0.015, feed.busZ);
+                            this.pushInstMatrix(connRingMatrices, rackX, receptBotY + 0.055, feed.busZ);
                             // 黑色軟管（純 x=rackX 平移，本地座標已含收斂路徑）
                             this.pushInstMatrix(feed.hoseArr, rackX, 0, 0);
                             // 末端插頭（並排接入置中 PDU 頂）
@@ -3217,8 +3232,10 @@ setInterval(() => {
                         });
                     });
                 });
-                addInstMesh(powerTrayGroup, new THREE.CylinderGeometry(0.030, 0.030, receptSegH, 10), this.materials.receptRed, receptRedMatrices);
-                addInstMesh(powerTrayGroup, new THREE.CylinderGeometry(0.030, 0.030, receptSegH, 10), this.materials.receptWhite, receptWhiteMatrices);
+                addInstMesh(powerTrayGroup, new THREE.CylinderGeometry(0.011, 0.011, 1, 8), this.materials.whipHose, cordMatrices);
+                addInstMesh(powerTrayGroup, new THREE.CylinderGeometry(0.026, 0.024, 0.075, 12), this.materials.connBlue, connBlueMatrices);
+                addInstMesh(powerTrayGroup, new THREE.CylinderGeometry(0.026, 0.024, 0.075, 12), this.materials.connRed, connRedMatrices);
+                addInstMesh(powerTrayGroup, new THREE.CylinderGeometry(0.030, 0.030, 0.014, 12), this.materials.jbox, connRingMatrices);
                 addInstMesh(powerTrayGroup, hoseGeoAOuter, this.materials.whipHose, hoseMatAOuter);
                 addInstMesh(powerTrayGroup, hoseGeoAInner, this.materials.whipHose, hoseMatAInner);
                 addInstMesh(powerTrayGroup, hoseGeoBOuter, this.materials.whipHose, hoseMatBOuter);
@@ -3418,6 +3435,18 @@ setInterval(() => {
             // [0.87,2.88] 涵蓋 1.10/1.35），非原本的型式 B（艙內）。間距沿用 0.25。
             // BUS_OUTER_Z/BUS_INNER_Z 須與 buildOverheadTrays() 電力區段的 whip 收尾完全一致。
             // ============================================================================
+            // busway plug-in 插接箱沿底部插接槽可任意定位；預設對準櫃位，但若距支撐站 (common support
+            // 型式 A 橫擔，x=-4.28 起每 0.95m) 太近會與橫擔相撞，故推離至 ±0.14（箱半寬 0.10 + 橫擔半寬
+            // 0.025 + 淨距 0.015）。buildOverheadTrays() 的電源線垂降起點與 buildAisleBusways() 共用此規則。
+            _busPlugX(rackX) {
+                let px = rackX;
+                for (let st = -4.28; st <= 4.27 + 1e-6; st += 0.95) {
+                    const d = rackX - st;
+                    if (Math.abs(d) < 0.14) px = st + (d >= 0 ? 0.14 : -0.14);
+                }
+                return px;
+            },
+
             buildAisleBusways() {
                 const R = this.VR_LAYOUT.rack;
                 const CT = this.VR_LAYOUT.containment;
@@ -3453,54 +3482,154 @@ setInterval(() => {
                     { z: BUS_INNER_Z, blue: false },   // Row B，B-feed（紅，內，鏡像）
                 ];
 
-                // 支撐站：與 Section A 完全一致（10 站，-4.28~4.27）。busway 現位於 z=1.10~1.35，
-                // 落在型式 A（外側 common support）橫擔跨距 [0.87,2.88] 內，故吊掛對照型式 A 橫擔
-                // （非原本的型式 B／艙內），y 同為 4.25。
+                // 支撐站：與 common support 同一組 x，但只取 busway 長度範圍內的站
+                // （原本 10 站全取，x=-4.28/4.27 兩站在 busway 範圍外，短柱浮空）
                 const stationXs = [];
-                for (let x = -4.28; x <= 4.27 + 1e-6; x += 0.95) stationXs.push(x);
+                for (let x = -4.28; x <= 4.27 + 1e-6; x += 0.95) {
+                    if (x > xLo + 0.05 && x < xHi - 0.05) stationXs.push(x);
+                }
                 const hangBeamY = 4.25; // 對照型式 A 橫擔
                 const hangBeamTopY = hangBeamY + 0.025; // 橫擔頂面（橫擔斷面 0.05，半高 0.025）
-
                 const ROOM_CEIL_Y = this.VR_LAYOUT.room.ceilingY;
-                const bodyMatrices = [], collarMatrices = [], feedBoxMatrices = [], conduitMatrices = [],
-                      platePlateMatrices = [], stripeBlueMatrices = [], stripeRedMatrices = [],
-                      tapOffMatrices = [], hangerMatrices = [], endCapMatrices = [];
+
+                if (!this.materials.buswayAlu) {
+                    this.materials.buswayAlu = new THREE.MeshStandardMaterial({ color: 0xb4bcc5, metalness: 0.75, roughness: 0.3, side: THREE.DoubleSide }); // 鋁擠型外殼
+                    this.materials.buswayCopperBar = new THREE.MeshStandardMaterial({ color: 0xc87533, metalness: 0.9, roughness: 0.3 });   // 銅導體
+                    this.materials.buswayInsulator = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.8 });                   // 導體絕緣載板
+                    this.materials.breakerBlack = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.6 });
+                    this.materials.breakerToggle = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.5 });
+                    this.materials.buswayDisplay = new THREE.MeshStandardMaterial({ color: 0x06140b, emissive: 0x22c55e, emissiveIntensity: 0.9 });
+                    this.materials.buswayLed = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+                }
+
+                const hw = buswayW / 2, hh = buswayH / 2;
+
+                // ===== A. 鋁擠型外殼：C 型斷面 + 底部連續插接槽，每條 3 段 =====
+                const SEG = 3, segLen = buswayLen / SEG, segGap = 0.004;
+                const wallT = 0.008, slotHalf = 0.016, chamfer = 0.01;
+                const prof = new THREE.Shape();
+                prof.moveTo(slotHalf, -hh);
+                prof.lineTo(hw, -hh);
+                prof.lineTo(hw, hh - chamfer);
+                prof.lineTo(hw - chamfer, hh);
+                prof.lineTo(-hw + chamfer, hh);
+                prof.lineTo(-hw, hh - chamfer);
+                prof.lineTo(-hw, -hh);
+                prof.lineTo(-slotHalf, -hh);
+                prof.lineTo(-slotHalf, -hh + wallT);
+                prof.lineTo(-hw + wallT, -hh + wallT);
+                prof.lineTo(-hw + wallT, hh - wallT);
+                prof.lineTo(hw - wallT, hh - wallT);
+                prof.lineTo(hw - wallT, -hh + wallT);
+                prof.lineTo(slotHalf, -hh + wallT);
+                prof.lineTo(slotHalf, -hh);
+                const housingGeo = new THREE.ExtrudeGeometry(prof, { depth: segLen - segGap, bevelEnabled: false, curveSegments: 1 });
+                housingGeo.rotateY(Math.PI / 2);                        // 擠出方向 (z) → +x；斷面 x → -z（對稱）
+                housingGeo.translate(-(segLen - segGap) / 2, 0, 0);
+
+                const housingMatrices = [], ribMatrices = [], bandBlueMatrices = [], bandRedMatrices = [],
+                      insulatorMatrices = [], copperBarMatrices = [],
+                      couplerMatrices = [], couplerBoltMatrices = [],
+                      feedBoxMatrices = [], feedDisplayMatrices = [], feedHandleMatrices = [], conduitMatrices = [],
+                      conduitGlandMatrices = [], platePlateMatrices = [], endCapMatrices = [],
+                      plugBodyMatrices = [], plugNeckMatrices = [], plugBandBlueMatrices = [], plugBandRedMatrices = [],
+                      breakerMatrices = [], toggleMatrices = [], plugLedMatrices = [], plugMeterMatrices = [], glandMatrices = [],
+                      saddleMatrices = [], strapMatrices = [];
+
+                const pushRotX = (arr, x, y, z, rx) => {
+                    const d = new THREE.Object3D(); d.position.set(x, y, z); d.rotation.x = rx; d.updateMatrix();
+                    arr.push(d.matrix.clone());
+                };
 
                 busways.forEach(bw => {
-                    this.pushInstMatrix(bodyMatrices, 0, buswayY, bw.z);
-                    this.pushInstMatrix(bw.blue ? stripeBlueMatrices : stripeRedMatrices, 0, buswayY - buswayH / 2 - 0.005, bw.z);
-                    // 接頭箍：每 1.5m 一圈
-                    for (let x = xLo; x <= xHi + 1e-6; x += 1.5) {
-                        this.pushInstMatrix(collarMatrices, x, buswayY, bw.z);
+                    const z = bw.z;
+                    // 面向：外側 busway 面朝冷通道 (|z| 增加)、內側面朝艙牆 (|z| 減少)，兩條各自朝外可見
+                    const face = Math.sign(z) * (Math.abs(z) > (BUS_OUTER_Z + BUS_INNER_Z) / 2 ? 1 : -1);
+                    const bandArr = bw.blue ? bandBlueMatrices : bandRedMatrices;
+
+                    for (let k = 0; k < SEG; k++) {
+                        const cx = xLo + segLen * (k + 0.5);
+                        this.pushInstMatrix(housingMatrices, cx, buswayY, z);
+                        // 側面散熱肋條 (每側 2 條) + A/B 饋電色帶 (兩側)
+                        [-1, 1].forEach(side => {
+                            [-0.02, 0.012].forEach(dy => this.pushInstMatrix(ribMatrices, cx, buswayY + dy, z + side * (hw + 0.002)));
+                            this.pushInstMatrix(bandArr, cx, buswayY + hh - 0.022, z + side * (hw + 0.0015));
+                        });
+                        // 內部導體：絕緣載板 + L1/L2/L3/N 四支銅排（自底部插接槽可見）
+                        this.pushInstMatrix(insulatorMatrices, cx, buswayY + hh - wallT - 0.012, z);
+                        [-0.03, -0.01, 0.01, 0.03].forEach(dz => this.pushInstMatrix(copperBarMatrices, cx, buswayY + hh - wallT - 0.028, z + dz));
                     }
-                    // 端部饋入箱：x=-3.60 端。饋線導管由饋入箱頂垂直上穿天花板（接上層配電），
-                    // 原「下到 y=2.60 穿端封板」的封板位於 z=±1.10/±1.35 —— 艙外、該處沒有牆，浮在端櫃上方，已改。
-                    this.pushInstMatrix(feedBoxMatrices, xLo - 0.05, buswayY, bw.z);
-                    this.pushInstMatrix(conduitMatrices, xLo - 0.05, (buswayY + 0.125 + ROOM_CEIL_Y) / 2, bw.z);
-                    this.pushInstMatrix(platePlateMatrices, xLo - 0.05, ROOM_CEIL_Y - 0.01, bw.z);
-                    // +x 端封蓋
-                    this.pushInstMatrix(endCapMatrices, xHi + 0.015, buswayY, bw.z);
-                    // tap-off box：每櫃位一只，扣在 busway 底面（24 櫃分 2 列，此處每條 busway 12 只）
-                    R.xs.forEach(x => {
-                        this.pushInstMatrix(tapOffMatrices, x, buswayY - buswayH / 2 - 0.07, bw.z);
+                    // 段間接頭套件 + 兩側各 4 顆螺栓
+                    for (let k = 1; k < SEG; k++) {
+                        const jx = xLo + segLen * k;
+                        this.pushInstMatrix(couplerMatrices, jx, buswayY, z);
+                        [-1, 1].forEach(side => [-0.025, 0.025].forEach(dx => [-0.03, 0.03].forEach(dy => {
+                            pushRotX(couplerBoltMatrices, jx + dx, buswayY + dy, z + side * (hw + 0.012), Math.PI / 2);
+                        })));
+                    }
+
+                    // 始端饋電箱 (x=-4.00~-3.60)：-x 端面有監測螢幕與主開關手柄，頂部導管上穿天花板
+                    const feedCx = xLo - 0.20, feedTopY = buswayY + 0.15;
+                    this.pushInstMatrix(feedBoxMatrices, feedCx, buswayY, z);
+                    this.pushInstMatrix(feedDisplayMatrices, xLo - 0.403, buswayY + 0.06, z);
+                    this.pushInstMatrix(feedHandleMatrices, xLo - 0.41, buswayY - 0.06, z);
+                    this.pushInstMatrix(conduitGlandMatrices, feedCx, feedTopY + 0.015, z);
+                    this.pushInstMatrix(conduitMatrices, feedCx, (feedTopY + ROOM_CEIL_Y) / 2, z);
+                    this.pushInstMatrix(platePlateMatrices, feedCx, ROOM_CEIL_Y - 0.01, z);
+                    // 末端封蓋
+                    this.pushInstMatrix(endCapMatrices, xHi + 0.015, buswayY, z);
+
+                    // plug-in 插接箱：每櫃位一只（位置經 _busPlugX 避開橫擔）
+                    const plugTopY = buswayY - hh - 0.012;
+                    const plugCy = plugTopY - 0.085;
+                    R.xs.forEach(rackX => {
+                        const px = this._busPlugX(rackX);
+                        this.pushInstMatrix(plugBodyMatrices, px, plugCy, z);
+                        this.pushInstMatrix(plugNeckMatrices, px, buswayY - hh + 0.002, z);       // 插頭頸部插入底槽
+                        this.pushInstMatrix(bw.blue ? plugBandBlueMatrices : plugBandRedMatrices, px, plugTopY - 0.016, z + face * 0.0565);
+                        [-0.045, 0.0].forEach(dx => {                                              // 兩只斷路器 + 撥桿
+                            this.pushInstMatrix(breakerMatrices, px + dx, plugCy - 0.005, z + face * 0.061);
+                            this.pushInstMatrix(toggleMatrices, px + dx, plugCy + 0.004, z + face * 0.071);
+                        });
+                        this.pushInstMatrix(plugMeterMatrices, px + 0.055, plugCy + 0.005, z + face * 0.0565);
+                        this.pushInstMatrix(plugLedMatrices, px + 0.055, plugCy - 0.035, z + face * 0.058);
+                        this.pushInstMatrix(glandMatrices, px, plugCy - 0.095, z);                  // 底部電纜固定頭
                     });
-                    // 吊掛：busway 現坐在型式 A 橫擔頂上方（最上層），改為短立柱由橫擔頂面
-                    // 撐起 busway 底面（非原本由上往下垂吊的長吊桿）
+
+                    // 吊掛：橫擔上的 U 型托架 (托板 + 兩側夾片)
                     stationXs.forEach(x => {
-                        this.pushInstMatrix(hangerMatrices, x, (hangBeamTopY + buswayY - buswayH / 2) / 2, bw.z);
+                        this.pushInstMatrix(saddleMatrices, x, hangBeamTopY + 0.006, z);
+                        [-1, 1].forEach(side => this.pushInstMatrix(strapMatrices, x, hangBeamTopY + 0.05, z + side * (hw + 0.004)));
                     });
                 });
 
-                addInstMesh(buswayGroup, new THREE.BoxGeometry(buswayLen, buswayH, buswayW), this.materials.busway, bodyMatrices);
-                addInstMesh(buswayGroup, new THREE.BoxGeometry(0.02, buswayH + 0.02, buswayW + 0.02), this.materials.busway, collarMatrices);
-                addInstMesh(buswayGroup, new THREE.BoxGeometry(0.30, 0.25, 0.20), this.materials.buswayFeedBox, feedBoxMatrices);
-                addInstMesh(buswayGroup, new THREE.CylinderGeometry(0.035, 0.035, ROOM_CEIL_Y - (buswayY + 0.125), 10), this.materials.buswayFeedBox, conduitMatrices);
-                addInstMesh(buswayGroup, new THREE.BoxGeometry(0.14, 0.02, 0.14), this.materials.steelFrame, platePlateMatrices);
-                addInstMesh(buswayGroup, new THREE.BoxGeometry(0.03, buswayH + 0.01, buswayW + 0.01), this.materials.buswayFeedBox, endCapMatrices);
-                addInstMesh(buswayGroup, new THREE.BoxGeometry(buswayLen, 0.01, buswayW * 0.6), this.materials.buswayStripeBlue, stripeBlueMatrices);
-                addInstMesh(buswayGroup, new THREE.BoxGeometry(buswayLen, 0.01, buswayW * 0.6), this.materials.buswayStripeRed, stripeRedMatrices);
-                addInstMesh(buswayGroup, new THREE.BoxGeometry(0.18, 0.14, 0.12), this.materials.tapOffBox, tapOffMatrices);
-                addInstMesh(buswayGroup, new THREE.CylinderGeometry(0.012, 0.012, (buswayY - buswayH / 2) - hangBeamTopY, 8), this.materials.trayRail, hangerMatrices);
+                const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+                addInstMesh(buswayGroup, housingGeo, this.materials.buswayAlu, housingMatrices);
+                addInstMesh(buswayGroup, box(segLen - 0.02, 0.006, 0.004), this.materials.buswayAlu, ribMatrices);
+                addInstMesh(buswayGroup, box(segLen - 0.04, 0.012, 0.003), this.materials.buswayStripeBlue, bandBlueMatrices);
+                addInstMesh(buswayGroup, box(segLen - 0.04, 0.012, 0.003), this.materials.buswayStripeRed, bandRedMatrices);
+                addInstMesh(buswayGroup, box(segLen - segGap, 0.016, buswayW - wallT * 2 - 0.004), this.materials.buswayInsulator, insulatorMatrices);
+                addInstMesh(buswayGroup, box(segLen - segGap, 0.016, 0.008), this.materials.buswayCopperBar, copperBarMatrices);
+                addInstMesh(buswayGroup, box(0.10, buswayH + 0.016, buswayW + 0.016), this.materials.buswayFeedBox, couplerMatrices);
+                addInstMesh(buswayGroup, new THREE.CylinderGeometry(0.006, 0.006, 0.008, 6), this.materials.steelFrame, couplerBoltMatrices);
+                addInstMesh(buswayGroup, box(0.40, 0.30, 0.22), this.materials.buswayFeedBox, feedBoxMatrices);
+                addInstMesh(buswayGroup, box(0.006, 0.06, 0.12), this.materials.buswayDisplay, feedDisplayMatrices);
+                addInstMesh(buswayGroup, box(0.02, 0.07, 0.03), this.materials.breakerBlack, feedHandleMatrices);
+                addInstMesh(buswayGroup, new THREE.CylinderGeometry(0.05, 0.05, 0.03, 12), this.materials.steelFrame, conduitGlandMatrices);
+                addInstMesh(buswayGroup, new THREE.CylinderGeometry(0.035, 0.035, ROOM_CEIL_Y - (buswayY + 0.15), 10), this.materials.buswayFeedBox, conduitMatrices);
+                addInstMesh(buswayGroup, box(0.14, 0.02, 0.14), this.materials.steelFrame, platePlateMatrices);
+                addInstMesh(buswayGroup, box(0.03, buswayH + 0.016, buswayW + 0.016), this.materials.buswayFeedBox, endCapMatrices);
+                addInstMesh(buswayGroup, box(0.20, 0.17, 0.11), this.materials.tapOffBox, plugBodyMatrices);
+                addInstMesh(buswayGroup, box(0.08, 0.026, slotHalf * 2 - 0.004), this.materials.breakerBlack, plugNeckMatrices);
+                addInstMesh(buswayGroup, box(0.18, 0.02, 0.003), this.materials.buswayStripeBlue, plugBandBlueMatrices);
+                addInstMesh(buswayGroup, box(0.18, 0.02, 0.003), this.materials.buswayStripeRed, plugBandRedMatrices);
+                addInstMesh(buswayGroup, box(0.036, 0.075, 0.012), this.materials.breakerBlack, breakerMatrices);
+                addInstMesh(buswayGroup, box(0.012, 0.022, 0.012), this.materials.breakerToggle, toggleMatrices);
+                addInstMesh(buswayGroup, box(0.045, 0.03, 0.004), this.materials.buswayDisplay, plugMeterMatrices);
+                addInstMesh(buswayGroup, new THREE.SphereGeometry(0.005, 6, 6), this.materials.buswayLed, plugLedMatrices);
+                addInstMesh(buswayGroup, new THREE.CylinderGeometry(0.014, 0.018, 0.02, 10), this.materials.breakerBlack, glandMatrices);
+                addInstMesh(buswayGroup, box(0.05, 0.012, buswayW + 0.03), this.materials.steelFrame, saddleMatrices);
+                addInstMesh(buswayGroup, box(0.05, 0.09, 0.004), this.materials.steelFrame, strapMatrices);
 
                 powerGroup.add(buswayGroup);
             },
