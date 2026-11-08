@@ -1,6 +1,6 @@
 /**
  * NVIDIA Vera Rubin NVL72 白區模擬 — 極致擬真工業級 Fanwall 模組
- * DTC.buildFanWalls() 完全重構實作 (CRAH 雙面通透、內置冷卻盤管、精緻 EC 節能風扇與冷凍水管路 V4.1)
+ * DTC.buildFanWalls() V5：4×4 cell 插入式 EC 風機陣列 + 整片式冰水盤管/濾網 + 保溫冰水立管閥組
  * * * 參考設計：
  * - Vertiv CRAH Fan Wall (Chilled Water)
  * - STULZ CyberAir 3PRO Fanwall
@@ -138,215 +138,6 @@ DTC.buildFanWalls = function() {
         this.materials.fanwallReserved = new THREE.MeshBasicMaterial({ map: this.textures.fanwallReserved, transparent: true, depthWrite: false });
     }
 
-    // ---- 【全新工業級】離心風扇葉片幾何生成：Aerofoil 斷面、扭曲攻角、厚根薄尾、前向掃掠 ----
-    const buildAerofoilBladeGeo = () => {
-        const geo = new THREE.BufferGeometry();
-        const vertices = [];
-        const indices = [];
-        const uvs = [];
-
-        const radialSegments = 6;
-        const profilePoints = 14;
-
-        // 標準翼型 NACACam-like 斷面相對座標 (X: 弦長比 0~1, Y: 厚度比)
-        const xCoords = [0.0, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 0.8, 0.5, 0.2, 0.05, 0.0];
-        const yCoords = [0.0, 0.04, 0.07, 0.10, 0.12, 0.13, 0.12, 0.11, 0.09, 0.07, 0.04, 0.01, 0.0, -0.015, -0.02, -0.01, -0.005, 0.0];
-
-        const spanLength = 0.135;  // 葉片長度
-        const rootChord = 0.065;   // 根部弦寬
-        const tipChord = 0.032;    // 尾部弦寬
-
-        for (let r = 0; r <= radialSegments; r++) {
-            const t = r / radialSegments;
-            const h = t * spanLength; // 徑向長度
-            
-            // 扭曲角 (Twist Angle)：根部大攻角 (30度) 遞減至尾部 (8度) 確保最佳氣流分佈
-            const twist = THREE.MathUtils.lerp(0.52, 0.14, t);
-            const chord = THREE.MathUtils.lerp(rootChord, tipChord, t);
-            
-            // 前掠弧度掃掠 (Forward Swept Curves)
-            const sweep = Math.pow(t, 2) * 0.024;
-            const thicknessScale = THREE.MathUtils.lerp(1.0, 0.35, t); // 根部厚，尾部極薄
-
-            const cosT = Math.cos(twist);
-            const sinT = Math.sin(twist);
-
-            for (let p = 0; p < profilePoints; p++) {
-                const pt = p / (profilePoints - 1);
-                const pIdx = Math.floor(pt * (xCoords.length - 1));
-                const nextIdx = Math.min(pIdx + 1, xCoords.length - 1);
-                const interp = (pt * (xCoords.length - 1)) - pIdx;
-
-                const lx = THREE.MathUtils.lerp(xCoords[pIdx], xCoords[nextIdx], interp) * chord;
-                const ly = THREE.MathUtils.lerp(yCoords[pIdx], yCoords[nextIdx], interp) * chord * thicknessScale;
-
-                // 繞中心扭曲旋轉
-                const rx = lx * cosT - ly * sinT;
-                const ry = lx * sinT + ly * cosT;
-
-                // 軸向 X = 氣流方向, Y = 徑向長度, Z = 切向 (帶有前掠位移)
-                const px = ry;
-                const py = h;
-                const pz = rx + sweep;
-
-                vertices.push(px, py, pz);
-                uvs.push(t, pt);
-            }
-        }
-
-        // 索引三角面化
-        for (let r = 0; r < radialSegments; r++) {
-            const r0 = r * profilePoints;
-            const r1 = (r + 1) * profilePoints;
-            for (let p = 0; p < profilePoints - 1; p++) {
-                const p0 = p;
-                const p1 = p + 1;
-                indices.push(r0 + p0, r1 + p0, r1 + p1);
-                indices.push(r0 + p0, r1 + p1, r0 + p1);
-            }
-        }
-
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-        geo.setIndex(indices);
-        geo.computeVertexNormals();
-        return geo;
-    };
-
-    // ---- 【全新工業級】導流集風圈 (Venturi Inlet Bellmouth) 幾何生成 ----
-    const buildVenturiNozzleGeo = () => {
-        const points = [];
-        const rOuter = 0.25;
-        const rInner = 0.235;
-        const depth = 0.12;
-        
-        // 12點擬真剖面曲線 (雙壁厚度，防止單面貼圖穿透)
-        for (let i = 0; i <= 12; i++) {
-            const t = i / 12;
-            const x = (t - 0.5) * depth;
-            let r;
-            if (t < 0.25) { // 喇叭狀進風面
-                const f = (0.25 - t) / 0.25;
-                r = rInner + f * f * 0.024;
-            } else if (t > 0.8) { // 出風面稍微擴散
-                const f = (t - 0.8) / 0.2;
-                r = rInner + f * 0.003;
-            } else {
-                r = rInner;
-            }
-            points.push(new THREE.Vector2(r, x));
-        }
-        // 反向繪製外壁厚度 (5mm 鋼板)
-        for (let i = 12; i >= 0; i--) {
-            const t = i / 12;
-            const x = (t - 0.5) * depth;
-            let r;
-            if (t < 0.25) {
-                const f = (0.25 - t) / 0.25;
-                r = rInner + f * f * 0.024 + 0.005;
-            } else {
-                r = rInner + 0.005;
-            }
-            points.push(new THREE.Vector2(r, x));
-        }
-
-        const lathe = new THREE.LatheGeometry(points, 24);
-        lathe.rotateZ(Math.PI / 2); // 對齊 X 軸為流道方向
-        return lathe;
-    };
-
-    // ---- 【全新工業級】弧形懸吊支撐架 (Curved Spider Arm) 幾何生成 ----
-    const buildSpiderArmGeo = () => {
-        // 從馬達直徑曲向導風圈內壁，呈重工業 L/S 弧線工藝型態
-        const curve = new THREE.CatmullRomCurve3([
-            new THREE.Vector3(0.045, 0.0, 0.0),
-            new THREE.Vector3(0.02, 0.04, 0.07),
-            new THREE.Vector3(-0.02, 0.08, 0.15),
-            new THREE.Vector3(-0.04, 0.09, 0.225)
-        ]);
-        const tube = new THREE.TubeGeometry(curve, 10, 0.007, 6, false);
-        return tube;
-    };
-
-    // ---- 【全新工業級】真實褶形過濾網 (Pleated Filter) 幾何生成 ----
-    const buildPleatedFilterGeo = (width, height, depth) => {
-        const geo = new THREE.BufferGeometry();
-        const vertices = [];
-        const indices = [];
-        const uvs = [];
-        
-        const pleatCount = 24; // 24褶
-        const pleatWidth = width / pleatCount;
-
-        for (let i = 0; i <= pleatCount; i++) {
-            const z = -width / 2 + i * pleatWidth;
-            const x = (i % 2 === 0) ? -depth / 2 : depth / 2; // Z字形鋸齒褶皺
-            
-            // 頂端點
-            vertices.push(x, height / 2, z);
-            uvs.push(i / pleatCount, 1);
-            // 底端點
-            vertices.push(x, -height / 2, z);
-            uvs.push(i / pleatCount, 0);
-        }
-
-        for (let i = 0; i < pleatCount; i++) {
-            const v0 = i * 2;
-            const v1 = i * 2 + 1;
-            const v2 = (i + 1) * 2;
-            const v3 = (i + 1) * 2 + 1;
-            indices.push(v0, v1, v2);
-            indices.push(v1, v3, v2);
-        }
-
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-        geo.setIndex(indices);
-        geo.computeVertexNormals();
-        return geo;
-    };
-
-    // 2. 鋼構風牆組件、馬達殼體、水閥各部件基礎幾何結構
-    const fanRadius = 0.24;
-    const fanDepth = 0.25;
-
-    const box1 = new THREE.BoxGeometry(1, 1, 1);
-    const bladeGeo = buildAerofoilBladeGeo();
-    const venturiGeo = buildVenturiNozzleGeo();
-    const spiderArmGeo = buildSpiderArmGeo();
-
-    // EC 馬達殼體細部：電機主筒、散熱肋片、接線盒、端蓋
-    const motorBodyGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.11, 16).rotateZ(Math.PI / 2);
-    const motorRearCoverGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.015, 12).rotateZ(Math.PI / 2);
-    const motorFinGeo = new THREE.BoxGeometry(0.09, 0.003, 0.024); // 軸向散熱鰭片
-    const terminalBoxGeo = new THREE.BoxGeometry(0.035, 0.035, 0.025);
-    const cableGlandGeo = new THREE.CylinderGeometry(0.004, 0.004, 0.012, 8);
-
-    // Guard Concentric Grill: Concentric rings and spokes (100% 鋼網實建模擬)
-    const guardRingGeo = new THREE.TorusGeometry(1, 0.0014, 4, 18).rotateY(Math.PI / 2);
-    const guardSpokeGeo = new THREE.CylinderGeometry(0.002, 0.002, 1, 8).rotateZ(Math.PI / 2);
-
-    // 緊固螺栓
-    const hexBoltHeadGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.006, 6);
-    const washerGeo = new THREE.CylinderGeometry(0.0075, 0.0075, 0.0018, 12);
-    const eyeGeo = new THREE.TorusGeometry(0.025, 0.006, 6, 12); // 吊裝耳幾何
-    const ledIndicatorGeo = new THREE.SphereGeometry(0.008, 8, 8); // LED燈珠幾何
-
-    // 管路組件幾何
-    const pipeGeoVert = new THREE.CylinderGeometry(0.022, 0.022, 1.0, 12);
-    const pipeGeoHoriz = new THREE.CylinderGeometry(0.013, 0.013, 1.0, 12).rotateZ(Math.PI / 2);
-    const elbowGeo = new THREE.TorusGeometry(0.035, 0.015, 8, 12, Math.PI / 2);
-    const flangeGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.012, 12);
-    const rubberJointGeo = new THREE.TorusGeometry(0.02, 0.008, 8, 12); // 橡膠防震軟接
-    const uBendGeo = new THREE.TorusGeometry(0.025, 0.008, 8, 12, Math.PI); // 盤管銅迴路 U 彎
-
-    // 閥門執行器與 PICV Body
-    const valveActuatorGeo = new THREE.BoxGeometry(0.05, 0.055, 0.045);
-    const PICVBodyGeo = new THREE.BoxGeometry(0.052, 0.045, 0.042);
-
-    // 傳感器與 Cable Tray 網架
-    const transmitterBoxGeo = new THREE.BoxGeometry(0.04, 0.04, 0.025);
-
     // 3. 輔助導航與材質建立
     if (!this.materials.filterFiberMat) {
         // 【優化】將原本 Wireframe 虛擬濾網重構為「灰白灰白」高物理實體阻光濾芯
@@ -371,6 +162,249 @@ DTC.buildFanWalls = function() {
         this.materials.filterFiberMat.depthWrite = true;
     }
 
+    // ---- V5 補充材質：葉輪雙面材質、鍍鋅雙面板、EC 馬達壓鑄殼、冰水管保溫、遠景 LOD 貼圖 ----
+    if (!this.materials.fanwallHub) {
+        // 外轉子馬達鐘形轉子殼 (從進風眼可見的銀色 hub)
+        this.materials.fanwallHub = new THREE.MeshStandardMaterial({ color: 0xc5ccd3, metalness: 0.9, roughness: 0.25 });
+        // 複合材料葉輪 (前盤/葉片為薄殼，需雙面渲染)
+        this.materials.ecFanBlueDS = new THREE.MeshStandardMaterial({ color: 0x0a6aa8, metalness: 0.35, roughness: 0.4, side: THREE.DoubleSide });
+        // 鍍鋅鋼板 (隔板/進風板/集風圈為薄板，需雙面渲染)
+        this.materials.fanwallTrimDS = new THREE.MeshStandardMaterial({ color: 0xa7b4bd, metalness: 0.7, roughness: 0.35, side: THREE.DoubleSide });
+        // EC 馬達電子殼 (壓鑄鋁黑灰烤漆)
+        this.materials.fanwallMotor = new THREE.MeshStandardMaterial({ color: 0x2b333c, metalness: 0.6, roughness: 0.45 });
+        // 冰水管閉孔發泡保溫 (Armaflex 黑)
+        this.materials.pipeInsulation = new THREE.MeshStandardMaterial({ color: 0x15181c, metalness: 0.0, roughness: 0.95 });
+        // 球閥手柄
+        this.materials.valveLever = new THREE.MeshStandardMaterial({ color: 0xc81e1e, metalness: 0.2, roughness: 0.5 });
+
+        // 遠景 LOD：出風面 4×4 風扇陣列貼圖 / 回風面濾網陣列貼圖
+        const drawGridFace = (drawCell) => {
+            const cv = document.createElement('canvas'); cv.width = 512; cv.height = 470;
+            const c = cv.getContext('2d');
+            c.fillStyle = '#1e293b'; c.fillRect(0, 0, 512, 470);
+            const gx0 = 4, gx1 = 508, gy0 = 9, gy1 = 449;
+            const cw = (gx1 - gx0) / 4, chh = (gy1 - gy0) / 4;
+            c.fillStyle = '#8a979f'; c.fillRect(gx0, gy0, gx1 - gx0, gy1 - gy0);
+            for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+                drawCell(c, gx0 + cw * i + 3, gy0 + chh * j + 3, cw - 6, chh - 6);
+            }
+            const tex = new THREE.CanvasTexture(cv);
+            tex.anisotropy = 4;
+            return tex;
+        };
+        this.textures.fanwallFaceLow = drawGridFace((c, x, y, w, h) => {
+            const cx = x + w / 2, cy = y + h / 2, r = Math.min(w, h) * 0.40;
+            c.fillStyle = '#0b1118'; c.fillRect(x, y, w, h);
+            c.fillStyle = '#0a5f96'; c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
+            c.fillStyle = '#06121c'; c.beginPath(); c.arc(cx, cy, r * 0.66, 0, Math.PI * 2); c.fill();
+            c.fillStyle = '#2b333c'; c.beginPath(); c.arc(cx, cy, r * 0.36, 0, Math.PI * 2); c.fill();
+            c.strokeStyle = '#9aa5ad'; c.lineWidth = 1;
+            for (let k = 1; k <= 6; k++) { c.beginPath(); c.arc(cx, cy, r * 1.15 * k / 6, 0, Math.PI * 2); c.stroke(); }
+            c.strokeStyle = '#7d8a93'; c.lineWidth = 2;
+            c.beginPath(); c.moveTo(x, y); c.lineTo(x + w, y + h); c.moveTo(x + w, y); c.lineTo(x, y + h); c.stroke();
+        });
+        this.textures.fanwallFilterLow = drawGridFace((c, x, y, w, h) => {
+            c.fillStyle = '#d9dee3'; c.fillRect(x, y, w, h);
+            c.fillStyle = '#b9c0c7';
+            for (let px = x + 2; px < x + w; px += 5) c.fillRect(px, y, 2, h);
+        });
+        this.materials.fanwallFaceLow = new THREE.MeshStandardMaterial({ map: this.textures.fanwallFaceLow, metalness: 0.4, roughness: 0.5 });
+        this.materials.fanwallFilterLow = new THREE.MeshStandardMaterial({ map: this.textures.fanwallFilterLow, metalness: 0.1, roughness: 0.8 });
+    }
+
+    // ==========================================================================
+    // V5 幾何配置：參考 Huntair FanWall / ebm-papst FanGrid / STULZ CyberWall
+    //   氣流 +X(回風/熱側) → 濾網 → 冰水盤管 → 進風隔板(bulkhead) → 插入式 EC 離心風機 → -X 出風面(朝機櫃)
+    //   出風面為 4×4 鍍鋅隔板 cell 陣列，每個 cell 一台 plug fan：集風圈 + 後彎葉輪 + 背置 EC 馬達 + 四臂支架 + 同心護網
+    // ==========================================================================
+    const NC = 4, NR = 4;
+    const arrZ0 = -FW.d / 2 + 0.02, arrZ1 = FW.d / 2 - 0.02;   // 側板內緣
+    const arrY0 = -FW.h / 2 + 0.10, arrY1 = FW.h / 2 - 0.04;   // 底座之上、頂板之下
+    const cellW = (arrZ1 - arrZ0) / NC;
+    const cellH = (arrY1 - arrY0) / NR;
+    const cellZs = Array.from({ length: NC }, (_, i) => arrZ0 + cellW * (i + 0.5));
+    const cellYs = Array.from({ length: NR }, (_, j) => arrY1 - cellH * (j + 0.5));
+
+    // 葉輪 / 集風圈尺寸 (以 cell 短邊比例決定，維持 plug fan 典型 wheel/cell ≈ 0.78)
+    const fanRadius = Math.min(cellW, cellH) * 0.39;     // 葉輪外徑 R
+    const eyeR = fanRadius * 0.65;                       // 進風眼半徑
+    const coneOuterR = fanRadius * 0.82;                 // 集風圈喇叭口外緣 (= 隔板開孔)
+    const coneThroatR = eyeR - 0.006;                    // 集風圈喉部 (插入葉輪進風眼內)
+    const eyeX = fanRadius * 0.475;                      // 前盤進風眼離後盤的軸向高度
+    const outletB2 = fanRadius * 0.25;                   // 葉輪出口寬度 b2
+    const guardR = Math.min(cellW, cellH) / 2 - 0.02;    // 護網外徑
+
+    // 軸向 (X) 站位
+    const xFace = -FW.w / 2 + 0.02;      // 出風面 (隔板終止)
+    const xBulk = 0.03;                  // 進風隔板
+    const xRotor = xBulk - 0.13;         // 葉輪後盤
+    const xMotor = xRotor - 0.05;        // EC 馬達中心
+    const xArm = xRotor - 0.10;          // 四臂支架
+    const xGuard = xFace + 0.008;        // 護網
+
+    // 盤管 / 濾網站位
+    const coilX0 = 0.20, coilX1 = 0.32;
+    const coilZ0 = -1.10, coilZ1 = 0.95;
+    const coilY0 = -0.93, coilY1 = 1.02;
+    const tubePitch = 0.075;
+    const filterX = FW.w / 2 - 0.05;
+    const filterDepth = 0.045;
+    const hdrZ = 1.06, hdrSupplyX = 0.20, hdrReturnX = 0.32, hdrR = 0.026, insulR = 0.048;
+    const ceilLocalY = this.VR_LAYOUT.room.ceilingY - FW.h / 2;
+
+    // ---- 後彎式葉片組 (7 片薄殼葉片合併為單一幾何，位於後盤與前盤之間) ----
+    const shroudX = (r) => {
+        if (r <= eyeR) return eyeX;
+        const t = (r - eyeR) / (fanRadius - eyeR);
+        return outletB2 + (eyeX - outletB2) * Math.pow(1 - t, 1.8);
+    };
+    const buildAerofoilBladeGeo = () => {
+        const pos = [], idx = [];
+        const count = 7, N = 10, beta = 0.8;          // beta：入口→出口的後彎包角 (rad)
+        const rIn = fanRadius * 0.42;
+        for (let b = 0; b < count; b++) {
+            const phi0 = (b / count) * Math.PI * 2;
+            const base = pos.length / 3;
+            for (let i = 0; i <= N; i++) {
+                const t = i / N;
+                const r = rIn + (fanRadius - rIn) * t;
+                // 後彎：葉尖相對旋轉方向 (+X 右手) 落後於葉根
+                const phi = phi0 - beta * Math.pow(t, 1.15);
+                const y = r * Math.cos(phi), z = r * Math.sin(phi);
+                pos.push(0.002, y, z, shroudX(r) - 0.002, y, z);
+            }
+            for (let i = 0; i < N; i++) {
+                const a = base + i * 2;
+                idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+            }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        return geo;
+    };
+
+    // ---- 集風圈 (Inlet Cone / Bellmouth)：隔板上的喇叭口，喉部插入葉輪進風眼 ----
+    const buildVenturiNozzleGeo = () => {
+        const pts = [new THREE.Vector2(coneOuterR + 0.012, 0.0)];
+        for (let i = 0; i <= 10; i++) {
+            const a = (i / 10) * Math.PI / 2;
+            pts.push(new THREE.Vector2(
+                coneThroatR + (coneOuterR - coneThroatR) * (1 - Math.sin(a)),
+                -0.05 * (1 - Math.cos(a))
+            ));
+        }
+        pts.push(new THREE.Vector2(coneThroatR, -0.065));
+        return new THREE.LatheGeometry(pts, 40).rotateZ(-Math.PI / 2); // lathe 軸 (Y) → +X
+    };
+
+    // ---- 馬達四臂支架 (扁鋼)：由馬達背蓋放射至 cell 四角隔板 ----
+    const buildSpiderArmGeo = () => new THREE.BoxGeometry(0.006, 0.028, 1);
+
+    // ---- 真實褶形過濾網 (Pleated Filter) 幾何生成 ----
+    const buildPleatedFilterGeo = (width, height, depth) => {
+        const geo = new THREE.BufferGeometry();
+        const vertices = [];
+        const indices = [];
+        const uvs = [];
+
+        const pleatCount = 24; // 24褶
+        const pleatWidth = width / pleatCount;
+
+        for (let i = 0; i <= pleatCount; i++) {
+            const z = -width / 2 + i * pleatWidth;
+            const x = (i % 2 === 0) ? -depth / 2 : depth / 2; // Z字形鋸齒褶皺
+
+            vertices.push(x, height / 2, z);
+            uvs.push(i / pleatCount, 1);
+            vertices.push(x, -height / 2, z);
+            uvs.push(i / pleatCount, 0);
+        }
+
+        for (let i = 0; i < pleatCount; i++) {
+            const v0 = i * 2;
+            const v1 = i * 2 + 1;
+            const v2 = (i + 1) * 2;
+            const v3 = (i + 1) * 2 + 1;
+            indices.push(v0, v1, v2);
+            indices.push(v1, v3, v2);
+        }
+
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        return geo;
+    };
+
+    // ---- 進風隔板 (Inlet Bulkhead)：每 cell 一塊開圓孔的鍍鋅板 ----
+    const bulkShape = new THREE.Shape();
+    bulkShape.moveTo(-cellW / 2, -cellH / 2);
+    bulkShape.lineTo(cellW / 2, -cellH / 2);
+    bulkShape.lineTo(cellW / 2, cellH / 2);
+    bulkShape.lineTo(-cellW / 2, cellH / 2);
+    bulkShape.lineTo(-cellW / 2, -cellH / 2);
+    const bulkHole = new THREE.Path();
+    bulkHole.absarc(0, 0, coneOuterR, 0, Math.PI * 2, true);
+    bulkShape.holes.push(bulkHole);
+    const bulkheadGeo = new THREE.ShapeGeometry(bulkShape, 32).rotateY(Math.PI / 2);
+
+    // 2. 共用幾何
+    const box1 = new THREE.BoxGeometry(1, 1, 1);
+    const bladeGeo = buildAerofoilBladeGeo();
+    const venturiGeo = buildVenturiNozzleGeo();
+    const spiderArmGeo = buildSpiderArmGeo();
+
+    // 葉輪：後盤、前盤 (曲面 lathe)、外轉子鐘形殼、鼻錐
+    const backplateGeo = new THREE.CylinderGeometry(fanRadius, fanRadius, 0.004, 40).rotateZ(-Math.PI / 2);
+    const shroudPts = [
+        new THREE.Vector2(eyeR - 0.004, eyeX + 0.014),
+        new THREE.Vector2(eyeR, eyeX + 0.012),
+        new THREE.Vector2(eyeR, eyeX)
+    ];
+    for (let i = 1; i <= 10; i++) {
+        const r = eyeR + (fanRadius - eyeR) * (i / 10);
+        shroudPts.push(new THREE.Vector2(r, shroudX(r)));
+    }
+    const shroudGeo = new THREE.LatheGeometry(shroudPts, 40).rotateZ(-Math.PI / 2);
+    const rotorBellGeo = new THREE.CylinderGeometry(fanRadius * 0.30, fanRadius * 0.36, 0.07, 24).rotateZ(-Math.PI / 2);
+    const noseGeo = new THREE.SphereGeometry(fanRadius * 0.30, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2);
+
+    // EC 馬達電子殼細部
+    const motorR = fanRadius * 0.35;
+    const motorBodyGeo = new THREE.CylinderGeometry(motorR, motorR, 0.08, 24).rotateZ(-Math.PI / 2);
+    const motorRearCoverGeo = new THREE.CylinderGeometry(motorR + 0.004, motorR + 0.004, 0.01, 24).rotateZ(-Math.PI / 2);
+    const motorFinGeo = new THREE.BoxGeometry(0.07, 0.016, 0.004); // 軸向散熱鰭片 (徑向朝外)
+    const terminalBoxGeo = new THREE.BoxGeometry(0.05, 0.03, 0.05);
+    const cableGlandGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.014, 8);
+
+    // 同心護網：每個半徑一組 torus (避免縮放造成線徑消失)，加 8 根徑向輻條與中心板
+    const guardRingRadii = [0.18, 0.34, 0.50, 0.66, 0.82, 1.0].map(k => guardR * k);
+    const guardRingGeos = guardRingRadii.map(r => new THREE.TorusGeometry(r, 0.0022, 4, 48).rotateY(Math.PI / 2));
+    const guardSpokeGeo = new THREE.CylinderGeometry(0.0028, 0.0028, 1, 6);  // 沿 Y，實例化時繞 X 旋轉成徑向
+    const guardHubGeo = new THREE.CylinderGeometry(guardR * 0.18, guardR * 0.18, 0.004, 20).rotateZ(-Math.PI / 2);
+
+    // 緊固件 / 吊耳 / LED
+    const washerGeo = new THREE.CylinderGeometry(0.0075, 0.0075, 0.0018, 12);
+    const eyeGeo = new THREE.TorusGeometry(0.025, 0.006, 6, 12);
+    const ledIndicatorGeo = new THREE.SphereGeometry(0.007, 8, 8);
+
+    // 盤管：U 型回彎 (連接上下相鄰兩管，凸出 -Z 端管板外)、集管支管
+    const uBendGeo = new THREE.TorusGeometry(tubePitch / 2, 0.0055, 6, 10, Math.PI)
+        .rotateZ(Math.PI / 2).rotateY(-Math.PI / 2);
+    const headerStubGeo = new THREE.CylinderGeometry(0.007, 0.007, 1, 8).rotateX(Math.PI / 2);
+
+    // 冰水管路 / 閥件
+    const pipeGeoVert = new THREE.CylinderGeometry(hdrR, hdrR, 1.0, 16);
+    const insulGeo = new THREE.CylinderGeometry(insulR, insulR, 1.0, 20);
+    const flangeGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.014, 16);
+    const ballValveGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.07, 12);
+    const valveActuatorGeo = new THREE.BoxGeometry(0.07, 0.06, 0.06);
+    const PICVBodyGeo = new THREE.BoxGeometry(0.075, 0.09, 0.07);
+    const strainerGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.10, 10);
+    const transmitterBoxGeo = new THREE.BoxGeometry(0.06, 0.08, 0.025);
+
     const pushLocalMatrix = (arr, px, py, pz, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) => {
         const dummy = new THREE.Object3D();
         dummy.position.set(px, py, pz);
@@ -380,83 +414,41 @@ DTC.buildFanWalls = function() {
         arr.push(dummy.matrix.clone());
     };
 
-    const addLocalInstancedMesh = (parent, geo, mat, matrices) => {
+    const addLocalInstancedMesh = (parent, geo, mat, matrices, castShadow = true) => {
         if (!matrices.length) return;
         const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
         matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
         mesh.instanceMatrix.needsUpdate = true;
-        mesh.castShadow = true;
+        mesh.castShadow = castShadow;
         mesh.receiveShadow = true;
         parent.add(mesh);
     };
 
-    const cols = [-0.72, 0, 0.72];
-    const rows = [0.7, 0, -0.7];
-
     const reservedGroup = new THREE.Group();
+    const lowBodyMats = [
+        this.materials.fanwallFilterLow,   // +X 回風面
+        this.materials.fanwallFaceLow,     // -X 出風面
+        this.materials.fanwallCasing, this.materials.fanwallCasing,
+        this.materials.fanwallCasing, this.materials.fanwallCasing
+    ];
 
-    // ---- 【葉片轉子模組】 ebm/Ziehl 原廠型 EC 後彎式離心葉輪 (Centrifugal Plug Impeller) ----
+    // ---- 【葉輪轉子模組】EC 後彎式插入離心葉輪 (Plug Fan Impeller)，繞局部 X 軸旋轉 ----
     const buildIndustrialRotor = () => {
         const rotor = new THREE.Group();
-        
-        // 1. 後盤 (Backplate - 實心關閉圓盤)
-        const backplatePoints = [
-            new THREE.Vector2(0.0, -0.035),
-            new THREE.Vector2(0.23, -0.035),
-            new THREE.Vector2(0.23, -0.03),
-            new THREE.Vector2(0.0, -0.03)
+        const parts = [
+            [backplateGeo, this.materials.ecFanBlue, -0.002],
+            [shroudGeo, this.materials.ecFanBlueDS, 0],
+            [bladeGeo, this.materials.ecFanBlueDS, 0],
+            [rotorBellGeo, this.materials.fanwallHub, 0.035],
+            [noseGeo, this.materials.fanwallHub, 0.07]
         ];
-        const backplateGeo = new THREE.LatheGeometry(backplatePoints, 24);
-        backplateGeo.rotateZ(Math.PI / 2); // 對齊 X 軸
-        const backplateMesh = new THREE.Mesh(backplateGeo, this.materials.ecFanBlue);
-        backplateMesh.castShadow = true;
-        backplateMesh.receiveShadow = true;
-        rotor.add(backplateMesh);
-
-        // 2. 前盤導流罩 (Inlet Shroud - 喇叭口中心進風環)
-        const shroudPoints = [
-            new THREE.Vector2(0.14, 0.035),  // 進風眼口
-            new THREE.Vector2(0.145, 0.032),
-            new THREE.Vector2(0.17, 0.02),
-            new THREE.Vector2(0.20, 0.0),
-            new THREE.Vector2(0.23, -0.025), // 葉輪外徑端
-            new THREE.Vector2(0.23, -0.03),  
-            new THREE.Vector2(0.225, -0.03), 
-            new THREE.Vector2(0.195, -0.005),
-            new THREE.Vector2(0.155, 0.022),
-            new THREE.Vector2(0.142, 0.033)
-        ];
-        const shroudGeo = new THREE.LatheGeometry(shroudPoints, 24);
-        shroudGeo.rotateZ(Math.PI / 2); // 對齊 X 軸
-        const shroudMesh = new THREE.Mesh(shroudGeo, this.materials.ecFanBlue);
-        shroudMesh.castShadow = true;
-        shroudMesh.receiveShadow = true;
-        rotor.add(shroudMesh);
-
-        // 3. 亮藍色外轉子電機中心 Hub
-        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.042, 16), this.materials.fanwallHub);
-        hub.rotation.z = Math.PI / 2;
-        rotor.add(hub);
-
-        // 4. 7 片實體裝配的仿生型後彎式三維翼型葉片 (Aerofoil Blades)
-        // 沿 X 軸拉伸（流道），並在 Y-Z 面旋轉定位，完美夾在前後盤之間
-        const customBladeGeo = bladeGeo.clone();
-        customBladeGeo.rotateY(Math.PI / 2); // 使拉伸軸 aligned to X-axis
-        customBladeGeo.translate(-0.035, 0, 0); // 置中
-
-        for (let i = 0; i < 7; i++) {
-            const bladeMesh = new THREE.Mesh(customBladeGeo, this.materials.fanwallBlade);
-            const angle = (i / 7) * Math.PI * 2;
-            bladeMesh.rotation.x = angle; // 繞局部 X 軸均勻分佈
-            rotor.add(bladeMesh);
-        }
-
-        // 5. 轉子磁鐵外殼 (Rotor Cover)
-        const motorRotorHubGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.04, 16).rotateZ(Math.PI / 2);
-        const motorRotorHubMesh = new THREE.Mesh(motorRotorHubGeo, this.materials.ecFanBlue);
-        motorRotorHubMesh.position.x = -0.05; // 置於後盤中心
-        rotor.add(motorRotorHubMesh);
-
+        parts.forEach(([geo, mat, x]) => {
+            const m = new THREE.Mesh(geo, mat);
+            m.position.x = x;
+            m.castShadow = true;
+            m.receiveShadow = true;
+            rotor.add(m);
+        });
         return rotor;
     };
 
@@ -470,17 +462,14 @@ DTC.buildFanWalls = function() {
             const fwUnitIndex = FW.installed.indexOf(slotIdx) + 1;
             unitGroup.userData = { type: 'Fanwall', name: `FanWall-${String(fwUnitIndex).padStart(2, '0')}` };
 
-            // 建立 LOD 節點來保證網頁渲染效能 (高細節 & 遠程低細節)
+            // LOD：近景完整建模 / 18 m 外切換為貼圖箱體
             const unitLOD = new THREE.LOD();
             const highDetailGroup = new THREE.Group();
             const lowDetailGroup = new THREE.Group();
-
             unitLOD.addLevel(highDetailGroup, 0);
-            unitLOD.addLevel(lowDetailGroup, 18); // 18 米外無縫轉換
+            unitLOD.addLevel(lowDetailGroup, 18);
 
-            // 爆炸拆解支援：濾網/盤管模組 (+X 面) 與風機模組 (-X 面) 各自成殼，
-            // 呼應 explodeShells 機制 (與 createCDU 的 topPlateGroup/sideGroup 相同寫法)，
-            // 靜態機殼骨架 (frame/skid/screen/duct) 保持原位不動
+            // 爆炸拆解：濾網/盤管模組 (+X) 與風機陣列模組 (-X) 各自成殼，機殼與冰水立管保持原位
             const frontModuleGroup = new THREE.Group();
             frontModuleGroup.userData = { isShell: true, origPos: new THREE.Vector3(0, 0, 0), explodeDir: new THREE.Vector3(0.55, 0, 0) };
             this.explodeShells.push(frontModuleGroup);
@@ -492,347 +481,286 @@ DTC.buildFanWalls = function() {
             highDetailGroup.add(fanModuleGroup);
 
             // ==========================================
-            // A. 低細節 (Low LOD) 結構：維持大輪廓、無高密螺栓與護網
+            // A. 低細節 (Low LOD)：貼圖箱體 + 保溫立管
             // ==========================================
-            const simpleBody = new THREE.Mesh(new THREE.BoxGeometry(FW.w, FW.h, FW.d), this.materials.fanwallCasing);
-            lowDetailGroup.add(simpleBody);
-
-            const simpleKick = new THREE.Mesh(new THREE.BoxGeometry(FW.w + 0.04, 0.06, FW.d + 0.04), this.materials.fanwallTrim);
-            simpleKick.position.y = -FW.h / 2 - 0.03;
-            lowDetailGroup.add(simpleKick);
-
-            // 9組簡易風扇碟盤代表 (Centrifugal Disc)
-            rows.forEach(fy => {
-                cols.forEach(fz => {
-                    const disk = new THREE.Mesh(new THREE.CylinderGeometry(fanRadius, fanRadius, 0.08, 12).rotateZ(Math.PI / 2), this.materials.fanwallBlade);
-                    disk.position.set(-FW.w / 2 - 0.01, fy, fz);
-                    lowDetailGroup.add(disk);
-                });
+            lowDetailGroup.add(new THREE.Mesh(new THREE.BoxGeometry(FW.w, FW.h, FW.d), lowBodyMats));
+            [hdrSupplyX, hdrReturnX].forEach(px => {
+                const riser = new THREE.Mesh(insulGeo, this.materials.pipeInsulation);
+                riser.position.set(px, (FW.h / 2 + ceilLocalY) / 2, hdrZ);
+                riser.scale.y = ceilLocalY - FW.h / 2;
+                lowDetailGroup.add(riser);
             });
 
             // ==========================================
-            // B. 高細節 (High LOD) 工業重裝 CAD 實景
+            // B. 高細節 (High LOD)
             // ==========================================
-
-            // B1. 外殼框架與支撐結構 (Structural Frame)
             const frameMat = this.materials.fanwallCasing;
             const panelMat = this.materials.fanwallPanel;
 
-            // 頂底板
-            const topSkid = new THREE.Mesh(new THREE.BoxGeometry(FW.w - 0.01, 0.03, FW.d - 0.01), panelMat);
+            // B1. 機殼：頂板、兩側板、底座、出風面/回風面外框
+            const topSkid = new THREE.Mesh(new THREE.BoxGeometry(FW.w, 0.03, FW.d), panelMat);
             topSkid.position.y = FW.h / 2 - 0.015;
             highDetailGroup.add(topSkid);
 
-            // 左右側牆板
-            const endCapL = new THREE.Mesh(new THREE.BoxGeometry(FW.w - 0.02, FW.h - 0.08, 0.02), panelMat);
-            endCapL.position.z = FW.d / 2 - 0.01;
+            const endCapL = new THREE.Mesh(new THREE.BoxGeometry(FW.w, FW.h - 0.03, 0.02), panelMat);
+            endCapL.position.set(0, -0.015, FW.d / 2 - 0.01);
             highDetailGroup.add(endCapL);
-
             const endCapR = endCapL.clone();
             endCapR.position.z = -FW.d / 2 + 0.01;
             highDetailGroup.add(endCapR);
 
-            // 踢腳鋼軌 (Base Rail / Skid)
-            const kickRail = new THREE.Mesh(new THREE.BoxGeometry(FW.w + 0.04, 0.06, FW.d + 0.04), frameMat);
-            kickRail.position.y = -FW.h / 2 - 0.03;
+            const kickRail = new THREE.Mesh(new THREE.BoxGeometry(FW.w, 0.08, FW.d - 0.04), frameMat);
+            kickRail.position.y = -FW.h / 2 + 0.04;
             highDetailGroup.add(kickRail);
 
-            // B2. 冷凍水盤組件 (Stainless Drain Pan) - 盤管下防滴漏斜板
-            const drainPan = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.015, FW.d - 0.06), this.materials.pipeStainless);
-            drainPan.position.set(FW.w / 2 - 0.22, -FW.h / 2 + 0.035, 0);
-            highDetailGroup.add(drainPan);
+            const faceFrameMatrices = [];
+            [xFace - 0.005, FW.w / 2 - 0.015].forEach(fx => {
+                pushLocalMatrix(faceFrameMatrices, fx, FW.h / 2 - 0.02, 0, 0.03, 0.04, FW.d);                 // 上橫框
+                pushLocalMatrix(faceFrameMatrices, fx, -FW.h / 2 + 0.05, 0, 0.03, 0.10, FW.d);                // 下踢腳板
+                pushLocalMatrix(faceFrameMatrices, fx, 0, FW.d / 2 - 0.015, 0.03, FW.h, 0.03);                // 左立框
+                pushLocalMatrix(faceFrameMatrices, fx, 0, -FW.d / 2 + 0.015, 0.03, FW.h, 0.03);               // 右立框
+            });
+            addLocalInstancedMesh(highDetailGroup, box1, frameMat, faceFrameMatrices);
 
-            // B3. 四角重型吊裝耳
+            // B2. 四角吊裝耳 + 底座螺栓
             const eyeMatrices = [];
             [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
                 this.pushInstMatrix(eyeMatrices, sx * (FW.w / 2 - 0.06), FW.h / 2 + 0.02, sz * (FW.d / 2 - 0.08));
             });
             const eyeMesh = new THREE.InstancedMesh(eyeGeo, this.materials.fanwallTrim, eyeMatrices.length);
-            eyeMatrices.forEach((m, i) => {
-                const rotFix = new THREE.Matrix4().makeRotationX(Math.PI / 2);
-                eyeMesh.setMatrixAt(i, m.clone().multiply(rotFix));
-            });
+            const eyeRotFix = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+            eyeMatrices.forEach((m, i) => eyeMesh.setMatrixAt(i, m.clone().multiply(eyeRotFix)));
             eyeMesh.instanceMatrix.needsUpdate = true;
             highDetailGroup.add(eyeMesh);
 
-            // B4. 高度優化之實例化容器 (Local Instanced Arrays)
             const boltMatrices = [];
-            const guardRingMatrices = [];
-            const guardSpokeMatrices = [];
-            const filterFrameMatrices = [];
-            const filterMediaMatrices = [];
-            
+            for (let k = 0; k < 6; k++) {
+                const bz = -FW.d / 2 + 0.08 + k * (FW.d - 0.16) / 5;
+                pushLocalMatrix(boltMatrices, -FW.w / 2 + 0.06, -FW.h / 2 + 0.081, bz);
+                pushLocalMatrix(boltMatrices, FW.w / 2 - 0.06, -FW.h / 2 + 0.081, bz);
+            }
+            addLocalInstancedMesh(highDetailGroup, washerGeo, this.materials.boltMat, boltMatrices, false);
+
+            // ==========================================
+            // B3. 風機陣列模組 (-X)：4×4 cell
+            // ==========================================
+            const partitionMatrices = [];
+            const partLen = xBulk - xFace;
+            const partCx = (xBulk + xFace) / 2;
+            for (let i = 0; i <= NC; i++) {
+                pushLocalMatrix(partitionMatrices, partCx, (arrY0 + arrY1) / 2, arrZ0 + cellW * i, partLen, arrY1 - arrY0, 0.005);
+            }
+            for (let j = 0; j <= NR; j++) {
+                pushLocalMatrix(partitionMatrices, partCx, arrY0 + cellH * j, (arrZ0 + arrZ1) / 2, partLen, 0.005, arrZ1 - arrZ0);
+            }
+
+            const bulkheadMatrices = [];
             const venturiMatrices = [];
-            const spiderArmMatrices = [];
             const motorBodyMatrices = [];
+            const motorRearMatrices = [];
             const motorFinMatrices = [];
             const terminalBoxMatrices = [];
             const cableGlandMatrices = [];
+            const spiderArmMatrices = [];
             const ledIndicatorMatrices = [];
+            const guardRingMatrices = guardRingGeos.map(() => []);
+            const guardSpokeMatrices = [];
+            const guardHubMatrices = [];
 
-            const coilFinMatrices = [];
-            const coilTubeMatrices = [];
-            const coilUBendMatrices = [];
-            
-            const pipeVertMatrices = [];
-            const pipeHorizMatrices = [];
-            const elbowMatrices = [];
-            const flangeMatrices = [];
-            const rubberJointMatrices = [];
-            const picvMatrices = [];
-            const actuatorMatrices = [];
-            const valveLeverMatrices = [];
-            const transmitterMatrices = [];
-
-            // B5. 收集 Hex Bolts 緊固螺栓 (在框架連接縫與底座上追加 12x 實體螺帽)
-            for (let k = 0; k < 6; k++) {
-                const bz = -FW.d / 2 + 0.08 + k * (FW.d - 0.16) / 5;
-                pushLocalMatrix(boltMatrices, -FW.w / 2 + 0.04, -FW.h / 2, bz);
-                pushLocalMatrix(boltMatrices, FW.w / 2 - 0.04, -FW.h / 2, bz);
-            }
-
-            // B6. 褶形過濾網模組 (G4/F7 Filter Module + Holding Frame)
-            const filterWidth = 0.54;
-            const filterHeight = FW.h - 0.14;
-            const filterDepth = 0.045;
-            const filterX = FW.w / 2 - 0.015;
-
-            // 創建 3 組褶網模組並排
-            cols.forEach(fz => {
-                // 鍍鋅外框
-                pushLocalMatrix(filterFrameMatrices, filterX, filterHeight / 2, fz, filterDepth, 0.015, filterWidth);
-                pushLocalMatrix(filterFrameMatrices, filterX, -filterHeight / 2, fz, filterDepth, 0.015, filterWidth);
-                pushLocalMatrix(filterFrameMatrices, filterX, 0, fz - filterWidth / 2 + 0.005, filterDepth, filterHeight - 0.01, 0.01);
-                pushLocalMatrix(filterFrameMatrices, filterX, 0, fz + filterWidth / 2 - 0.005, filterDepth, filterHeight - 0.01, 0.01);
-                
-                // 褶層定位
-                pushLocalMatrix(filterMediaMatrices, filterX - 0.002, 0, fz);
-                
-                // 緊固快拆扣
-                pushLocalMatrix(boltMatrices, filterX + 0.01, filterHeight / 2 - 0.04, fz);
-                pushLocalMatrix(boltMatrices, filterX + 0.01, -filterHeight / 2 + 0.04, fz);
-            });
-
-            // B7. 冷卻盤管模組 (Aluminum Coils Module - 緊貼在濾網後方)
-            const coilX = FW.w / 2 - 0.14;
-            const coilW = 0.10; // 盤管鰭片厚度
-            const coilH = FW.h - 0.18;
-
-            cols.forEach(fz => {
-                // 1. 散熱鰭片鋁座 (使用 Normal-Map 高密法線貼圖)
-                pushLocalMatrix(coilFinMatrices, coilX, 0, fz, coilW, coilH, filterWidth - 0.04);
-
-                // 2. 4 排穿孔銅管 + staggered 兩端 180度 U-Bends
-                const tubeRows = 14;
-                const tubeDepth = 4;
-                const tubeSpacing = coilH / tubeRows;
-
-                for (let td = 0; td < tubeDepth; td++) {
-                    const tx = coilX - coilW / 2 + (td / (tubeDepth - 1)) * coilW;
-                    for (let tr = 0; tr < tubeRows; tr++) {
-                        const ty = -coilH / 2 + tr * tubeSpacing + tubeSpacing / 2;
-                        // 貫穿銅管 (橫向穿透)
-                        pushLocalMatrix(coilTubeMatrices, tx, ty, fz, filterWidth - 0.05, 1, 1, 0, 0, Math.PI / 2);
-
-                        // 銅彎頭 U-Bend
-                        if (tr % 2 === 0) {
-                            pushLocalMatrix(coilUBendMatrices, tx, ty, fz - filterWidth / 2 + 0.025, 1, 1, 1, 0, -Math.PI / 2, 0);
-                            pushLocalMatrix(coilUBendMatrices, tx, ty, fz + filterWidth / 2 - 0.025, 1, 1, 1, 0, Math.PI / 2, 0);
-                        }
-                    }
-                }
-            });
-
-            // B8. 冷凍水管路與 Belimo Actuator 閥門調節組 (Pipe & Valve Module)
-            const pipeX = 0.04;
-            const mainPipeY = FW.h - 0.16;
-
-            // 1. 進出水主管 (一側進、一側出)
-            pushLocalMatrix(pipeVertMatrices, pipeX, 0, -0.16, 1, mainPipeY, 1); // 供應主管 (Supply)
-            pushLocalMatrix(pipeVertMatrices, pipeX, 0, 0.16, 1, mainPipeY, 1);  // 回水主管 (Return)
-
-            // 連接法蘭與緊固螺絲 (Flanges & Flange Bolts)
-            pushLocalMatrix(flangeMatrices, pipeX, FW.h / 2 - 0.02, -0.16);
-            pushLocalMatrix(flangeMatrices, pipeX, FW.h / 2 - 0.02, 0.16);
-
-            for (let b = 0; b < 6; b++) {
-                const theta = (b / 6) * Math.PI * 2;
-                pushLocalMatrix(boltMatrices, pipeX + Math.cos(theta) * 0.03, FW.h / 2 - 0.02, -0.16 + Math.sin(theta) * 0.03);
-                pushLocalMatrix(boltMatrices, pipeX + Math.cos(theta) * 0.03, FW.h / 2 - 0.02, 0.16 + Math.sin(theta) * 0.03);
-            }
-
-            // 2. 連接至 3 組盤管的分支水閥路與 Belimo Actuator 執行器
-            const pipeBranches = [-0.16, 0.16];
-            pipeBranches.forEach(pz => {
-                rows.forEach((fy) => {
-                    // 橫向分配支管
-                    pushLocalMatrix(pipeHorizMatrices, pipeX + 0.04, fy, pz, 0.08, 1, 1);
-                    // 90度不鏽鋼彎頭
-                    pushLocalMatrix(elbowMatrices, pipeX, fy, pz, 1, 1, 1, 0, pz > 0 ? 0 : Math.PI, 0);
-                    // 橡膠防震軟接頭
-                    pushLocalMatrix(rubberJointMatrices, pipeX + 0.08, fy, pz, 1, 1, 1, 0, Math.PI / 2, 0);
-
-                    // 智慧調節閥本體 (PICV Body)
-                    pushLocalMatrix(picvMatrices, pipeX + 0.11, fy, pz);
-                    // 標誌性 Belimo 執行器橙色盒 (Belimo Actuator Box)
-                    pushLocalMatrix(actuatorMatrices, pipeX + 0.11, fy + 0.032, pz);
-                    // 手動隔離閥 (Isolation Valves levers)
-                    pushLocalMatrix(valveLeverMatrices, pipeX + 0.05, fy + 0.02, pz, 0.01, 0.01, 0.05, 0.45, 0, 0);
-                });
-            });
-
-            // B9. 差壓感測器等自控儀表 (Instrumentation Sensors)
-            const dpTransmitterX = FW.w / 2 - 0.05;
-            pushLocalMatrix(transmitterMatrices, dpTransmitterX, 0.35, FW.d / 2 - 0.03);
-
-            // B10. 電纜網格橋架 (Cable Tray) - 橫跨在水管後側上方
-            const trayLength = FW.d - 0.08;
-            pushLocalMatrix(flangeMatrices, -0.06, FW.h / 2 - 0.06, 0, 1.2, 0.01, trayLength, 0, 0, Math.PI / 2);
-
-            // B11. 3 直 × 3 橫 = 9 組完全裸露式變頻 EC 離心風機系統 (-X 排風面)
-            const fanX = -FW.w / 2 + 0.12;
-
-            rows.forEach(fy => {
-                cols.forEach(fz => {
-                    // 1. 【活動轉子】全擬真後彎離心葉輪組 (加載至全域運動陣列)
+            cellYs.forEach(fy => {
+                cellZs.forEach(fz => {
+                    // 葉輪 (動態，加入全域轉子陣列由 animate() 自旋)
                     const rotor = buildIndustrialRotor();
-                    rotor.position.set(fanX, fy, fz);
+                    rotor.position.set(xRotor, fy, fz);
                     fanModuleGroup.add(rotor);
                     this.fanRotors.push(rotor);
 
-                    // 2. 【靜態導流】空氣動力流線型集風罩 (Venturi Nozzle)
-                    pushLocalMatrix(venturiMatrices, fanX + 0.03, fy, fz);
+                    pushLocalMatrix(bulkheadMatrices, xBulk, fy, fz);
+                    pushLocalMatrix(venturiMatrices, xBulk, fy, fz);
 
-                    // 3. 【電機馬達本體】EC Motor Housing
-                    pushLocalMatrix(motorBodyMatrices, fanX + 0.09, fy, fz);
-                    
-                    // 4. 【馬達外殼散熱鰭片】Cylinder surround radiating fins
-                    const finCount = 8;
-                    for (let f = 0; f < finCount; f++) {
-                        const angle = (f / finCount) * Math.PI * 2;
-                        pushLocalMatrix(motorFinMatrices, 
-                            fanX + 0.14, 
-                            fy + Math.cos(angle) * 0.045, 
-                            fz + Math.sin(angle) * 0.045, 
-                            1, 1, 1, 
-                            angle, 0, 0
-                        );
+                    // EC 馬達 (葉輪背側)
+                    pushLocalMatrix(motorBodyMatrices, xMotor, fy, fz);
+                    pushLocalMatrix(motorRearMatrices, xMotor - 0.045, fy, fz);
+                    for (let f = 0; f < 12; f++) {
+                        const a = (f / 12) * Math.PI * 2;
+                        pushLocalMatrix(motorFinMatrices, xMotor, fy + Math.cos(a) * (motorR + 0.006), fz + Math.sin(a) * (motorR + 0.006), 1, 1, 1, a, 0, 0);
                     }
+                    pushLocalMatrix(terminalBoxMatrices, xMotor, fy + motorR + 0.02, fz);
+                    pushLocalMatrix(cableGlandMatrices, xMotor - 0.012, fy + motorR + 0.041, fz);
+                    pushLocalMatrix(ledIndicatorMatrices, xMotor - 0.051, fy + motorR * 0.55, fz + motorR * 0.55);
 
-                    // 5. 【接線盒與電纜接頭】Terminal box and gland
-                    pushLocalMatrix(terminalBoxMatrices, fanX + 0.11, fy + 0.04, fz + 0.03, 1, 1, 1, 0, 0, 0.2);
-                    pushLocalMatrix(cableGlandMatrices, fanX + 0.11, fy + 0.055, fz + 0.03);
+                    // 四臂支架：馬達背蓋 → cell 四角
+                    [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([sy, sz]) => {
+                        const dy = sy * (cellH / 2 - 0.01), dz = sz * (cellW / 2 - 0.01);
+                        const L = Math.hypot(dy, dz);
+                        pushLocalMatrix(spiderArmMatrices, xArm, fy + dy / 2, fz + dz / 2, 1, 1, L, Math.atan2(-dy, dz), 0, 0);
+                    });
 
-                    // 6. 【智慧運行監控 LED 燈】
-                    pushLocalMatrix(ledIndicatorMatrices, fanX - 0.05, fy + 0.18, fz + 0.18);
-
-                    // 7. 【重型 Spider Arm】
-                    // 3 向 120 度放射懸吊蛛翼鑄鋁支架，支撐中央 EC 馬達
-                    const armSpokes = 3;
-                    for (let a = 0; a < armSpokes; a++) {
-                        const angle = (a / armSpokes) * Math.PI * 2;
-                        pushLocalMatrix(spiderArmMatrices, 
-                            fanX + 0.08, 
-                            fy, 
-                            fz, 
-                            1, 1, 1, 
-                            angle, 0, 0 // 繞 X 軸徑向發散
-                        );
+                    // 同心護網 (出風面)
+                    guardRingMatrices.forEach(arr => pushLocalMatrix(arr, xGuard, fy, fz));
+                    const spokeR0 = guardR * 0.18, spokeL = guardR - spokeR0;
+                    for (let s = 0; s < 8; s++) {
+                        const a = (s / 8) * Math.PI * 2 + Math.PI / 8;
+                        const rm = spokeR0 + spokeL / 2;
+                        pushLocalMatrix(guardSpokeMatrices, xGuard, fy + Math.cos(a) * rm, fz + Math.sin(a) * rm, 1, spokeL, 1, a, 0, 0);
                     }
-
-                    // 8. 【concentric steel wire guard】
-                    // 安全密格網罩：20 圈細鋼環與 4 根粗骨架徑向焊接 (ebm-papst 標準)
-                    const ringsCount = 20;
-                    for (let j = 0; j < ringsCount; j++) {
-                        const r = 0.06 + j * (fanRadius - 0.075) / (ringsCount - 1);
-                        pushLocalMatrix(guardRingMatrices, fanX - 0.015, fy, fz, 1, r, r);
-                    }
-                    const spokeWires = 4;
-                    for (let s = 0; s < spokeWires; s++) {
-                        const angle = (s / spokeWires) * Math.PI * 2;
-                        pushLocalMatrix(guardSpokeMatrices, 
-                            fanX - 0.015, 
-                            fy + Math.cos(angle) * (fanRadius / 2.2), 
-                            fz + Math.sin(angle) * (fanRadius / 2.2), 
-                            fanRadius - 0.04, 1, 1, 
-                            0, 0, angle
-                        );
-                    }
-
-                    // 9. 【電機配線佈線】
-                    // 新增實體電纜線從接線盒引出，順著導風支架排入上方 Cable Tray
-                    const cableCurve = new THREE.CatmullRomCurve3([
-                        new THREE.Vector3(fanX + 0.11, fy + 0.055, fz + 0.03), 
-                        new THREE.Vector3(fanX + 0.05, fy + 0.12, fz + 0.06),  
-                        new THREE.Vector3(-0.06, FW.h / 2 - 0.06, fz)          
-                    ]);
-                    const cableGeo = new THREE.TubeGeometry(cableCurve, 8, 0.003, 4, false);
-                    const cableMesh = new THREE.Mesh(cableGeo, this.materials.rubberBellows);
-                    fanModuleGroup.add(cableMesh);
+                    pushLocalMatrix(guardHubMatrices, xGuard, fy, fz);
                 });
             });
 
-            // B12. 高速實例化組裝 (Assembly Instanced Meshes for High Detail)
-            addLocalInstancedMesh(highDetailGroup, washerGeo, this.materials.boltMat, boltMatrices);
-            addLocalInstancedMesh(frontModuleGroup, box1, this.materials.filterFrameMat, filterFrameMatrices);
-
-            // 褶型濾芯加載 (改為實體灰白色折疊面，隨濾網/盤管模組一起爆炸拆解)
-            const pleatGeo = buildPleatedFilterGeo(filterWidth - 0.01, filterHeight - 0.04, filterDepth);
-            const pleatMesh = new THREE.Mesh(pleatGeo, this.materials.filterFiberMat);
-            pleatMesh.castShadow = true;
-            cols.forEach(fz => {
-                const pClone = pleatMesh.clone();
-                pClone.position.set(filterX - 0.002, 0, fz);
-                frontModuleGroup.add(pClone);
-            });
-
-            // 集風罩與馬達零件實例化 (隨風機模組一起爆炸拆解)
-            addLocalInstancedMesh(fanModuleGroup, venturiGeo, this.materials.fanwallTrim, venturiMatrices);
+            addLocalInstancedMesh(fanModuleGroup, box1, this.materials.fanwallTrim, partitionMatrices);
+            addLocalInstancedMesh(fanModuleGroup, bulkheadGeo, this.materials.fanwallTrimDS, bulkheadMatrices);
+            addLocalInstancedMesh(fanModuleGroup, venturiGeo, this.materials.fanwallTrimDS, venturiMatrices);
+            addLocalInstancedMesh(fanModuleGroup, motorBodyGeo, this.materials.fanwallMotor, motorBodyMatrices);
+            addLocalInstancedMesh(fanModuleGroup, motorRearCoverGeo, this.materials.fanwallMotor, motorRearMatrices);
+            addLocalInstancedMesh(fanModuleGroup, motorFinGeo, this.materials.fanwallMotor, motorFinMatrices, false);
+            addLocalInstancedMesh(fanModuleGroup, terminalBoxGeo, this.materials.fanwallMotor, terminalBoxMatrices);
+            addLocalInstancedMesh(fanModuleGroup, cableGlandGeo, this.materials.brassMat, cableGlandMatrices, false);
+            addLocalInstancedMesh(fanModuleGroup, ledIndicatorGeo, this.materials.fanwallLed, ledIndicatorMatrices, false);
             addLocalInstancedMesh(fanModuleGroup, spiderArmGeo, this.materials.fanwallTrim, spiderArmMatrices);
-            addLocalInstancedMesh(fanModuleGroup, motorBodyGeo, this.materials.ecFanBlue, motorBodyMatrices); // 採用 EC 專用工業藍色電機殼
-            addLocalInstancedMesh(fanModuleGroup, motorRearCoverGeo, this.materials.fanwallCasing, motorBodyMatrices);
-            addLocalInstancedMesh(fanModuleGroup, motorFinGeo, this.materials.fanwallTrim, motorFinMatrices);
-            addLocalInstancedMesh(fanModuleGroup, terminalBoxGeo, this.materials.fanwallCasing, terminalBoxMatrices);
-            addLocalInstancedMesh(fanModuleGroup, cableGlandGeo, this.materials.brassMat, cableGlandMatrices);
-            addLocalInstancedMesh(fanModuleGroup, ledIndicatorGeo, this.materials.fanwallLed, ledIndicatorMatrices);
+            guardRingGeos.forEach((geo, k) => addLocalInstancedMesh(fanModuleGroup, geo, this.materials.fanwallGrille, guardRingMatrices[k], false));
+            addLocalInstancedMesh(fanModuleGroup, guardSpokeGeo, this.materials.fanwallGrille, guardSpokeMatrices, false);
+            addLocalInstancedMesh(fanModuleGroup, guardHubGeo, this.materials.fanwallGrille, guardHubMatrices, false);
 
-            // 護網密網格裝配 (隨風機模組一起爆炸拆解)
-            addLocalInstancedMesh(fanModuleGroup, guardRingGeo, this.materials.fanwallGrille, guardRingMatrices);
-            addLocalInstancedMesh(fanModuleGroup, guardSpokeGeo, this.materials.fanwallGrille, guardSpokeMatrices);
+            // ==========================================
+            // B4. 濾網 + 盤管模組 (+X)
+            // ==========================================
+            // 濾網框格 (與風機 cell 對位的 4×4 濾網，鍍鋅框架)
+            const filterFrameMatrices = [];
+            for (let i = 0; i <= NC; i++) {
+                pushLocalMatrix(filterFrameMatrices, filterX, (arrY0 + arrY1) / 2, arrZ0 + cellW * i, filterDepth + 0.01, arrY1 - arrY0, 0.02);
+            }
+            for (let j = 0; j <= NR; j++) {
+                pushLocalMatrix(filterFrameMatrices, filterX, arrY0 + cellH * j, (arrZ0 + arrZ1) / 2, filterDepth + 0.01, 0.02, arrZ1 - arrZ0);
+            }
+            addLocalInstancedMesh(frontModuleGroup, box1, this.materials.fanwallTrim, filterFrameMatrices);
 
-            // 冷卻盤管系統實例 (隨濾網/盤管模組一起爆炸拆解)
-            addLocalInstancedMesh(frontModuleGroup, box1, this.materials.coilFinMat, coilFinMatrices);
-            addLocalInstancedMesh(frontModuleGroup, pipeGeoHoriz, this.materials.fanwallCopper, coilTubeMatrices);
+            const pleatGeo = buildPleatedFilterGeo(cellW - 0.024, cellH - 0.024, filterDepth);
+            const pleatMatrices = [];
+            cellYs.forEach(fy => cellZs.forEach(fz => pushLocalMatrix(pleatMatrices, filterX, fy, fz)));
+            addLocalInstancedMesh(frontModuleGroup, pleatGeo, this.materials.filterFiberMat, pleatMatrices);
+
+            // 盤管鰭片本體 (整片式，法線貼圖鰭片)
+            const coilFin = new THREE.Mesh(box1, this.materials.coilFinMat);
+            coilFin.position.set((coilX0 + coilX1) / 2, (coilY0 + coilY1) / 2, (coilZ0 + coilZ1) / 2);
+            coilFin.scale.set(coilX1 - coilX0, coilY1 - coilY0, coilZ1 - coilZ0);
+            coilFin.castShadow = true;
+            coilFin.receiveShadow = true;
+            frontModuleGroup.add(coilFin);
+
+            // 盤管外框：兩端管板 + 上下槽鋼
+            const coilCasingMatrices = [];
+            const coilCx = (coilX0 + coilX1) / 2, coilDx = coilX1 - coilX0 + 0.02;
+            [coilZ0 - 0.006, coilZ1 + 0.006].forEach(tz => {
+                pushLocalMatrix(coilCasingMatrices, coilCx, (coilY0 + coilY1) / 2, tz, coilDx, coilY1 - coilY0 + 0.06, 0.012);
+            });
+            [coilY0 - 0.015, coilY1 + 0.015].forEach(ty => {
+                pushLocalMatrix(coilCasingMatrices, coilCx, ty, (coilZ0 + coilZ1) / 2, coilDx, 0.03, coilZ1 - coilZ0 + 0.024);
+            });
+            addLocalInstancedMesh(frontModuleGroup, box1, this.materials.fanwallTrim, coilCasingMatrices);
+
+            // -Z 端銅 U 型回彎 (4 排管、相鄰排交錯半節距)
+            const coilUBendMatrices = [];
+            const tubeXs = [0.215, 0.245, 0.275, 0.305];
+            tubeXs.forEach((tx, d) => {
+                const off = (d % 2) * tubePitch / 2;
+                for (let y = coilY0 + tubePitch / 2 + off + tubePitch / 2; y + tubePitch / 2 < coilY1; y += tubePitch * 2) {
+                    pushLocalMatrix(coilUBendMatrices, tx, y, coilZ0 - 0.012);
+                }
+            });
             addLocalInstancedMesh(frontModuleGroup, uBendGeo, this.materials.fanwallCopper, coilUBendMatrices);
 
-            // 不鏽鋼水路管網裝配
-            addLocalInstancedMesh(highDetailGroup, pipeGeoVert, this.materials.pipeStainless, pipeVertMatrices);
-            addLocalInstancedMesh(highDetailGroup, pipeGeoHoriz, this.materials.pipeStainless, pipeHorizMatrices);
-            addLocalInstancedMesh(highDetailGroup, elbowGeo, this.materials.pipeStainless, elbowMatrices);
+            // +Z 端供/回水集管 (逆流：供水接出風側管排、回水接進風側管排) + 分路支管
+            const headerMatrices = [];
+            const headerStubMatrices = [];
+            const hdrY0 = coilY0 + 0.03, hdrY1 = FW.h / 2;
+            const stubLen = hdrZ - hdrR - coilZ1;
+            [hdrSupplyX, hdrReturnX].forEach(hx => {
+                pushLocalMatrix(headerMatrices, hx, (hdrY0 + hdrY1) / 2, hdrZ, 1, hdrY1 - hdrY0, 1);
+                for (let y = coilY0 + tubePitch; y < coilY1 - tubePitch / 2; y += tubePitch * 2) {
+                    pushLocalMatrix(headerStubMatrices, hx, y, coilZ1 + stubLen / 2, 1, 1, stubLen);
+                }
+            });
+            addLocalInstancedMesh(frontModuleGroup, pipeGeoVert, this.materials.fanwallCopper, headerMatrices);
+            addLocalInstancedMesh(frontModuleGroup, headerStubGeo, this.materials.fanwallCopper, headerStubMatrices);
+
+            // 不鏽鋼滴水盤 + 排水管
+            const drainPan = new THREE.Mesh(new THREE.BoxGeometry(coilX1 - coilX0 + 0.08, 0.03, coilZ1 - coilZ0 + 0.10), this.materials.pipeStainless);
+            drainPan.position.set(coilCx, coilY0 - 0.045, (coilZ0 + coilZ1) / 2 + 0.03);
+            frontModuleGroup.add(drainPan);
+            const drainPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.06, 10), this.materials.pipeStainless);
+            drainPipe.position.set(coilCx, coilY0 - 0.09, coilZ1 + 0.05);
+            frontModuleGroup.add(drainPipe);
+
+            // ==========================================
+            // B5. 冰水立管 (靜態)：機頂閥組 + 保溫立管至天花板
+            // ==========================================
+            const bareTop = FW.h / 2 + 0.62;   // 閥組區頂 (以上為保溫)
+            const riserBareMatrices = [];
+            const insulMatrices = [];
+            const flangeMatrices = [];
+            const ballValveMatrices = [];
+            const valveLeverMatrices = [];
+            const picvMatrices = [];
+            const actuatorMatrices = [];
+            const strainerMatrices = [];
+            const transmitterMatrices = [];
+
+            [hdrSupplyX, hdrReturnX].forEach((hx, k) => {
+                pushLocalMatrix(riserBareMatrices, hx, (FW.h / 2 + bareTop) / 2, hdrZ, 1, bareTop - FW.h / 2, 1);
+                pushLocalMatrix(insulMatrices, hx, (bareTop + ceilLocalY) / 2, hdrZ, 1, ceilLocalY - bareTop, 1);
+                pushLocalMatrix(insulMatrices, hx, ceilLocalY - 0.01, hdrZ, 1.6, 0.02, 1.6);   // 天花板固定座
+
+                // 隔離球閥 + 紅色手柄
+                const yBV = FW.h / 2 + 0.12;
+                pushLocalMatrix(ballValveMatrices, hx, yBV, hdrZ);
+                pushLocalMatrix(flangeMatrices, hx, yBV - 0.042, hdrZ);
+                pushLocalMatrix(flangeMatrices, hx, yBV + 0.042, hdrZ);
+                pushLocalMatrix(valveLeverMatrices, hx, yBV + 0.045, hdrZ - 0.06, 0.02, 0.012, 0.12);
+
+                if (k === 0) {
+                    // 供水：Y 型過濾器
+                    pushLocalMatrix(strainerMatrices, hx, FW.h / 2 + 0.34, hdrZ - 0.03, 1, 1, 1, Math.PI / 4, 0, 0);
+                } else {
+                    // 回水：PICV 動態平衡電動閥 + Belimo 執行器
+                    pushLocalMatrix(picvMatrices, hx, FW.h / 2 + 0.34, hdrZ);
+                    pushLocalMatrix(actuatorMatrices, hx, FW.h / 2 + 0.34, hdrZ - 0.065);
+                }
+                pushLocalMatrix(flangeMatrices, hx, FW.h / 2 + 0.27, hdrZ);
+                pushLocalMatrix(flangeMatrices, hx, FW.h / 2 + 0.41, hdrZ);
+                // 供/回水溫度感測器
+                pushLocalMatrix(transmitterMatrices, hx, FW.h / 2 + 0.52, hdrZ - 0.04);
+            });
+            // 側板差壓計 (濾網壓損監測)
+            pushLocalMatrix(transmitterMatrices, FW.w / 2 - 0.12, 0.35, FW.d / 2 + 0.013);
+
+            addLocalInstancedMesh(highDetailGroup, pipeGeoVert, this.materials.pipeStainless, riserBareMatrices);
+            addLocalInstancedMesh(highDetailGroup, insulGeo, this.materials.pipeInsulation, insulMatrices);
             addLocalInstancedMesh(highDetailGroup, flangeGeo, this.materials.pipeStainless, flangeMatrices);
-            addLocalInstancedMesh(highDetailGroup, rubberJointGeo, this.materials.rubberBellows, rubberJointMatrices);
-            addLocalInstancedMesh(highDetailGroup, PICVBodyGeo, this.materials.fanwallCasing, picvMatrices);
+            addLocalInstancedMesh(highDetailGroup, ballValveGeo, this.materials.brassMat, ballValveMatrices);
+            addLocalInstancedMesh(highDetailGroup, box1, this.materials.valveLever, valveLeverMatrices);
+            addLocalInstancedMesh(highDetailGroup, strainerGeo, this.materials.pipeStainless, strainerMatrices);
+            addLocalInstancedMesh(highDetailGroup, PICVBodyGeo, this.materials.fanwallMotor, picvMatrices);
             addLocalInstancedMesh(highDetailGroup, valveActuatorGeo, this.materials.belimoOrange, actuatorMatrices);
-            addLocalInstancedMesh(highDetailGroup, box1, this.materials.brassMat, valveLeverMatrices);
             addLocalInstancedMesh(highDetailGroup, transmitterBoxGeo, this.materials.fanwallCasing, transmitterMatrices);
 
-            // B13. 側面液晶控制螢幕 (Bezel & Glass)
+            // B6. 側面液晶控制螢幕 (Bezel & Glass)
             const screenBezel = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.31, 0.01), this.materials.fanwallTrim);
-            screenBezel.position.set(0, 0.35, FW.d / 2 + 0.002);
+            screenBezel.position.set(-0.08, 0.35, FW.d / 2 + 0.005);
             highDetailGroup.add(screenBezel);
 
             const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.28), this.materials.fanwallScreen);
-            screen.position.set(0, 0.35, FW.d / 2 + 0.008);
+            screen.position.set(-0.08, 0.35, FW.d / 2 + 0.011);
             highDetailGroup.add(screen);
 
-            // 頂部出線垂直小導管
+            // 頂部電源/控制線垂直導管
             const ductH = this.VR_LAYOUT.room.ceilingY - FW.h;
             const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.015, 12), this.materials.fanwallTrim);
-            flange.position.set(0, FW.h / 2 + 0.008, 0);
+            flange.position.set(-0.20, FW.h / 2 + 0.008, 0);
             highDetailGroup.add(flange);
 
             const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, ductH, 12), this.materials.fanwallTrim);
-            pipe.position.set(0, FW.h / 2 + ductH / 2, 0);
+            pipe.position.set(-0.20, FW.h / 2 + ductH / 2, 0);
             highDetailGroup.add(pipe);
 
             // 互動判定框 (HitBox) —— 讓風牆單元可被滑鼠 hover/click 選取，跳出右側設備資訊面板
@@ -841,7 +769,6 @@ DTC.buildFanWalls = function() {
             unitGroup.add(hitBox);
             this.interactables.push(hitBox);
 
-            // 將組建完畢的 LOD 加入 Slot 組中
             unitGroup.add(unitLOD);
             fwGroup.add(unitGroup);
         } else {
