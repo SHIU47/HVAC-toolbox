@@ -469,16 +469,24 @@ DTC.buildFanWalls = function() {
             unitLOD.addLevel(highDetailGroup, 0);
             unitLOD.addLevel(lowDetailGroup, 18);
 
-            // 爆炸拆解：濾網/盤管模組 (+X) 與風機陣列模組 (-X) 各自成殼，機殼與冰水立管保持原位
-            const frontModuleGroup = new THREE.Group();
-            frontModuleGroup.userData = { isShell: true, origPos: new THREE.Vector3(0, 0, 0), explodeDir: new THREE.Vector3(0.55, 0, 0) };
-            this.explodeShells.push(frontModuleGroup);
-            highDetailGroup.add(frontModuleGroup);
-
-            const fanModuleGroup = new THREE.Group();
-            fanModuleGroup.userData = { isShell: true, origPos: new THREE.Vector3(0, 0, 0), explodeDir: new THREE.Vector3(-0.55, 0, 0) };
-            this.explodeShells.push(fanModuleGroup);
-            highDetailGroup.add(fanModuleGroup);
+            // 爆炸拆解：沿氣流軸 (X) 分層展開，+X 背側緊鄰牆面故大部分往 -X (室內) 展開。
+            //   頂板 ↑、兩側板 ±Z、濾網 +X 少量、盤管+集管不動 (與冰水立管保持相連)、
+            //   風機 cell 框 → 葉輪/馬達 → 護網 依序往 -X 拉開，形成 AHU 分解圖
+            const makeShell = (dx, dy, dz) => {
+                const g = new THREE.Group();
+                g.userData = { isShell: true, origPos: new THREE.Vector3(0, 0, 0), explodeDir: new THREE.Vector3(dx, dy, dz) };
+                this.explodeShells.push(g);
+                highDetailGroup.add(g);
+                return g;
+            };
+            const topShell = makeShell(0, 0.9, 0);
+            const sidePosShell = makeShell(0, 0, 0.6);
+            const sideNegShell = makeShell(0, 0, -0.6);
+            const filterShell = makeShell(0.35, 0, 0);
+            const coilGroup = highDetailGroup;
+            const cellShell = makeShell(-0.5, 0, 0);
+            const rotorShell = makeShell(-0.95, 0, 0);
+            const guardShell = makeShell(-1.35, 0, 0);
 
             // ==========================================
             // A. 低細節 (Low LOD)：貼圖箱體 + 保溫立管
@@ -500,14 +508,14 @@ DTC.buildFanWalls = function() {
             // B1. 機殼：頂板、兩側板、底座、出風面/回風面外框
             const topSkid = new THREE.Mesh(new THREE.BoxGeometry(FW.w, 0.03, FW.d), panelMat);
             topSkid.position.y = FW.h / 2 - 0.015;
-            highDetailGroup.add(topSkid);
+            topShell.add(topSkid);
 
             const endCapL = new THREE.Mesh(new THREE.BoxGeometry(FW.w, FW.h - 0.03, 0.02), panelMat);
             endCapL.position.set(0, -0.015, FW.d / 2 - 0.01);
-            highDetailGroup.add(endCapL);
+            sidePosShell.add(endCapL);
             const endCapR = endCapL.clone();
             endCapR.position.z = -FW.d / 2 + 0.01;
-            highDetailGroup.add(endCapR);
+            sideNegShell.add(endCapR);
 
             const kickRail = new THREE.Mesh(new THREE.BoxGeometry(FW.w, 0.08, FW.d - 0.04), frameMat);
             kickRail.position.y = -FW.h / 2 + 0.04;
@@ -531,7 +539,7 @@ DTC.buildFanWalls = function() {
             const eyeRotFix = new THREE.Matrix4().makeRotationX(Math.PI / 2);
             eyeMatrices.forEach((m, i) => eyeMesh.setMatrixAt(i, m.clone().multiply(eyeRotFix)));
             eyeMesh.instanceMatrix.needsUpdate = true;
-            highDetailGroup.add(eyeMesh);
+            topShell.add(eyeMesh);
 
             const boltMatrices = [];
             for (let k = 0; k < 6; k++) {
@@ -572,7 +580,7 @@ DTC.buildFanWalls = function() {
                     // 葉輪 (動態，加入全域轉子陣列由 animate() 自旋)
                     const rotor = buildIndustrialRotor();
                     rotor.position.set(xRotor, fy, fz);
-                    fanModuleGroup.add(rotor);
+                    rotorShell.add(rotor);
                     this.fanRotors.push(rotor);
 
                     pushLocalMatrix(bulkheadMatrices, xBulk, fy, fz);
@@ -608,19 +616,19 @@ DTC.buildFanWalls = function() {
                 });
             });
 
-            addLocalInstancedMesh(fanModuleGroup, box1, this.materials.fanwallTrim, partitionMatrices);
-            addLocalInstancedMesh(fanModuleGroup, bulkheadGeo, this.materials.fanwallTrimDS, bulkheadMatrices);
-            addLocalInstancedMesh(fanModuleGroup, venturiGeo, this.materials.fanwallTrimDS, venturiMatrices);
-            addLocalInstancedMesh(fanModuleGroup, motorBodyGeo, this.materials.fanwallMotor, motorBodyMatrices);
-            addLocalInstancedMesh(fanModuleGroup, motorRearCoverGeo, this.materials.fanwallMotor, motorRearMatrices);
-            addLocalInstancedMesh(fanModuleGroup, motorFinGeo, this.materials.fanwallMotor, motorFinMatrices, false);
-            addLocalInstancedMesh(fanModuleGroup, terminalBoxGeo, this.materials.fanwallMotor, terminalBoxMatrices);
-            addLocalInstancedMesh(fanModuleGroup, cableGlandGeo, this.materials.brassMat, cableGlandMatrices, false);
-            addLocalInstancedMesh(fanModuleGroup, ledIndicatorGeo, this.materials.fanwallLed, ledIndicatorMatrices, false);
-            addLocalInstancedMesh(fanModuleGroup, spiderArmGeo, this.materials.fanwallTrim, spiderArmMatrices);
-            guardRingGeos.forEach((geo, k) => addLocalInstancedMesh(fanModuleGroup, geo, this.materials.fanwallGrille, guardRingMatrices[k], false));
-            addLocalInstancedMesh(fanModuleGroup, guardSpokeGeo, this.materials.fanwallGrille, guardSpokeMatrices, false);
-            addLocalInstancedMesh(fanModuleGroup, guardHubGeo, this.materials.fanwallGrille, guardHubMatrices, false);
+            addLocalInstancedMesh(cellShell, box1, this.materials.fanwallTrim, partitionMatrices);
+            addLocalInstancedMesh(cellShell, bulkheadGeo, this.materials.fanwallTrimDS, bulkheadMatrices);
+            addLocalInstancedMesh(cellShell, venturiGeo, this.materials.fanwallTrimDS, venturiMatrices);
+            addLocalInstancedMesh(rotorShell, motorBodyGeo, this.materials.fanwallMotor, motorBodyMatrices);
+            addLocalInstancedMesh(rotorShell, motorRearCoverGeo, this.materials.fanwallMotor, motorRearMatrices);
+            addLocalInstancedMesh(rotorShell, motorFinGeo, this.materials.fanwallMotor, motorFinMatrices, false);
+            addLocalInstancedMesh(rotorShell, terminalBoxGeo, this.materials.fanwallMotor, terminalBoxMatrices);
+            addLocalInstancedMesh(rotorShell, cableGlandGeo, this.materials.brassMat, cableGlandMatrices, false);
+            addLocalInstancedMesh(rotorShell, ledIndicatorGeo, this.materials.fanwallLed, ledIndicatorMatrices, false);
+            addLocalInstancedMesh(rotorShell, spiderArmGeo, this.materials.fanwallTrim, spiderArmMatrices);
+            guardRingGeos.forEach((geo, k) => addLocalInstancedMesh(guardShell, geo, this.materials.fanwallGrille, guardRingMatrices[k], false));
+            addLocalInstancedMesh(guardShell, guardSpokeGeo, this.materials.fanwallGrille, guardSpokeMatrices, false);
+            addLocalInstancedMesh(guardShell, guardHubGeo, this.materials.fanwallGrille, guardHubMatrices, false);
 
             // ==========================================
             // B4. 濾網 + 盤管模組 (+X)
@@ -633,12 +641,12 @@ DTC.buildFanWalls = function() {
             for (let j = 0; j <= NR; j++) {
                 pushLocalMatrix(filterFrameMatrices, filterX, arrY0 + cellH * j, (arrZ0 + arrZ1) / 2, filterDepth + 0.01, 0.02, arrZ1 - arrZ0);
             }
-            addLocalInstancedMesh(frontModuleGroup, box1, this.materials.fanwallTrim, filterFrameMatrices);
+            addLocalInstancedMesh(filterShell, box1, this.materials.fanwallTrim, filterFrameMatrices);
 
             const pleatGeo = buildPleatedFilterGeo(cellW - 0.024, cellH - 0.024, filterDepth);
             const pleatMatrices = [];
             cellYs.forEach(fy => cellZs.forEach(fz => pushLocalMatrix(pleatMatrices, filterX, fy, fz)));
-            addLocalInstancedMesh(frontModuleGroup, pleatGeo, this.materials.filterFiberMat, pleatMatrices);
+            addLocalInstancedMesh(filterShell, pleatGeo, this.materials.filterFiberMat, pleatMatrices);
 
             // 盤管鰭片本體 (整片式，法線貼圖鰭片)
             const coilFin = new THREE.Mesh(box1, this.materials.coilFinMat);
@@ -646,7 +654,7 @@ DTC.buildFanWalls = function() {
             coilFin.scale.set(coilX1 - coilX0, coilY1 - coilY0, coilZ1 - coilZ0);
             coilFin.castShadow = true;
             coilFin.receiveShadow = true;
-            frontModuleGroup.add(coilFin);
+            coilGroup.add(coilFin);
 
             // 盤管外框：兩端管板 + 上下槽鋼
             const coilCasingMatrices = [];
@@ -657,7 +665,7 @@ DTC.buildFanWalls = function() {
             [coilY0 - 0.015, coilY1 + 0.015].forEach(ty => {
                 pushLocalMatrix(coilCasingMatrices, coilCx, ty, (coilZ0 + coilZ1) / 2, coilDx, 0.03, coilZ1 - coilZ0 + 0.024);
             });
-            addLocalInstancedMesh(frontModuleGroup, box1, this.materials.fanwallTrim, coilCasingMatrices);
+            addLocalInstancedMesh(coilGroup, box1, this.materials.fanwallTrim, coilCasingMatrices);
 
             // -Z 端銅 U 型回彎 (4 排管、相鄰排交錯半節距)
             const coilUBendMatrices = [];
@@ -668,7 +676,7 @@ DTC.buildFanWalls = function() {
                     pushLocalMatrix(coilUBendMatrices, tx, y, coilZ0 - 0.012);
                 }
             });
-            addLocalInstancedMesh(frontModuleGroup, uBendGeo, this.materials.fanwallCopper, coilUBendMatrices);
+            addLocalInstancedMesh(coilGroup, uBendGeo, this.materials.fanwallCopper, coilUBendMatrices);
 
             // +Z 端供/回水集管 (逆流：供水接出風側管排、回水接進風側管排) + 分路支管
             const headerMatrices = [];
@@ -681,16 +689,16 @@ DTC.buildFanWalls = function() {
                     pushLocalMatrix(headerStubMatrices, hx, y, coilZ1 + stubLen / 2, 1, 1, stubLen);
                 }
             });
-            addLocalInstancedMesh(frontModuleGroup, pipeGeoVert, this.materials.fanwallCopper, headerMatrices);
-            addLocalInstancedMesh(frontModuleGroup, headerStubGeo, this.materials.fanwallCopper, headerStubMatrices);
+            addLocalInstancedMesh(coilGroup, pipeGeoVert, this.materials.fanwallCopper, headerMatrices);
+            addLocalInstancedMesh(coilGroup, headerStubGeo, this.materials.fanwallCopper, headerStubMatrices);
 
             // 不鏽鋼滴水盤 + 排水管
             const drainPan = new THREE.Mesh(new THREE.BoxGeometry(coilX1 - coilX0 + 0.08, 0.03, coilZ1 - coilZ0 + 0.10), this.materials.pipeStainless);
             drainPan.position.set(coilCx, coilY0 - 0.045, (coilZ0 + coilZ1) / 2 + 0.03);
-            frontModuleGroup.add(drainPan);
+            coilGroup.add(drainPan);
             const drainPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.06, 10), this.materials.pipeStainless);
             drainPipe.position.set(coilCx, coilY0 - 0.09, coilZ1 + 0.05);
-            frontModuleGroup.add(drainPipe);
+            coilGroup.add(drainPipe);
 
             // ==========================================
             // B5. 冰水立管 (靜態)：機頂閥組 + 保溫立管至天花板
@@ -731,8 +739,6 @@ DTC.buildFanWalls = function() {
                 // 供/回水溫度感測器
                 pushLocalMatrix(transmitterMatrices, hx, FW.h / 2 + 0.52, hdrZ - 0.04);
             });
-            // 側板差壓計 (濾網壓損監測)
-            pushLocalMatrix(transmitterMatrices, FW.w / 2 - 0.12, 0.35, FW.d / 2 + 0.013);
 
             addLocalInstancedMesh(highDetailGroup, pipeGeoVert, this.materials.pipeStainless, riserBareMatrices);
             addLocalInstancedMesh(highDetailGroup, insulGeo, this.materials.pipeInsulation, insulMatrices);
@@ -747,11 +753,16 @@ DTC.buildFanWalls = function() {
             // B6. 側面液晶控制螢幕 (Bezel & Glass)
             const screenBezel = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.31, 0.01), this.materials.fanwallTrim);
             screenBezel.position.set(-0.08, 0.35, FW.d / 2 + 0.005);
-            highDetailGroup.add(screenBezel);
+            sidePosShell.add(screenBezel);
 
             const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.28), this.materials.fanwallScreen);
             screen.position.set(-0.08, 0.35, FW.d / 2 + 0.011);
-            highDetailGroup.add(screen);
+            sidePosShell.add(screen);
+
+            // 側板差壓計 (濾網壓損監測)，隨 +Z 側板移動
+            const dpMatrices = [];
+            pushLocalMatrix(dpMatrices, FW.w / 2 - 0.12, 0.35, FW.d / 2 + 0.013);
+            addLocalInstancedMesh(sidePosShell, transmitterBoxGeo, this.materials.fanwallCasing, dpMatrices);
 
             // 頂部電源/控制線垂直導管
             const ductH = this.VR_LAYOUT.room.ceilingY - FW.h;

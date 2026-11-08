@@ -488,7 +488,12 @@ setInterval(() => {
                 const ceilW = this.VR_LAYOUT.room.ceilW;
                 const ceilD = this.VR_LAYOUT.room.ceilD;
                 const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ceilW, ceilD), new THREE.MeshStandardMaterial({color:0x1e293b, roughness:0.9}));
-                ceil.rotation.x = Math.PI/2; ceil.position.y = ceilY; this.scene.add(ceil);
+                ceil.rotation.x = Math.PI/2; ceil.position.y = ceilY;
+                // 爆炸拆解時天花板(含燈具面板)整組抬升，避免與升起的線架/TCS 圖層互相穿插
+                this.ceilingGroup = new THREE.Group();
+                this.ceilingGroup.add(ceil);
+                this.scene.add(this.ceilingGroup);
+                this.envColumns = [];
  
                 // Rev G：建築柱，角落 4 支，colXs(-7.5/+7.5) * z=±colZ(5.5)
                 // 柱底固定於 -0.6（原設計），柱頂隨新天花板拉伸到 ceilY
@@ -502,6 +507,8 @@ setInterval(() => {
                         const colZ = zSign * this.VR_LAYOUT.room.colZ;
                         const col = new THREE.Mesh(colGeo, colMat);
                         col.position.set(x, (ceilY + colBotY) / 2, colZ);
+                        col.userData = { botY: colBotY, h: colH };
+                        this.envColumns.push(col);
                         this.scene.add(col);
                     });
                 });
@@ -517,7 +524,7 @@ setInterval(() => {
                         new THREE.MeshStandardMaterial({color:0xffffff, emissive:0xffffff, emissiveIntensity:0.8})
                     );
                     fixture.position.set(0, ceilY - 0.02, i); // 貼天花板下緣，維持原本 0.02 間隙
-                    this.scene.add(fixture);
+                    this.ceilingGroup.add(fixture);
                 }
             },
 
@@ -2575,7 +2582,8 @@ setInterval(() => {
                 // Rev E Phase E1 初版曾誤判方向（沿用 createRack 舊 spineSupply 註解「rotation.z=PI
                 // 使方向由上往下」，但實測是反的）。使用者目視回報後修正：flowBlue/flowRed 貼圖共用
                 // 同一全域 offset.y -= 0.015 捲動方向（見 animate()），CylinderGeometry 預設 UV
-                // 不轉時 chevron 呈由上往下移動。垂直 manifold 上藍管（供水，從CDU過來、向下流入
+                // 不轉時 chevron 呈由上往下移動。【更正】chevron 頂點朝畫布上緣(v=1，管頂)，offset.y 遞減使
+                // 圖樣往 +v 移動，預設實為「由下往上」；使用者目視再確認後改為藍管翻轉、紅管不轉。垂直 manifold 上藍管（供水，從CDU過來、向下流入
                 // 機櫃）維持預設不轉；紅管（回水，流回CDU、向上流出）須繞 Z 轉 180° 翻轉——只動
                 // instance matrix 旋轉，不碰貼圖全域捲動方向（水平主管等其他管路共用同材質不受影響）。
                 const pushRotZMatrix = (array, x, y, z, rotZ) => {
@@ -2604,8 +2612,8 @@ setInterval(() => {
                     R.gpuIndices.forEach(idx => {
                         const rackX = R.xs[idx];
                         [
-                            { dx: -M.xOffset, tubeArr: blueTubeMatrices, flip: false }, // 供水（藍，從CDU過來、向下流入機櫃，維持預設方向）
-                            { dx: M.xOffset,  tubeArr: redTubeMatrices, flip: true },   // 回水（紅，流回CDU、向上流出機櫃，需翻轉）
+                            { dx: -M.xOffset, tubeArr: blueTubeMatrices, flip: true },  // 供水（藍，向下流入機櫃）：預設 chevron 向上捲動，需翻轉
+                            { dx: M.xOffset,  tubeArr: redTubeMatrices, flip: false },  // 回水（紅，向上流出機櫃）：維持預設向上
                         ].forEach(feed => {
                             const x = rackX + feed.dx;
                             if (feed.flip) {
@@ -3817,6 +3825,17 @@ setInterval(() => {
                     const layer = this.layers[name];
                     if (layer) layer.position.y = EXPLODE_LAYER_TARGETS[name] * progress;
                 });
+
+                // 6. 天花板抬升：高於最高升起圖層 + 0.4m 餘裕；建築柱同步向上拉伸維持接頂
+                const ceilLift = (Math.max(...Object.values(EXPLODE_LAYER_TARGETS)) + 0.4) * progress;
+                if (this.ceilingGroup) this.ceilingGroup.position.y = ceilLift;
+                if (this.envColumns) {
+                    this.envColumns.forEach(col => {
+                        const h = col.userData.h + ceilLift;
+                        col.scale.y = h / col.userData.h;
+                        col.position.y = col.userData.botY + h / 2;
+                    });
+                }
             },
 
             _snapshotMaterial(mat) {
