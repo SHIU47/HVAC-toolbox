@@ -3745,6 +3745,96 @@ setInterval(() => {
                 }
             },
 
+            // 爆炸拆解「水平放射擴散」資料（第一次展開時建立一次）：
+            // 每個單元依其世界座標水平位置計算位移 —— x 依距中心距離等比外推，z 依 A/B 列往兩側推開
+            // (通道中央 |z|<0.9 平滑過渡、中央物件不動)。InstancedMesh 逐 instance 位移；
+            // 水平尺寸 < 1.2m 且不含多 instance 的小組件整組位移，避免吊架/閥件等組合件被拆散。
+            _initSpreadExplode() {
+                const SPREAD = {
+                    racks:      { kx: 0.10, dz: 0.9 },
+                    tcs:        { kx: 0.10, dz: 1.0 },
+                    containment:{ kx: 0.12, dz: 1.1 },
+                    fiberTray:  { kx: 0.15, dz: 1.4 },
+                    copperTray: { kx: 0.18, dz: 1.6 },
+                    powerTray:  { kx: 0.20, dz: 1.8 },
+                };
+                const offsetOf = (cfg, x, z) => {
+                    const t = Math.min(Math.abs(z) / 0.9, 1);
+                    const smooth = t * t * (3 - 2 * t);
+                    return new THREE.Vector3(x * cfg.kx, 0, Math.sign(z) * cfg.dz * smooth);
+                };
+                const toLocal = (obj, worldDelta) => {
+                    const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
+                    return worldDelta.clone().applyMatrix3(new THREE.Matrix3().setFromMatrix4(inv));
+                };
+                const tmpBox = new THREE.Box3(), tmpM = new THREE.Matrix4();
+                const boundsOf = (root) => {
+                    const box = new THREE.Box3();
+                    root.traverse(o => {
+                        if (!o.geometry) return;
+                        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+                        if (o.isInstancedMesh) {
+                            for (let i = 0; i < o.count; i++) {
+                                o.getMatrixAt(i, tmpM);
+                                tmpM.premultiply(o.matrixWorld);
+                                box.union(tmpBox.copy(o.geometry.boundingBox).applyMatrix4(tmpM));
+                            }
+                        } else {
+                            box.union(tmpBox.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
+                        }
+                    });
+                    return box;
+                };
+                const hasMultiInstance = (root) => {
+                    let found = false;
+                    root.traverse(o => { if (o.isInstancedMesh && o.count > 1) found = true; });
+                    return found;
+                };
+
+                const units = [], instUnits = [];
+                const addUnit = (obj, cfg) => {
+                    const box = boundsOf(obj);
+                    if (box.isEmpty()) return;
+                    const c = box.getCenter(new THREE.Vector3());
+                    const delta = offsetOf(cfg, c.x, c.z);
+                    units.push({ obj, orig: obj.position.clone(), d: obj.parent ? toLocal(obj.parent, delta) : delta });
+                };
+                const visit = (obj, cfg) => {
+                    if (obj.isInstancedMesh && obj.count > 1) {
+                        const orig = [], deltas = [], m = new THREE.Matrix4(), pos = new THREE.Vector3();
+                        for (let i = 0; i < obj.count; i++) {
+                            obj.getMatrixAt(i, m);
+                            orig.push(m.clone());
+                            pos.setFromMatrixPosition(m).applyMatrix4(obj.matrixWorld);
+                            deltas.push(toLocal(obj, offsetOf(cfg, pos.x, pos.z)));
+                        }
+                        instUnits.push({ mesh: obj, orig, deltas });
+                        return;
+                    }
+                    if (obj.isMesh || obj.isPoints || obj.isLine) { addUnit(obj, cfg); return; }
+                    if (!obj.children.length) return;
+                    const box = boundsOf(obj);
+                    if (box.isEmpty()) return;
+                    const size = box.getSize(new THREE.Vector3());
+                    if (Math.max(size.x, size.z) < 1.2 && !hasMultiInstance(obj)) { addUnit(obj, cfg); return; }
+                    obj.children.slice().forEach(ch => visit(ch, cfg));
+                };
+
+                this.scene.updateMatrixWorld(true);
+                Object.keys(SPREAD).forEach(name => {
+                    const layer = this.layers[name];
+                    if (layer) layer.children.slice().forEach(ch => visit(ch, SPREAD[name]));
+                });
+                // 機櫃本體與 CDU 掛在 scene 根，整組位移（機櫃內部托盤/背板拆解仍由既有機制處理）
+                this.scene.children.forEach(obj => {
+                    const n = obj.userData && obj.userData.name;
+                    if (typeof n === 'string' && (n.startsWith('Rack-') || n.startsWith('CDU-'))) {
+                        units.push({ obj, orig: obj.position.clone(), d: offsetOf(SPREAD.racks, obj.position.x, obj.position.z) });
+                    }
+                });
+                this._spreadData = { units, instUnits };
+            },
+
             updateExplodedView() {
                 const progress = this.explodeProgress.val;
                 
@@ -3826,7 +3916,21 @@ setInterval(() => {
                     if (layer) layer.position.y = EXPLODE_LAYER_TARGETS[name] * progress;
                 });
 
-                // 6. 天花板抬升：高於最高升起圖層 + 0.4m 餘裕；建築柱同步向上拉伸維持接頂
+                // 6. 水平放射擴散：機櫃列往兩側、上方各系統層越高擴散越多
+                if (!this._spreadData) this._initSpreadExplode();
+                this._spreadData.units.forEach(u => {
+                    u.obj.position.copy(u.orig).addScaledVector(u.d, progress);
+                });
+                const spreadT = new THREE.Matrix4(), spreadM = new THREE.Matrix4();
+                this._spreadData.instUnits.forEach(u => {
+                    for (let i = 0; i < u.orig.length; i++) {
+                        spreadT.makeTranslation(u.deltas[i].x * progress, u.deltas[i].y * progress, u.deltas[i].z * progress);
+                        u.mesh.setMatrixAt(i, spreadM.multiplyMatrices(spreadT, u.orig[i]));
+                    }
+                    u.mesh.instanceMatrix.needsUpdate = true;
+                });
+
+                // 7. 天花板抬升：高於最高升起圖層 + 0.4m 餘裕；建築柱同步向上拉伸維持接頂
                 const ceilLift = (Math.max(...Object.values(EXPLODE_LAYER_TARGETS)) + 0.4) * progress;
                 if (this.ceilingGroup) this.ceilingGroup.position.y = ceilLift;
                 if (this.envColumns) {
