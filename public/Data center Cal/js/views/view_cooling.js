@@ -1178,8 +1178,9 @@ ${inputsHtml}
             const schematic = (archDesc && archDesc.schematic) ? archDesc.schematic : (isLiquid ? 'series_trim' : 'air_plant');
 
             const state = window.AppStore?.state || {};
-            const plantRes = (state.results?.byPlant || []).find(r => r.plantId === plant.id);
-            const modeHours = isLiquid ? plantRes?.cduModeHours : plantRes?.fwModeHours;
+            // V12 U6：模擬結果的欄位是 id／modeHours（原本找 plantId／cduModeHours，永遠找不到，示意圖顯示 0 h）
+            const plantRes = (state.results?.byPlant || []).find(r => (r.id ?? r.plantId) === plant.id);
+            const modeHours = plantRes?.modeHours ?? (isLiquid ? plantRes?.cduModeHours : plantRes?.fwModeHours);
             const deficitHours = plantRes?.deficitHours;
 
             const safeName = window.UIKit ? window.UIKit.escapeHTML(plant.name) : plant.name;

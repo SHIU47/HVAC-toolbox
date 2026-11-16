@@ -1086,7 +1086,14 @@
             const hourly = (this.state.site.hourly && this.state.site.hourly.length >= 8760) 
                 ? this.state.site.hourly 
                 : this.generateFallbackWeather();
-            if (!this.state.site.monthlyStats || this.state.site.monthlyStats.length === 0) {
+            // V12 U4：有真實逐時資料時，統計值一律依目前逐時資料重算（換測站後不會殘留舊值）。
+            //   沒有真實逐時資料（合成氣象）時沿用原本行為，保留專案檔存的統計值。
+            const realHourly = this.state.site.hourly && this.state.site.hourly.length >= 8760 ? this.state.site.hourly : null;
+            if (realHourly && this._statsSourceHourly !== realHourly) {
+                this.state.site.monthlyStats = this.computeMonthlyStats(realHourly);
+                this.state.site.stats = this.computeGlobalStats(realHourly, this.state.site.monthlyStats);
+                this._statsSourceHourly = realHourly;
+            } else if (!this.state.site.monthlyStats || this.state.site.monthlyStats.length === 0) {
                 this.state.site.monthlyStats = this.computeMonthlyStats(hourly);
                 this.state.site.stats = this.computeGlobalStats(hourly, this.state.site.monthlyStats);
             }

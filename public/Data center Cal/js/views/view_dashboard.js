@@ -98,6 +98,11 @@
                     + '</tr>';
             });
 
+            // V12 U8：表格顯示架構名稱，不顯示程式內部代號
+            const archName = (id) => {
+                const a = (id && window.CoolingArchRegistry) ? window.CoolingArchRegistry.get(id) : null;
+                return U0.escapeHTML((a && a.cardLabel) || id || '—');
+            };
             let duTableRows = '';
             byDu.forEach(d => {
                 const liqPlant = d.liquidPlantId ? plantMap.get(d.liquidPlantId) : null;
@@ -112,10 +117,10 @@
                 duTableRows += '<tr class="border-b border-border-subtle hover:bg-bg transition-colors text-xs">'
                     + '<td class="py-3 px-4 font-semibold text-primary"><div class="flex items-center gap-2">' + U0.iconBadge('building-2', 'neutral', 'w-6 h-6') + '<span>' + U0.escapeHTML(d.duName) + '<div class="text-[10px] text-tertiary font-normal">' + U0.escapeHTML(d.hallName) + '</div></span></div></td>'
                     + '<td class="py-3 px-4">' + supplyPlantHtml + '</td>'
-                    + '<td class="py-3 px-4 font-mono font-semibold text-primary">' + d.cduArchitecture
+                    + '<td class="py-3 px-4 font-semibold text-primary">' + archName(d.cduArchitecture)
                     + '<div class="text-[10px] text-secondary font-normal">' + d.cduSupplyTemp + '/' + d.cduReturnTemp + '°C</div>'
                     + '<div class="text-[10px] text-secondary font-medium mt-0.5">' + _t('dash.liquidEnergy', null, '液冷能耗') + ': ' + (d.cduSystemMwh || 0).toLocaleString() + ' MWh</div></td>'
-                    + '<td class="py-3 px-4 font-mono font-semibold text-primary">' + d.fwArchitecture
+                    + '<td class="py-3 px-4 font-semibold text-primary">' + archName(d.fwArchitecture)
                     + '<div class="text-[10px] text-secondary font-normal">' + d.fwSupplyTemp + '°C CHW</div>'
                     + '<div class="text-[10px] text-secondary font-medium mt-0.5">' + _t('dash.airEnergy', null, '氣冷能耗') + ': ' + (d.fwSystemMwh || 0).toLocaleString() + ' MWh</div></td>'
                     + '<td class="py-3 px-4 text-right font-semibold text-primary tabular-nums">' + d.totalItKw.toFixed(1) + ' kW'
@@ -140,10 +145,10 @@
                 corePodTableRows += '<tr class="border-b border-border-subtle hover:bg-bg transition-colors text-xs">'
                     + '<td class="py-3 px-4 font-semibold text-primary"><div class="flex items-center gap-2">' + U0.iconBadge('server', 'violet', 'w-6 h-6') + '<span>' + U0.escapeHTML(cp.podName) + '<div class="text-[10px] text-tertiary font-normal">' + _t('dash.corePodModule', null, '核心機房模組') + '</div></span></div></td>'
                     + '<td class="py-3 px-4">' + supplyPlantHtml + '</td>'
-                    + '<td class="py-3 px-4 font-mono font-semibold text-primary">' + (cp.liquidHeatKw > 0 ? cp.cduArchitecture : _t('dash.noLiquidLoad', null, '無液冷負載'))
+                    + '<td class="py-3 px-4 font-semibold text-primary">' + (cp.liquidHeatKw > 0 ? archName(cp.cduArchitecture) : _t('dash.noLiquidLoad', null, '無液冷負載'))
                     + (cp.liquidHeatKw > 0 ? ('<div class="text-[10px] text-secondary font-normal">' + cp.cduSupplyTemp + '/' + cp.cduReturnTemp + '°C</div>'
                     + '<div class="text-[10px] text-secondary font-medium mt-0.5">' + _t('dash.liquidEnergy', null, '液冷能耗') + ': ' + (cp.cduSystemMwh || 0).toLocaleString() + ' MWh</div>') : ('<div class="text-[10px] text-tertiary font-normal">' + _t('dash.allAirEquip', null, '100% 氣冷設備') + '</div>')) + '</td>'
-                    + '<td class="py-3 px-4 font-mono font-semibold text-primary">' + cp.fwArchitecture
+                    + '<td class="py-3 px-4 font-semibold text-primary">' + archName(cp.fwArchitecture)
                     + '<div class="text-[10px] text-secondary font-normal">' + cp.fwSupplyTemp + '°C CHW</div>'
                     + '<div class="text-[10px] text-secondary font-medium mt-0.5">' + _t('dash.airEnergy', null, '氣冷能耗') + ': ' + (cp.fwSystemMwh || 0).toLocaleString() + ' MWh</div></td>'
                     + '<td class="py-3 px-4 text-right font-semibold text-primary tabular-nums">' + cp.totalItKw.toFixed(1) + ' kW'
@@ -154,8 +159,12 @@
                     + '</tr>';
             });
 
-            const mode1DbMax = (typeof A === 'function') ? A('nvidia_dsx_mode1_db_max_c', state) : (state.assumptions_override?.nvidia_dsx_mode1_db_max_c ?? 34.8);
-            const mode2DbMax = (typeof A === 'function') ? A('nvidia_dsx_mode2_db_max_c', state) : (state.assumptions_override?.nvidia_dsx_mode2_db_max_c ?? 40.5);
+            // V12 E10：門檻與 Step 1／Step 4 同一來源（依主要液冷架構、水溫、approach 計算），不再讀固定的 NVIDIA 參考值
+            const domTh = (window.AppStore && typeof window.AppStore.dominantCduThresholds === 'function') ? window.AppStore.dominantCduThresholds() : null;
+            const fmtTh = (v) => (typeof v === 'number' && isFinite(v)) ? Number(v.toFixed(1)) : '—';
+            const mode1DbMax = fmtTh(domTh?.thresholds?.full);
+            const mode2DbMax = fmtTh(domTh?.thresholds?.mech);
+            const thBasis = (domTh?.basis === 'wb') ? 'WB' : 'DB';
             const fcPot = res.fcPotential || { freeHours: 0, freeHoursPct: 0, trimHours: 0, trimHoursPct: 0, mechanicalHours: 0, mechanicalHoursPct: 0 };
 
             const bk = overall.breakdownKwh || {};
@@ -362,7 +371,7 @@
                             <div class="flex gap-3 p-3 rounded-lg hover:bg-brand-50/50 transition-colors">
                                 ${U.iconBadge('snowflake', 'brand')}
                                 <div class="flex-1">
-                                    <span class="text-[11px] font-medium uppercase tracking-wide text-tertiary">${_t('dash.fcPotential', null, '液冷側直冷潛力 (FC Potential)')}</span>
+                                    <span class="text-[11px] font-medium uppercase tracking-wide text-tertiary">${_t('dash.fcPotential', null, '液冷側自然冷卻潛力（只看氣象）')}</span>
                                     <div class="text-xl font-semibold text-brand-600 mt-0.5 tabular-nums">${fcPot.freeHoursPct}%</div>
                                     <div class="w-full bg-border-subtle rounded-full h-1.5 flex overflow-hidden my-1.5">
                                         <div class="bg-brand-500 h-full" style="width: ${fcPot.freeHoursPct}%"></div>
@@ -374,7 +383,7 @@
                             </div>
                         </div>
                         <div class="text-[11px] text-tertiary mt-4 pt-4 border-t border-border-subtle flex items-center justify-between">
-                            <span>${_t('dash.siteFcThreshold', { city: state.site.selectedCity, db1: mode1DbMax, db2: mode2DbMax }, `案場: <strong class="text-secondary font-medium">${state.site.selectedCity}</strong> ・ 氣候直冷門檻 DB ≤ ${mode1DbMax}°C 直冷 / ≤ ${mode2DbMax}°C 輔助`)}</span>
+                            <span>${_t('dash.siteFcThreshold', { city: state.site.selectedCity, basis: thBasis, db1: mode1DbMax, db2: mode2DbMax }, `案場: <strong class="text-secondary font-medium">${state.site.selectedCity}</strong> ・ 自然冷卻門檻 ${thBasis} ≤ ${mode1DbMax}°C 全自然冷卻 / ≤ ${mode2DbMax}°C 部分輔助`)}</span>
                             <span class="inline-flex items-center gap-1 text-brand-600 font-medium">${U.icon('check-circle-2', 'w-3.5 h-3.5')} ${_t('dash.sim8760', null, '8,760h 全年動態模擬')}</span>
                         </div>
                     </div>
@@ -842,10 +851,8 @@
             this.renderEquipmentExhibition();
             this.renderHeatmap();
 
-            // 低調的數字滾動微互動 (Magic UI 風格)，讓主視覺數字進場時有一點生氣，不做誇張動效
+            // V12 U2：移除 PUE 計數動畫（動畫過程會顯示 < 1 的假值；分頁在背景時可能停在錯的數字）
             if (window.UIKit) {
-                const heroEl = document.getElementById('heroPueNum');
-                if (heroEl) window.UIKit.countUp(heroEl, overall.annualPue, { decimals: 3, duration: 700 });
                 window.UIKit.refreshIcons(container);
             }
 
@@ -2391,7 +2398,7 @@
             csv += '專案案場,' + (state.site.selectedCity || 'Site') + ',評估時數,8760 小時\n';
             csv += '全廠設計 PUE (年均),' + overall.annualPue + ',全廠尖峰 PUE (最劣),' + (overall.peakPue || overall.annualPue) + '\n';
             csv += '全廠 Cooling pPUE 含 CDU 與泵 (年均),' + (overall.annualCoolingPpue ?? '') + ',全廠尖峰 Cooling pPUE 含 CDU 與泵 (最劣),' + (overall.peakCoolingPpue ?? '') + '\n';
-            csv += '全廠 Cooling pPUE 不含泵浦耗電 (年均),' + overall.annualP_Pue + ',全廠尖峰 Cooling pPUE 不含泵浦耗電 (最劣),' + (overall.peakP_Pue || overall.annualP_Pue) + ' (發生於 ' + (overall.peakMonth || 7) + ' 月)\n';
+            csv += '全廠 Cooling pPUE 不含泵浦耗電 (年均，僅供對照),' + overall.annualP_Pue + ',全廠尖峰 Cooling pPUE 不含泵浦耗電 (最劣),' + (overall.peakP_Pue || overall.annualP_Pue) + ' (發生於 ' + (overall.peakMonth || 7) + ' 月)\n';
             csv += '全廠耗水 WUE (L/kWh),' + overall.annualWue + ',全廠年總耗水量 (m³),' + overall.annualWaterM3 + '\n';
             csv += '全廠 IT 總容量 (kW),' + overall.totalItKw.toFixed(1) + ',全廠年總耗電 (MWh),' + overall.annualTotalMwh + '\n';
             csv += '全廠自然冷卻 (液冷＋氣冷同時直冷) 時數,' + (overall.fcHours || 0) + 'h (' + (overall.fcHoursPct || 0) + '%)\n';

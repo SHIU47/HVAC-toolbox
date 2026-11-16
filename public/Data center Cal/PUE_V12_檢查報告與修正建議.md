@@ -339,9 +339,24 @@ Phase 1、2 不改計算，可以先做。Phase 3 之後每一階段都要重存
 
 | Phase | 狀態 | commit |
 |:--|:--|:--|
-| 1 | 未開始 | |
+| 1 | ✅ 完成（2026-11-16）：U1 U2 U4 U6 U8 E7 E10；E6 只改名稱（第 1 點待使用者決定） | 見 git log `V12 Phase 1` |
 | 2 | 未開始 | |
 | 3 | 未開始 | |
 | 4 | 未開始 | |
 | 5 | 未開始 | |
 | 6 | 未開始 | |
+
+## 8. Phase 1 紀錄（2026-11-16）
+
+| 項目 | 修改 |
+|:--|:--|
+| U1 | `js/app.js`：訂閱邏輯拆成 `subscribeStore()`；`renderStep()` 記錄是否在氣象載入中畫的，載入結束後的 notify 會重畫目前步驟 |
+| U2 | `js/views/view_dashboard.js`：移除 PUE 計數動畫 |
+| U4 | `js/store.js` `recalculateBinAnalysis()`：有真實 8,760 h 資料時，`site.stats`／`monthlyStats` 一律依逐時資料重算；合成氣象時維持原行為（`store.js` 選型只在合成氣象時才讀 `site.stats`，所以計算結果不變） |
+| U6 | `js/views/view_cooling.js`：示意圖改讀 `byPlant[].id`／`modeHours`（原本讀不存在的 `plantId`／`cduModeHours`）；各架構拓樸沒有時數時顯示「—」不顯示「0 h」 |
+| U8 | Step 5 逐 DU／CorePOD 表格改顯示架構名稱（`cardLabel`）；CSV 匯出維持代號 |
+| E7 | Excel 方案比較改用含泵的冷卻 pPUE；不含泵的值在 Excel KPI 與 CSV 標「僅供對照」 |
+| E10 | Step 5 自然冷卻門檻改用 `dominantCduThresholds()`，與 Step 1／4 同源；依架構顯示 DB 或 WB |
+| E6（名稱） | 頂部列改名「全廠同時自然冷卻」；Step 1、Step 5 的潛力指標標明「只看氣象」。**第 1 點（頂部改顯示哪個指標）待使用者決定** |
+
+- 驗證：unit_checks 303/303（新增 V12-U1、U2、U4、U6、U8/E10）；`run.js --compare baseline_after_V11_B1.json` 140 組無差異；`file://` 截圖 Step 4／5 確認。

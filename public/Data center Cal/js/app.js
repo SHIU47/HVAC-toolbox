@@ -55,9 +55,7 @@
             this.renderStep(1);
             this.updateStickyBar();
 
-            window.AppStore.subscribe(() => {
-                this.updateStickyBar();
-            });
+            this.subscribeStore();
 
             if (window.I18N) {
                 const updateLangToggleUi = (lang) => {
@@ -158,9 +156,24 @@
             this.goToStep(this.currentStep - 1);
         },
 
+        // V12 U1：氣象資料非同步載入完成（或失敗）時重畫目前步驟，避免畫面停在「載入中」。
+        //   renderStep() 記錄這次是不是在載入中狀態下畫的；之後 notify 時若已載入完成才重畫，
+        //   一般 notify 不重畫（避免輸入中的欄位失去焦點）。
+        subscribeStore() {
+            if (this._storeSubscribed) return;
+            this._storeSubscribed = true;
+            window.AppStore.subscribe(() => {
+                this.updateStickyBar();
+                if (this._renderedWhileWeatherLoading && !window.AppStore.state?.site?.isWeatherLoading) {
+                    this.renderStep(this.currentStep);
+                }
+            });
+        },
+
         renderStep(stepNum) {
             const container = document.getElementById('stepContent');
             if (!container) return;
+            this._renderedWhileWeatherLoading = !!window.AppStore?.state?.site?.isWeatherLoading;
 
             const viewHallSuObj = window.ViewHallSU || window.ViewHallSu;
 

@@ -253,24 +253,24 @@
                         id: 'mode1',
                         title: t('topo.m1FullFc', null, 'Mode 1 全自然冷卻'),
                         label: t('topo.m1FullFcLabel', { fullThresh, hours: h1 ? ` — 全年 ${h1}` : '' }, `Mode 1 全自然冷卻 (DB ≤ ${fullThresh}°C)${h1 ? ` — 全年 ${h1}` : ''}`),
-                        sub: t('topo.m1FullFcSub', { fullThresh, hours: h1 || '0 h' }, `DB ≤ ${fullThresh}°C ｜ 全年 ${h1 || '0 h'} ｜ 100% 走 Economizer`),
-                        detail: t('topo.m1FullFcSub', { fullThresh, hours: h1 || '0 h' }, `DB ≤ ${fullThresh}°C ｜ 全年 ${h1 || '0 h'} ｜ 100% 走 Economizer`),
+                        sub: t('topo.m1FullFcSub', { fullThresh, hours: h1 || '—' }, `DB ≤ ${fullThresh}°C ｜ 全年 ${h1 || '—'} ｜ 100% 走 Economizer`),
+                        detail: t('topo.m1FullFcSub', { fullThresh, hours: h1 || '—' }, `DB ≤ ${fullThresh}°C ｜ 全年 ${h1 || '—'} ｜ 100% 走 Economizer`),
                         tone: 'emerald'
                     },
                     {
                         id: 'mode2',
                         title: t('topo.m2Trim', null, 'Mode 2 串聯預冷 + Trim 修整'),
                         label: t('topo.m2TrimLabel', { fullThresh, mechThresh, hours: h2 ? ` — 全年 ${h2}` : '' }, `Mode 2 串聯預冷 + Trim 修整 (${fullThresh} < DB < ${mechThresh}°C)${h2 ? ` — 全年 ${h2}` : ''}`),
-                        sub: t('topo.m2TrimSub', { fullThresh, mechThresh, hours: h2 || '0 h', tPre }, `${fullThresh} < DB < ${mechThresh}°C ｜ 全年 ${h2 || '0 h'} ｜ 預冷至 ${tPre}°C → Trim 冰機`),
-                        detail: t('topo.m2TrimSub', { fullThresh, mechThresh, hours: h2 || '0 h', tPre }, `${fullThresh} < DB < ${mechThresh}°C ｜ 全年 ${h2 || '0 h'} ｜ 預冷至 ${tPre}°C → Trim 冰機`),
+                        sub: t('topo.m2TrimSub', { fullThresh, mechThresh, hours: h2 || '—', tPre }, `${fullThresh} < DB < ${mechThresh}°C ｜ 全年 ${h2 || '—'} ｜ 預冷至 ${tPre}°C → Trim 冰機`),
+                        detail: t('topo.m2TrimSub', { fullThresh, mechThresh, hours: h2 || '—', tPre }, `${fullThresh} < DB < ${mechThresh}°C ｜ 全年 ${h2 || '—'} ｜ 預冷至 ${tPre}°C → Trim 冰機`),
                         tone: 'amber'
                     },
                     {
                         id: 'mode3',
                         title: t('topo.m3Condenser', null, 'Mode 3 乾冷器僅排冷凝熱'),
                         label: t('topo.m3CondenserLabel', { mechThresh, hours: h3 ? ` — 全年 ${h3}` : '' }, `Mode 3 乾冷器僅排冷凝熱 (DB ≥ ${mechThresh}°C)${h3 ? ` — 全年 ${h3}` : ''}`),
-                        sub: t('topo.m3CondenserSub', { mechThresh, hours: h3 || '0 h' }, `DB ≥ ${mechThresh}°C ｜ 全年 ${h3 || '0 h'} ｜ 乾冷器僅排冷凝熱`),
-                        detail: t('topo.m3CondenserSub', { mechThresh, hours: h3 || '0 h' }, `DB ≥ ${mechThresh}°C ｜ 全年 ${h3 || '0 h'} ｜ 乾冷器僅排冷凝熱`),
+                        sub: t('topo.m3CondenserSub', { mechThresh, hours: h3 || '—' }, `DB ≥ ${mechThresh}°C ｜ 全年 ${h3 || '—'} ｜ 乾冷器僅排冷凝熱`),
+                        detail: t('topo.m3CondenserSub', { mechThresh, hours: h3 || '—' }, `DB ≥ ${mechThresh}°C ｜ 全年 ${h3 || '—'} ｜ 乾冷器僅排冷凝熱`),
                         tone: 'red'
                     }
                 ],

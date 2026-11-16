@@ -225,24 +225,24 @@
                         id: 'mode1',
                         title: t('topo.waterChillerM1', null, 'Mode 1 全板換自然冷卻'),
                         label: t('topo.waterChillerM1Label', { fullThresh, hours: h_free ? ` — 全年 ${h_free}` : '' }, `Mode 1 全板換自然冷卻 (WB ≤ ${fullThresh}°C)${h_free ? ` — 全年 ${h_free}` : ''}`),
-                        sub: t('topo.waterChillerM1Sub', { fullThresh, hours: h_free || '0 h' }, `WB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '0 h'} ｜ 100% 水側省能器 (WSE)`),
-                        detail: t('topo.waterChillerM1Sub', { fullThresh, hours: h_free || '0 h' }, `WB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '0 h'} ｜ 100% 水側省能器 (WSE)`),
+                        sub: t('topo.waterChillerM1Sub', { fullThresh, hours: h_free || '—' }, `WB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '—'} ｜ 100% 水側省能器 (WSE)`),
+                        detail: t('topo.waterChillerM1Sub', { fullThresh, hours: h_free || '—' }, `WB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '—'} ｜ 100% 水側省能器 (WSE)`),
                         tone: 'emerald'
                     },
                     {
                         id: 'mode2',
                         title: t('topo.waterChillerM2', null, 'Mode 2 部分板換預冷'),
                         label: t('topo.waterChillerM2Label', { fullThresh, mechThresh, hours: h_partial ? ` — 全年 ${h_partial}` : '' }, `Mode 2 部分板換預冷 (${fullThresh} < WB < ${mechThresh}°C)${h_partial ? ` — 全年 ${h_partial}` : ''}`),
-                        sub: t('topo.waterChillerM2Sub', { fullThresh, mechThresh, hours: h_partial || '0 h' }, `${fullThresh} < WB < ${mechThresh}°C ｜ 全年 ${h_partial || '0 h'} ｜ WSE 預冷 + 冰機修整`),
-                        detail: t('topo.waterChillerM2Sub', { fullThresh, mechThresh, hours: h_partial || '0 h' }, `${fullThresh} < WB < ${mechThresh}°C ｜ 全年 ${h_partial || '0 h'} ｜ WSE 預冷 + 冰機修整`),
+                        sub: t('topo.waterChillerM2Sub', { fullThresh, mechThresh, hours: h_partial || '—' }, `${fullThresh} < WB < ${mechThresh}°C ｜ 全年 ${h_partial || '—'} ｜ WSE 預冷 + 冰機修整`),
+                        detail: t('topo.waterChillerM2Sub', { fullThresh, mechThresh, hours: h_partial || '—' }, `${fullThresh} < WB < ${mechThresh}°C ｜ 全年 ${h_partial || '—'} ｜ WSE 預冷 + 冰機修整`),
                         tone: 'amber'
                     },
                     {
                         id: 'mode3',
                         title: t('topo.waterChillerM3', null, 'Mode 3 全機械製冷'),
                         label: t('topo.waterChillerM3Label', { mechThresh, hours: h_mech ? ` — 全年 ${h_mech}` : '' }, `Mode 3 全機械製冷 (WB ≥ ${mechThresh}°C)${h_mech ? ` — 全年 ${h_mech}` : ''}`),
-                        sub: t('topo.waterChillerM3Sub', { mechThresh, hours: h_mech || '0 h' }, `WB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '0 h'} ｜ 全額冰機壓縮製冷`),
-                        detail: t('topo.waterChillerM3Sub', { mechThresh, hours: h_mech || '0 h' }, `WB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '0 h'} ｜ 全額冰機壓縮製冷`),
+                        sub: t('topo.waterChillerM3Sub', { mechThresh, hours: h_mech || '—' }, `WB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '—'} ｜ 全額冰機壓縮製冷`),
+                        detail: t('topo.waterChillerM3Sub', { mechThresh, hours: h_mech || '—' }, `WB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '—'} ｜ 全額冰機壓縮製冷`),
                         tone: 'blue'
                     }
                 ],

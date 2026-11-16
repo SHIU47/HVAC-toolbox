@@ -747,7 +747,7 @@
                 const ppueExcl = (ANN.it + ANN.crah + ANN.hr + ANN.ch) / ANN.it;
                 kpi('pue', L('年度 PUE', 'Annual PUE'), F(`IF(${B('it')}>0,${B('tot')}/${B('it')},0)`, pue), FMT.pue, '-', L('= 全廠合計 ÷ IT', '= facility total ÷ IT'), overall.annualPue);
                 kpi('ppueIncl', L('冷卻 pPUE（含泵）', 'Cooling pPUE (incl. pumps)'), F(`IF(${B('it')}>0,(${B('it')}+${B('cool')})/${B('it')},0)`, ppueIncl), FMT.pue, '-', L('= (IT + 冷卻小計) ÷ IT', '= (IT + cooling) ÷ IT'), null);
-                kpi('ppueExcl', L('冷卻 pPUE（不含泵，儀表板定義）', 'Cooling pPUE (excl. pumps, dashboard)'), F(`IF(${B('it')}>0,(${B('it')}+${B('crah')}+${B('hr')}+${B('ch')})/${B('it')},0)`, ppueExcl), FMT.pue, '-', L('= (IT + CRAH + 排熱 + 冰機) ÷ IT', '= (IT + CRAH + heat rej. + chillers) ÷ IT'), overall.annualP_Pue);
+                kpi('ppueExcl', L('冷卻 pPUE（不含泵，僅供對照）', 'Cooling pPUE (excl. pumps, reference only)'), F(`IF(${B('it')}>0,(${B('it')}+${B('crah')}+${B('hr')}+${B('ch')})/${B('it')},0)`, ppueExcl), FMT.pue, '-', L('= (IT + CRAH + 排熱 + 冰機) ÷ IT', '= (IT + CRAH + heat rej. + chillers) ÷ IT'), overall.annualP_Pue);
                 kpi('clf', L('冷卻負載係數 CLF', 'Cooling load factor CLF'), F(`IF(${B('it')}>0,${B('cool')}/${B('it')},0)`, ANN.cool / ANN.it), FMT.d4, '-', L('= 冷卻小計 ÷ IT', '= cooling ÷ IT'), null);
                 kpi('elf', L('配電損耗係數 ELF', 'Electrical loss factor ELF'), F(`IF(${B('it')}>0,${B('loss')}/${B('it')},0)`, ANN.loss / ANN.it), FMT.d4, '-', L('= 配電損耗 ÷ IT', '= loss ÷ IT'), null);
                 kpi('water', L('年耗水量', 'Annual water use'), F(`SUM(${hR('R')})`, ANN.water), FMT.int, 'm³', L('= Σ 逐時 R 欄', '= Σ hourly column R'), Number(overall.annualWaterM3 ?? 0), FMT.signed);
@@ -1600,7 +1600,7 @@
                 const ws = mk('scen', 'FF4F46E5', [22, 12, 30, 11, 11, 11, 11, 11, 14, 13, 12, 12, 12, 12, 12, 10, 10, 10, 12, 26]);
                 let r = titleBlock(ws, 20, L('冷卻設計方案比較', 'Cooling Design Scenario Comparison'));
                 r = header(ws, r, [_t('scen.thName', {}, '方案名稱'), L('狀態', 'Status'), _t('scen.thCoolingConfig', {}, '冷卻架構與分組'), _t('scen.thAnnualPue', {}, '年 PUE'), 'Δ PUE',
-                    'pPUE', _t('scen.thPeakPue', {}, '尖峰 PUE'), 'WUE', _t('scen.thTotalPower', {}, '年總耗電 (MWh)'), 'Δ MWh',
+                    L('冷卻 pPUE（含泵）', 'Cooling pPUE (incl. pumps)'), _t('scen.thPeakPue', {}, '尖峰 PUE'), 'WUE', _t('scen.thTotalPower', {}, '年總耗電 (MWh)'), 'Δ MWh',
                     _t('scen.thChillerMwh', {}, '冰機 (MWh)'), _t('scen.thHeatRejMwh', {}, '排熱 (MWh)'), _t('scen.thPumpMwh', {}, '泵+CDU (MWh)'), _t('scen.thCrahMwh', {}, 'CRAH (MWh)'), _t('scen.thLossMwh', {}, '電損 (MWh)'),
                     L('冰機台數', 'Chillers'), L('排熱台數', 'Heat rej. units'), L('水泵台數', 'Pumps'), _t('scen.thDeficitHours', {}, '容量不足 (h)'), _t('scen.scenarioNote', {}, '備註說明')]);
                 const base = r;
@@ -1610,7 +1610,8 @@
                     const b = summ?.breakdownMwh || {};
                     const isActive = scen.id === state.activeScenarioId;
                     const cfg = (typeof appStore.getCoolingConfigSummary === 'function') ? appStore.getCoolingConfigSummary(scen) : (summ?.coolingConfigSummary || '');
-                    const vals = [summ?.annualPue ?? 0, summ?.annualP_Pue ?? 0, summ?.peakPue ?? 0, summ?.annualWue ?? 0, summ?.annualTotalMwh ?? 0];
+                    // V12 E7：方案比較改用含泵的冷卻 pPUE（與儀表板一致）
+                    const vals = [summ?.annualPue ?? 0, summ?.annualCoolingPpue ?? summ?.annualP_Pue ?? 0, summ?.peakPue ?? 0, summ?.annualWue ?? 0, summ?.annualTotalMwh ?? 0];
                     put(ws, r, 1, scen.name || '', 'bold');
                     put(ws, r, 2, isActive ? _t('scen.activeBadge', {}, '當前方案') : (idx === 0 ? _t('scen.baseline', {}, '基準') : ''), 'muted', undefined, { align: 'center' });
                     put(ws, r, 3, enText(cfg), 'text', undefined, { wrap: true });

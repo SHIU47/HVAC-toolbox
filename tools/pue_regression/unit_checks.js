@@ -6251,6 +6251,72 @@ test('V11-B1 heat-rejection fan speed scales with design load / running capacity
   assert.strictEqual(S.resolveTowerFromSizing(item)[0].design_plr, 1, 'undersized equipment capped at 1');
 });
 
+// ===== V12 Phase 1：顯示錯誤修正（U1 U2 U4 U6 U8 E7 E10 E6 名稱） =====
+test('V12-U1 step re-renders when async weather loading finishes', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  win.App.subscribeStore();
+  const S = win.AppStore;
+  win.App.currentStep = 5;
+  S.state.site.isWeatherLoading = true;
+  win.App.renderStep(5);
+  const box = win.document.getElementById('stepContent');
+  assert(/載入中/.test(box.innerHTML), 'precondition: loading screen shown');
+  S.state.site.isWeatherLoading = false;
+  S.notify();
+  assert(!/氣象資料載入中/.test(box.innerHTML), 'loading screen must be replaced after weather finishes');
+});
+
+test('V12-U2 Step 5 hero PUE shows the final value (no count-up animation)', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  const S = win.AppStore;
+  S.calculate();
+  win.ViewDashboard.render(win.document.getElementById('stepContent'));
+  const el = win.document.getElementById('heroPueNum');
+  assert(el, 'hero element exists');
+  assert.strictEqual(el.textContent.trim(), String(S.state.results.overall.annualPue));
+});
+
+test('V12-U4 site.stats follows the current hourly weather (not stale saved stats)', () => {
+  const ctxW = freshCtx();
+  const S = ctxW.AppStore;
+  const d = ctxW.BUILTIN_WEATHER_DATA['高雄 (Kaohsiung)'];
+  S.state.site.monthlyStats = [{ avgDB: 1 }];          // 模擬專案檔殘留的舊統計值
+  S.state.site.stats = { avgDB: 15.0, avgWB: 11.5, maxDB: 20 };
+  S.state.site.hourly = d.hourlyData;
+  S.calculate();
+  const mean = d.hourlyData.reduce((a, h) => a + h.db, 0) / d.hourlyData.length;
+  assert(Math.abs(S.state.site.stats.avgDB - mean) < 0.06, `avgDB ${S.state.site.stats.avgDB} vs hourly mean ${mean.toFixed(2)}`);
+  assert.strictEqual(S.state.site.monthlyStats.length, 12);
+});
+
+test('V12-U6 Step 4 schematic shows simulated mode hours (not 0 h)', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  const S = win.AppStore;
+  S.applySiteSharedConfig();
+  S.calculate();
+  const liq = (S.state.results.byPlant || []).find(r => r.loop === 'liquid');
+  assert(liq && liq.modeHours && liq.modeHours.free > 0, 'precondition: liquid plant has free-cooling hours');
+  win.ViewCooling.render(win.document.getElementById('stepContent'));
+  const html = win.document.getElementById('stepContent').innerHTML;
+  assert(html.includes(`${liq.modeHours.free} h`), 'schematic must show simulated free-cooling hours');
+});
+
+test('V12-U8/E10 Step 5 shows architecture names and the same FC threshold as Step 4', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  const S = win.AppStore;
+  S.calculate();
+  win.ViewDashboard.render(win.document.getElementById('stepContent'));
+  const html = win.document.getElementById('stepContent').innerHTML;
+  assert(!/>\s*(dry_cooler_trim|air_cooled_chiller|dry_cooler_hx|cooling_tower_hx)\s*</.test(html), 'raw architecture id must not be shown');
+  const th = S.dominantCduThresholds().thresholds;
+  assert(html.includes(`≤ ${Number(th.full.toFixed(1))}°C`), 'Step 5 threshold must match dominantCduThresholds');
+  assert(!/34\.8°C/.test(html) || Number(th.full.toFixed(1)) === 34.8, 'hard-coded NVIDIA 34.8°C must not appear');
+});
+
 console.log(`\n${passCount} passed, ${failCount} failed, ${skipCount} skipped`);
 process.exit(failCount > 0 ? 1 : 0);
 
