@@ -500,7 +500,9 @@
             // ── 附錄 A：假設值 ──
             const AS = root.ASSUMPTIONS || {};
             const ov = st.assumptions_override || {};
-            const aRows = Object.keys(AS).map(k => {
+            // V12 E8：只列本次計算實際用到的假設（沒用到的不列，避免審查誤會）
+            const usedSet = (typeof root.A === 'function' && root.A._used && root.A._used.size) ? root.A._used : null;
+            const aRows = Object.keys(AS).filter(k => !usedSet || usedSet.has(k)).map(k => {
                 const a = AS[k];
                 const val = (ov[k] !== undefined) ? ov[k] : a.val;
                 return { _cls: ov[k] !== undefined ? 'ng' : '', cells: [`<code>${esc(k)}</code>`, esc(isEn() && a.label_en ? a.label_en : a.label), esc(typeof val === 'object' ? JSON.stringify(val) : val) + (ov[k] !== undefined ? ' *' : ''), esc(a.unit || ''), esc(a.ref || '—')] };

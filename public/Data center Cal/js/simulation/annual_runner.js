@@ -48,6 +48,17 @@
          * @param {Object} helpers - { calcHourlyEnergy, onHour }
          * @returns {Object} Simulation metrics for the unit
          */
+        // V12 E5：單元機房內 CRAH／RDHx 風扇耗電（風扇熱留在機房，須由冰水帶走）
+        crahFanKwFor(fwSys, airHeatTotal, resolveEquip) {
+            if (!(airHeatTotal > 0)) return 0;
+            const fwArchDesc = (typeof root.CoolingArchRegistry !== 'undefined') ? root.CoolingArchRegistry.get(fwSys?.architecture || 'air_cooled_chiller') : null;
+            const fwEquip = resolveEquip ? resolveEquip(fwArchDesc, fwSys || {}) : {};
+            const isFwRdhx = !!fwArchDesc?.flags?.isRdhx;
+            const fwUnits = (isFwRdhx ? fwEquip.rdhx_unit : fwEquip.crah_unit) || [];
+            if (fwUnits.length > 0 && typeof root.CRAHEngine !== 'undefined') return root.CRAHEngine.calcPower(fwUnits, airHeatTotal).power_kw;
+            return isFwRdhx ? (airHeatTotal / 60) * 1.2 : (airHeatTotal / 60) * 4.8;
+        },
+
         simulateUnit(plantDesign, loadSumm, hourlyWeather, helpers = {}) {
             const calcHourlyEnergy = helpers.calcHourlyEnergy
                 || (root.AppStore?.calcHourlyEnergy ? root.AppStore.calcHourlyEnergy.bind(root.AppStore) : null);
@@ -352,7 +363,7 @@
                 ? (loadSumm.liquidHeatKw / liqPlant._sim.totalHeatKw)
                 : (1.0 / (liqPlant?.memberIds?.length || 1));
             const airShare = (airPlant && airPlant._sim && airPlant._sim.totalHeatKw > 0)
-                ? (airHeatTotal / airPlant._sim.totalHeatKw)
+                ? ((airHeatTotal + crahFanKw) / airPlant._sim.totalHeatKw)   // V12 E5：機房負載含成員風扇熱
                 : (1.0 / (airPlant?.memberIds?.length || 1));
 
             const weatherCache = new Map();
@@ -422,7 +433,7 @@
                     const hourDeficitKw = liqDeficit + airDeficit;
                     const hourMechLoadKw = liqMechLoadKw + airMechLoadKw;
                     const hourIsFree = (loadSumm.liquidHeatKw === 0 || liqMode === 'free') && (airHeatTotal === 0 || airMode === 'free');
-                    const hourHeatRemovedKw = Math.max(0, loadSumm.liquidHeatKw + airHeatTotal - hourDeficitKw);
+                    const hourHeatRemovedKw = Math.max(0, loadSumm.liquidHeatKw + airHeatTotal + (airHeatTotal > 0 ? crahFanKw : 0) - hourDeficitKw);   // V12 E5
 
                     hr = {
                         cduPumpKw: hourCduPumpKw,
@@ -574,7 +585,7 @@
             const hvacTotalKwh = overallKwh.cduPump + overallKwh.crahFan + overallKwh.heatRejection + overallKwh.chiller;
             // V9：只有「熱進入氣冷區」的損耗算入需移除熱量（輔助負載與不進入氣冷區的損耗不算）
             const lossHeatKwh = (overallKwh.lossHeat !== undefined) ? overallKwh.lossHeat : overallKwh.loss;
-            const totalGenHeatKwh = overallKwh.it + lossHeatKwh;
+            const totalGenHeatKwh = overallKwh.it + lossHeatKwh + (overallKwh.crahFan || 0);   // V12 E5：CRAH／RDHx 風扇熱留在機房
             const thermalImbalanceKwh = totalGenHeatKwh - totalHeatRemovedKwh;
             const thermalTolKwh = Math.max(1e-3, Math.abs(totalGenHeatKwh) * 1e-6);
             const thermalIsBalanced = Math.abs(thermalImbalanceKwh) < thermalTolKwh;
@@ -826,12 +837,15 @@
             // 若有啟用中的共用群組，先執行群組 8760 小時主機房設備模擬
             activePlants.forEach(p => {
                 let qSum = 0;
+                let fanSum = 0;   // V12 E5：氣冷共用機房要帶走成員機房內的 CRAH 風扇熱
                 p.memberIds.forEach(id => {
                     const u = allUnitsMap.get(id);
                     if (u) {
                         const s = u.sus ? (helpers.calcDuSummary ? helpers.calcDuSummary(u) : u) : (helpers.calcCorePodSummary ? helpers.calcCorePodSummary(u) : u);
                         const loss = (s.totalItKw || 0) * (lossHeatPct / 100);
-                        qSum += (p.loop === 'liquid' ? (s.liquidHeatKw || 0) : ((s.airHeatKw || 0) + loss)) * itLoadFactor;
+                        const memberQ = (p.loop === 'liquid' ? (s.liquidHeatKw || 0) : ((s.airHeatKw || 0) + loss)) * itLoadFactor;
+                        qSum += memberQ;
+                        if (p.loop !== 'liquid') fanSum += AnnualRunner.crahFanKwFor(u.plantDesign?.fanwallSystem, memberQ, helpers.resolveEquipment);
                     }
                 });
 
@@ -853,8 +867,8 @@
                                 : (root.AppStore?.calcLiquidLoopHour ? root.AppStore.calcLiquidLoopHour(p.system, { liquidHeatKw: qSum }, w) : null);
                         } else {
                             pHr = helpers.calcAirLoopHour
-                                ? helpers.calcAirLoopHour(p.system, { airHeatKw: qSum, lossKw: 0 }, w)
-                                : (root.AppStore?.calcAirLoopHour ? root.AppStore.calcAirLoopHour(p.system, { airHeatKw: qSum, lossKw: 0 }, w) : null);
+                                ? helpers.calcAirLoopHour(p.system, { airHeatKw: qSum, lossKw: 0, extraHeatKw: fanSum }, w)
+                                : (root.AppStore?.calcAirLoopHour ? root.AppStore.calcAirLoopHour(p.system, { airHeatKw: qSum, lossKw: 0, extraHeatKw: fanSum }, w) : null);
                         }
                         if (cacheKey !== null && pHr) pWeatherCache.set(cacheKey, pHr);
                     }
@@ -880,8 +894,8 @@
                     waterM3: plantWaterM3,
                     modeHours: plantModeHours,
                     deficitHours: plantDeficitHours,
-                    peakLoadKw: qSum,
-                    totalHeatKw: qSum,
+                    peakLoadKw: qSum + fanSum,
+                    totalHeatKw: qSum + fanSum,
                     totalKwh: plantAnnualKwh.chiller + plantAnnualKwh.heatRej + plantAnnualKwh.pump
                 };
                 p._allocatedKwh = 0;

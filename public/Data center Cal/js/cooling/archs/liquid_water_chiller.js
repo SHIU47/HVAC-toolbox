@@ -177,7 +177,7 @@
                 }
             }
 
-            const condOut = Number((tCewt + 5.0).toFixed(1));
+            const condOut = Number((tCewt + ((typeof root.A === 'function') ? root.A('cw_loop_delta_t_c') : 10.0)).toFixed(1));   // V12 E8：原本寫死 +5
             return {
                 mode: 'mechanical',
                 fc_fraction: 0.0,
@@ -302,7 +302,7 @@
                     title: t('topo.openTowerTitle', null, '開式冷卻水塔 (Cooling Tower)'),
                     lines: [
                         t('topo.openTowerLine1', null, '冷凝熱蒸發散熱 (Open Tower)'),
-                        t('topo.openTowerLine2', { condIn: op?.temps?.condIn ?? 32 }, `設計進水: ${op?.temps?.condIn ?? 32}°C (WB + 4°C)`),
+                        t('topo.openTowerLine2', { condIn: op?.temps?.condIn ?? 32, app: (typeof root.A === 'function') ? root.A('tower_approach_c') : 5 }, `設計進水: ${op?.temps?.condIn ?? 32}°C (WB + ${(typeof root.A === 'function') ? root.A('tower_approach_c') : 5}°C)`),
                         t('topo.openTowerLine3', null, '承擔 100% 冰機冷凝熱與壓縮功'),
                         t('topo.openTowerLine4', null, '連續補水維持蒸發散熱')
                     ]

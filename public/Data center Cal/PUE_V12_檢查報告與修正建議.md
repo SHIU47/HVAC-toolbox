@@ -342,7 +342,7 @@ Phase 1、2 不改計算，可以先做。Phase 3 之後每一階段都要重存
 | 1 | ✅ 完成（2026-11-16）：U1 U2 U4 U6 U8 E7 E10；E6 只改名稱（第 1 點待使用者決定） | 見 git log `V12 Phase 1` |
 | 2 | ✅ 完成（2026-11-16）：U3（1～4）、E9、E4、E6(a)；另修「沿用上一個專案氣象」 | 見 git log `V12 Phase 2` |
 | 3 | ✅ 完成（2026-11-16）：E1、E2 | 見 git log `V12 Phase 3` |
-| 4 | 未開始 | |
+| 4 | ✅ 完成（2026-11-16）：E5（只算風扇熱）、E8、E12 | 見 git log `V12 Phase 4` |
 | 5 | 未開始 | |
 | 6 | 未開始 | |
 
@@ -402,3 +402,18 @@ Phase 1、2 不改計算，可以先做。Phase 3 之後每一階段都要重存
 - 結果影響：140 組中 42 組（無 PHE 的液冷架構）PUE −0.001（設施水泵流量 −7%）；泰國乾冷器案 1.135 → 1.134，密閉式案 1.160 不變。
 - 新回歸基準：`tools/pue_regression/baseline_after_V12_P3.json`。
 - 驗證：unit_checks 311/311（新增 V12-E1、E2；更新 Q-2、R8 兩項期望值並註明原因）。
+
+## 11. Phase 4 紀錄（2026-11-16）
+
+| 項目 | 修改 |
+|:--|:--|
+| E5 | 冰水負載 = 氣冷熱 + 配電損耗熱 + **機房 CRAH／RDHx 風扇熱**（`store.js` `calcAirLoopHour`）。共用機房模擬時，加總成員的風扇熱（`AnnualRunner.crahFanKwFor`），以 `extraHeatKw` 傳入；成員分攤比例與熱移除量同步調整；熱平衡帳本的「產生熱」加上 CRAH 風扇耗電。泵熱依使用者決定不計 |
+| E8 刪除 | 沒有程式使用的假設：`chiller_cop_est`、`db_wb_depression_c`、`penalty_chiller_cop`、`sizing_margin_target`、`adiabatic_switchpoint_offset_c`、`chiller_air_derate_pct_per_c_above35`、`rdhx_min_chws_c`、`cdu_approach_c`、`dry_cooler_approach_c`；合併後不再需要的 `hx_approach_c`、`cdw_dt_design_c`。NVIDIA DSX 參考值保留（有出處），但計算書附錄 A 改為只列本次計算用到的假設（`A._used`） |
+| E8 數值 | 依使用者決定：冷卻水溫差 5／5.5 合併為 `cw_loop_delta_t_c` **10 K**；冷卻水塔 approach `tower_approach_c` 4 → **5 K**；密閉式水塔預設 approach 6 → 5（`design_rej_approach_c`）；WSE 板熱 approach 1.5 → 2（`design_phe_approach_c`）。冷凝溫度偏移 `chiller_cond_offset_water_k` 7 → 12（10 K 溫升 + 2 K approach，與溫差一致）。液冷水冷冰機的冷卻水出水溫原本寫死 +5、示意圖寫死「WB + 4°C」，一併改讀假設 |
+| E8 其他 | 濃縮倍數改讀 `ct_cycles`（值仍 5）；`electrical_loss_default_pct` 說明拿掉「照明輔助」；`ct_standard_rating_wb_c` 出處改標 ⚠ 待確認（原寫 CTI ATC-105） |
+| E12 | 密閉式水塔噴淋泵：型錄有值時用「運轉台數 × 單台噴淋泵 kW」（已核對 `spray_pump_kw`、舊型錄 BAC `pump_kw`），沒有才用 5.5 W/kW |
+
+- 結果影響（對 `baseline_after_V12_P3`）：140 組中 127 組變動，範圍 −0.007～+0.003；多數架構 +0.001～0.002（風扇熱），液冷水冷冰機架構 −0.005（冷卻水溫差 10 K，泵流量減半）。
+- 泰國案：乾冷器案 1.134 → **1.136**；密閉式案 1.160 → 1.161（風扇熱）→ **1.160**（噴淋泵型錄值 7 × 22 = 154 kW，原比例約 212 kW）。
+- 0901 範例專案 1.158 → 1.164（舊型錄 CRAH 風扇約 80 W/kW）。此專案原本就容量不足（8,760 h 缺口、熱平衡不閉合），非本次造成。
+- 新基準 `tools/pue_regression/baseline_after_V12_P4.json`；unit_checks 314/314（新增 V12-E5、E8、E12；更新 P0-7、P1-2×3、P1-3、P4-2、P4-4、P4-5×2、R7-0b、R6、V10-A3 期望值並註明原因）。

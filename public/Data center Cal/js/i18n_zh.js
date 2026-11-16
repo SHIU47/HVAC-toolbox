@@ -468,7 +468,7 @@
     'topo.waterChillerCwReq': '冷卻水需求: {condIn} ⇄ {condOut}°C',
     'topo.openTowerTitle': '開式冷卻水塔 (Cooling Tower)',
     'topo.openTowerLine1': '冷凝熱蒸發散熱 (Open Tower)',
-    'topo.openTowerLine2': '設計進水: {condIn}°C (WB + 4°C)',
+    'topo.openTowerLine2': '設計進水: {condIn}°C (WB + {app}°C)',
     'topo.openTowerLine3': '承擔 100% 冰機冷凝熱與壓縮功',
     'topo.openTowerLine4': '連續補水維持蒸發散熱',
     'topo.warnTowerFreeCool': '設計濕球 + 塔 approach 低於 FWS 供水溫，冷卻水塔具備自然供冷潛力；建議改用閉式塔或加裝水側經濟器 (WSE)。',

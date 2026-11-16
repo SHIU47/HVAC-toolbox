@@ -35,7 +35,7 @@
             const loadRatio = ctx.loadRatio ?? 1.0;
             const fanMinSpeed = Math.max(ctx.fanMinSpeed ?? 0, root.A('heat_rej_fan_min_speed'));
             const evapFactor = ctx.evapFactor ?? ((typeof root.A === 'function') ? root.A('ct_evap_m3h_per_kw') : 0.00124);
-            const cycles = ctx.cycles ?? (ctx.sys?.cyclesOfConcentration || 5);
+            const cycles = ctx.cycles ?? (ctx.sys?.cyclesOfConcentration || ((typeof A === 'function') ? A('ct_cycles') : 5));
             const w = ctx.w || { db: 25, wb: 20 };
             const t_supply_c = ctx.t_supply_c ?? ctx.sys?.fwsSupplyC ?? 42.0;
             const approach = ctx.approach_c ?? (ctx.sys?.ctApproachC ?? 4.0);
@@ -53,8 +53,14 @@
                 : (((ctx.heatLoadKw ?? Q_reject_kw) / 500) * 14.0 * (fStatic + (1 - fStatic) * Math.pow(speedRatio, 3)));
 
             if (ctx.isClosedTower) {
-                const sprayRatio = (typeof root.A === 'function') ? root.A('closed_tower_spray_pump_kw_per_kw') : 0.0055;
-                fanKw += Q_reject_kw * sprayRatio;
+                // V12 E12：型錄有噴淋泵功率時用型錄值（運轉台數 × 單台，定速運轉）；沒有才用假設比例 5.5 W/kW
+                const withSpray = ctDevices.filter(d => d && d.spray_kw > 0);
+                if (withSpray.length) {
+                    fanKw += withSpray.reduce((s, d) => s + (d.qty_running ?? d.qty_total ?? 1) * d.spray_kw, 0);
+                } else {
+                    const sprayRatio = (typeof root.A === 'function') ? root.A('closed_tower_spray_pump_kw_per_kw') : 0.0055;
+                    fanKw += Q_reject_kw * sprayRatio;
+                }
             }
 
             const evap = Q_reject_kw * evapFactor;

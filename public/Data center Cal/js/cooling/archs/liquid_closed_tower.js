@@ -22,7 +22,7 @@
         terminal: 'cdu',
         schematic: 'single_loop',
         params: [
-            { key: 'ctApproachC', default: 6.0, min: 2, max: 12, step: 0.5, unit: '°C' },
+            { key: 'ctApproachC', default: 5.0, min: 2, max: 12, step: 0.5, unit: '°C' },
             {
                 key: 'hasPhe',
                 panel: 'custom',
@@ -95,7 +95,7 @@
 
         operatingPoint(sys, w, equip) {
             const wb_c = (typeof w === 'number') ? w : (w?.wb ?? 20.0);
-            const ctApp = sys?.ctApproachC ?? 6.0;
+            const ctApp = sys?.ctApproachC ?? ((typeof root.A === 'function') ? root.A('design_rej_approach_c') : 5.0);
             const hasPhe = (sys?.hasPhe !== undefined && sys?.hasPhe !== null) ? !!sys.hasPhe : false;
             const pheApp = hasPhe ? (sys?.pheApproachC ?? 2.0) : 0.0;
             const tSup = sys?.fwsSupplyC ?? 40.0;
@@ -123,7 +123,7 @@
         topology(sys, op, design, extra) {
             const equip = extra?.equip || design?.equip;
             if (!op) op = this.operatingPoint(sys, { db: design?.designDb ?? 35.0, wb: design?.designWb ?? 28.0 }, equip, { design });
-            const ctApp = sys?.ctApproachC ?? 6.0;
+            const ctApp = sys?.ctApproachC ?? ((typeof root.A === 'function') ? root.A('design_rej_approach_c') : 5.0);
             const hasPhe = op?.hasPhe !== undefined ? op.hasPhe : ((sys?.hasPhe !== undefined && sys?.hasPhe !== null) ? !!sys.hasPhe : false);
             const fullThresh = op?.thresholds?.full ?? ((op?.temps?.fwsSup ?? 40.0) - ctApp - (hasPhe ? (sys?.pheApproachC ?? 2.0) : 0.0));
 
@@ -265,7 +265,7 @@
             const ctStage = CoolingStages.get('closed_tower');
             const ctRes = ctStage.simulate({
                 ...ctx,
-                approach_c: sys.ctApproachC ?? 6.0,
+                approach_c: sys.ctApproachC ?? ((typeof root.A === 'function') ? root.A('design_rej_approach_c') : 5.0),
                 devices: ctx.equip?.cooling_tower
             });
 

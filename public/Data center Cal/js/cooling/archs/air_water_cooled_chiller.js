@@ -137,7 +137,7 @@
             const db_c = (typeof w === 'object' && w?.db !== undefined) ? w.db : 35.0;
             const chwSupplyC = sys?.chwSupplyC ?? 12.0;
             const chwReturnC = sys?.chwReturnC ?? 18.0;
-            const hxApproach = (typeof root.A === 'function') ? root.A('hx_approach_c') : 1.5;
+            const hxApproach = sys?.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);   // V12 E8：原 hx_approach_c 1.5，合併為一般設計 PHE approach
             const towerApproach = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
             const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
             const tAvail = Number((wb_c + towerApproach + hxApproach).toFixed(1));
@@ -171,7 +171,7 @@
                 isFallbackCop = true;
             }
 
-            const cdwDt = (typeof root.A === 'function') ? root.A('cdw_dt_design_c') : 5.0;
+            const cdwDt = (typeof root.A === 'function') ? root.A('cw_loop_delta_t_c') : 10.0;   // V12 E8：原 cdw_dt_design_c 5 與 cw_loop_delta_t_c 5.5 合併
             const m_cp_cw = (Math.max(1, Q_air) * (1 + 1 / chillerCop)) / cdwDt;
             const condOut = Number((Q_mech > 0 ? (tCewt + (Q_mech + pComp) / m_cp_cw) : tCewt).toFixed(1));
 
@@ -199,7 +199,7 @@
             const chwPre = op?.temps?.chwPre ?? chwSup;
             const designWb = design?.designWb ?? 28.0;
             const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
-            const hxApp = (typeof root.A === 'function') ? root.A('hx_approach_c') : 1.5;
+            const hxApp = sys?.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);
             const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
             const tCw = op?.temps?.condIn ?? Number(Math.max(minCewt, designWb + towerApp).toFixed(1));
             const tCwOut = op?.temps?.condOut ?? Number((tCw + 5.0).toFixed(1));
@@ -388,7 +388,7 @@
 
             // P1-3: Evaporative water consumption includes both building load and compressor power
             const evapFactor = ctx.evapFactor ?? ((typeof root.A === 'function') ? root.A('ct_evap_m3h_per_kw') : 0.00124);
-            const cycles = ctx.cycles ?? (sys.cyclesOfConcentration || 5);
+            const cycles = ctx.cycles ?? (sys.cyclesOfConcentration || ((typeof A === 'function') ? A('ct_cycles') : 5));
             const fwHeatRejKw = Q_kw + compressorKw;
             const evap = fwHeatRejKw * evapFactor;
             const bd = evap / Math.max(1, cycles - 1);

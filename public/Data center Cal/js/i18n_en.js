@@ -468,7 +468,7 @@
     'topo.waterChillerCwReq': 'Cooling water demand: {condIn} ⇄ {condOut}°C',
     'topo.openTowerTitle': 'Open Cooling Tower',
     'topo.openTowerLine1': 'Condenser evaporative heat rejection',
-    'topo.openTowerLine2': 'Design inlet: {condIn}°C (WB + 4°C)',
+    'topo.openTowerLine2': 'Design inlet: {condIn}°C (WB + {app}°C)',
     'topo.openTowerLine3': 'Carries 100% chiller condenser heat and compressor work',
     'topo.openTowerLine4': 'Continuous makeup water maintains evaporation',
     'topo.warnTowerFreeCool': 'Design WB + tower approach is below FWS supply temp; cooling tower has free cooling potential; consider closed tower or WSE.',

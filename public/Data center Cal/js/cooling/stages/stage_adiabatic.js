@@ -44,7 +44,7 @@
             const atDevices = ctx.equip?.adiabatic_tower || ctx.devices || [];
             const loadRatio = ctx.loadRatio ?? 1.0;
             const fanMinSpeed = Math.max(ctx.fanMinSpeed ?? 0, root.A('heat_rej_fan_min_speed'));
-            const cycles = ctx.cycles ?? (sys.cyclesOfConcentration || 5);
+            const cycles = ctx.cycles ?? (sys.cyclesOfConcentration || ((typeof A === 'function') ? A('ct_cycles') : 5));
 
             // R6 P0-F1: 有效進風溫度（乾式=DB，濕式=噴霧預冷後）低於切換點越多，風扇轉速越低
             const effectiveDb = isDry ? w.db : (w.db - (w.db - w.wb) * satEff);

@@ -3010,9 +3010,12 @@
             //   ⚠ 轉速與排熱量以線性近似（沿用既有模型），未計入盤管傳熱與風量的非線性關係。
             const req = Number(item.requiredKw) || 0, eff = Number(item.effectiveCapKw) || 0;
             const designPlr = (req > 0 && eff > 0) ? Math.min(1, req / eff) : 1;
+            // V12 E12：密閉式水塔噴淋泵耗電讀型錄（已核對 spray_pump_kw；舊型錄 BAC pump_kw），單台值
+            const sprayKw = Number(catEntry?.spray_pump_kw ?? catEntry?.pump_kw);
             return [{
                 model: item.selectedModel,
                 design_plr: designPlr,
+                spray_kw: (Number.isFinite(sprayKw) && sprayKw > 0) ? sprayKw : null,
                 fan_kw_dx: fanKwDx,
                 fan_kw_fc: catEntry?.fanKwFc ?? fanKwDx,
                 qty_running: nRunning,
@@ -3067,7 +3070,7 @@
             if (!cduArchDesc) throw new Error(`Unknown CDU cooling architecture: "${cduArch}"`);
 
             const evapFactor = (typeof A === 'function') ? A('ct_evap_m3h_per_kw') : 0.00124;
-            const cycles = cduSys.cyclesOfConcentration || 5;
+            const cycles = cduSys.cyclesOfConcentration || ((typeof A === 'function') ? A('ct_cycles') : 5);
             const cduEquip = pre ? pre.cduEquip : this.resolveEquipment(cduArchDesc, cduSys);
 
             const designLiqKw = pre ? pre.designLiqKw : (cduSys.designBasis?.liq_load_kw || liquidHeatKw);
@@ -3184,7 +3187,7 @@
             if (!fwArchDesc) throw new Error(`Unknown Fanwall cooling architecture: "${fwArch}"`);
 
             const evapFactor = (typeof A === 'function') ? A('ct_evap_m3h_per_kw') : 0.00124;
-            const cycles = fwSys.cyclesOfConcentration || 5;
+            const cycles = fwSys.cyclesOfConcentration || ((typeof A === 'function') ? A('ct_cycles') : 5);
             const fwEquip = pre ? pre.fwEquip : this.resolveEquipment(fwArchDesc, fwSys);
 
             const chwSupplyC = pre ? pre.chwSupplyC : (fwSys.chwSupplyC || 12.0);
@@ -3245,8 +3248,12 @@
                 if (loopKw !== null) fwPumpKw = airHeatTotal > 0 ? loopKw : 0;
             }
 
+            // V12 E5：冰水負載 = 氣冷熱 + 配電損耗熱 + 機房內 CRAH／RDHx 風扇熱（原本漏算風扇熱）。
+            //   共用機房模擬時由呼叫端以 extraHeatKw 傳入成員風扇熱合計。泵熱依使用者決定不計。
+            const fanHeatKw = (airHeatTotal > 0) ? ((summ && typeof summ === 'object' && typeof summ.extraHeatKw === 'number') ? summ.extraHeatKw : crahFanKw) : 0;
+            const fwCoolingKw = airHeatTotal + fanHeatKw;
             const fwSim = (airHeatTotal > 0) ? fwArchDesc.simulateHour({
-                Q_kw: airHeatTotal,
+                Q_kw: fwCoolingKw,
                 t_supply_c: chwSupplyC,
                 t_return_c: chwReturnC,
                 w,
@@ -3272,11 +3279,12 @@
             };
 
             const deficitKw = crahDeficitKw + (fwSim.deficitKw || 0);
-            const heatRemovedKw = Math.max(0, airHeatTotal - deficitKw);
+            const heatRemovedKw = Math.max(0, fwCoolingKw - deficitKw);
 
             return {
                 pumpKw: fwPumpKw,
                 crahFanKw,
+                fanHeatKw,
                 fanKw: fwSim.fanKw || 0,
                 compressorKw: fwSim.compressorKw || 0,
                 waterM3: fwSim.waterM3 || 0,
@@ -3299,7 +3307,7 @@
             const airHeatTotal = (typeof summ === 'number') ? summ : ((summ?.airHeatKw || 0) + (summ?.lossKw || 0));
             const liquidHeatKw = (typeof summ === 'number') ? summ : (summ?.liquidHeatKw || 0);
             const isFreeHour = (liquidHeatKw === 0 || cduRes.mode === 'free') && (airHeatTotal === 0 || fwRes.mode === 'free');
-            const heatRemovedKw = Math.max(0, liquidHeatKw + airHeatTotal - totalDeficitKw);
+            const heatRemovedKw = Math.max(0, liquidHeatKw + airHeatTotal + (fwRes.fanHeatKw || 0) - totalDeficitKw);
             const mechLoadKw = (cduRes.mechLoadKw || 0) + (fwRes.mechLoadKw || 0);
 
             return {
@@ -3405,6 +3413,7 @@
             if (this.state.site && this.state.site.isWeatherLoading) {
                 return;
             }
+            if (typeof A === 'function' && A._used) A._used.clear();   // V12 E8
             this.syncAllUnitsFromPlants();
             this.recalculateBinAnalysis();
             this.state.results = this.state.results || {};

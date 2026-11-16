@@ -107,7 +107,7 @@
                 : (ecoParams.approach_c ?? (economizer.type === 'evap_tower' || economizer.type === 'closed_tower' ? (sys.ctApproachC ?? ((typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0)) : (sys.dryCoolerApproachC || 5.0)));
             const hasPhe = sys.hasPhe !== undefined ? !!sys.hasPhe : (economizer.hasPhe ?? false);
             const pheApproach = hasPhe
-                ? (ecoParams.hx_approach_c ?? sys.pheApproachC ?? ((typeof root.A === 'function') ? root.A('hx_approach_c') : 2.0))
+                ? (ecoParams.hx_approach_c ?? sys.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0))
                 : 0.0;
 
             const stageCtx = {
@@ -220,7 +220,7 @@
             // Evaporative water consumption for water-cooled chiller systems
             if (economizer.type === 'evap_tower' && mechanical.condenserSink === 'evap_tower') {
                 const evapFactor = ctx.evapFactor ?? ((typeof root.A === 'function') ? root.A('ct_evap_m3h_per_kw') : 0.00124);
-                const cycles = ctx.cycles ?? (sys.cyclesOfConcentration || 5);
+                const cycles = ctx.cycles ?? (sys.cyclesOfConcentration || ((typeof A === 'function') ? A('ct_cycles') : 5));
                 const fwHeatRejKw = Q_kw + compressorKw;
                 const evap = fwHeatRejKw * evapFactor;
                 const bd = evap / Math.max(1, cycles - 1);
