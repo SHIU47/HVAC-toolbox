@@ -383,17 +383,19 @@
                 if (!pumps.length) return '';
                 const rows = pumps.map(p => {
                     if (!pumpExample && p.power_kw > 0) pumpExample = p;
-                    return [esc(this.pumpLabel(p)), num(p.q_kw, 0), num(p.dt_c, 1), num(p.cp, 2), num(p.flow_lpm, 0), num(p.flow_lpm * 0.06, 1), num(p.head_m, 1), num(p.eta_pump, 2), num(p.eta_motor, 2), num(p.power_kw, 1), p.operation === 'mechanical' ? L('冰機運轉時', 'chiller on') : L('連續', 'always')];
+                    const pipe = (p.pipe_dn || '—') + ((p.pipe_parallel || 1) > 1 ? ' × ' + p.pipe_parallel : '');
+                    return [esc(this.pumpLabel(p)), num(p.q_kw, 0), num(p.dt_c, 1), num(p.cp, 3), num(p.flow_lpm, 0), num(p.flow_lpm * 0.06, 1), esc(pipe), num(p.friction_pa_m, 0), num(p.velocity_mps, 2), num(p.head_m, 1), num(p.eta_pump, 2), num(p.eta_motor, 2), num(p.power_kw, 1), p.operation === 'mechanical' ? L('冰機運轉時', 'chiller on') : L('連續', 'always')];
                 });
-                return `<h3 class="rpt-h3">6.${i + 1}　${esc(sy.title)}</h3>${this.table([L('泵組', 'Pump set'), 'Q kW', 'ΔT K', 'cp', 'L/min', 'm³/h', L('揚程 m', 'Head m'), 'η<sub>p</sub>', 'η<sub>m</sub>', L('設計 kW', 'Design kW'), L('運轉', 'Operation')], rows, { alignRight: [1, 2, 3, 4, 5, 6, 7, 8, 9] })}`;
+                return `<h3 class="rpt-h3">6.${i + 1}　${esc(sy.title)}</h3>${this.table([L('泵組', 'Pump set'), 'Q kW', 'ΔT K', 'cp', 'L/min', 'm³/h', L('主管', 'Main'), 'Pa/m', 'm/s', L('揚程 m', 'Head m'), 'η<sub>p</sub>', 'η<sub>m</sub>', L('設計 kW', 'Design kW'), L('運轉', 'Operation')], rows, { alignRight: [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12] })}`;
             }).join('');
             const ex = pumpExample;
             const s5 = this.sec('hyd', '6', L('水力與泵耗', 'Hydraulics and pump power'), `
                 ${this.formula([
-                    L('流量 V [L/min] = Q [kW] × 60 ÷ (cp [kJ/kg·K] × ΔT [K])（密度取 1 kg/L）', 'Flow V [L/min] = Q [kW] × 60 ÷ (cp × ΔT) (density 1 kg/L)'),
-                    L('電功率 P [kW] = V × H [m] × g ÷ (60,000 × η泵 × η馬達)，g = 9.81 m/s²', 'Electric power P [kW] = V × H × g ÷ (60,000 × η_pump × η_motor), g = 9.81 m/s²'),
+                    L('質量流量 m [kg/s] = Q [kW] ÷ (cp [kJ/kg·K] × ΔT [K])；體積流量 V [L/min] = m ÷ ρ × 60,000（ρ = 998 kg/m³）', 'Mass flow m [kg/s] = Q ÷ (cp × ΔT); volume flow V [L/min] = m ÷ ρ × 60,000 (ρ = 998 kg/m³)'),
+                    L('電功率 P [kW] = m × g × H [m] ÷ (1,000 × η泵 × η馬達)，g = 9.81 m/s²', 'Electric power P [kW] = m × g × H ÷ (1,000 × η_pump × η_motor), g = 9.81 m/s²'),
+                    L('主管管徑：Darcy-Weisbach，ΔP/L = f × (1/D) × ρv²/2，f 用 Swamee-Jain；取摩擦損失 ≤ 400 Pa/m（ASHRAE Handbook—Fundamentals）且流速 ≤ 3.0 m/s（⚠ 待確認）的最小管徑，內徑以標稱 DN 近似', 'Main pipe: Darcy-Weisbach ΔP/L = f × (1/D) × ρv²/2, Swamee-Jain f; smallest DN with friction ≤ 400 Pa/m (ASHRAE Handbook—Fundamentals) and velocity ≤ 3.0 m/s (⚠ to be confirmed); ID approximated by nominal DN'),
                     L('逐時：P(h) = P_design × (0.15 + 0.85 × n³)，n = max(最低轉速, 負載率)（相似定律，保留 15% 靜壓）', 'Hourly: P(h) = P_design × (0.15 + 0.85 × n³), n = max(min speed, load ratio) (affinity laws with 15% static)'),
-                    ex ? `${L('例', 'e.g.')} ${esc(this.pumpLabel(ex))}：V = ${num(ex.q_kw, 0)} × 60 ÷ (${num(ex.cp, 2)} × ${num(ex.dt_c, 1)}) = ${num(ex.flow_lpm, 0)} L/min；P = ${num(ex.flow_lpm, 0)} × ${num(ex.head_m, 1)} × 9.81 ÷ (60,000 × ${num(ex.eta_pump, 2)} × ${num(ex.eta_motor, 2)}) = ${num(ex.power_kw, 1)} kW` : ''
+                    ex ? `${L('例', 'e.g.')} ${esc(this.pumpLabel(ex))}：m = ${num(ex.q_kw, 0)} ÷ (${num(ex.cp, 3)} × ${num(ex.dt_c, 1)}) = ${num(ex.q_kw / (ex.cp * ex.dt_c), 2)} kg/s；V = ${num(ex.flow_lpm, 0)} L/min；P = ${num(ex.q_kw / (ex.cp * ex.dt_c), 2)} × 9.81 × ${num(ex.head_m, 1)} ÷ (1,000 × ${num(ex.eta_pump, 2)} × ${num(ex.eta_motor, 2)}) = ${num(ex.power_kw, 1)} kW` : ''
                 ].filter(Boolean))}
                 ${hydBlocks || this.note(L('無泵組資料', 'No pump data'))}
                 ${this.note(L('⚠ 揚程為假設值（見附錄 A：*_pump_head_*），尚未依實際管路壓損計算；請以管路水力計算書核對。', '⚠ Pump heads are assumed values (Appendix A: *_pump_head_*), not computed from actual piping losses; verify against the piping hydraulic calculation.'), true)}`);

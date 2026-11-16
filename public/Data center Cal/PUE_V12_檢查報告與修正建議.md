@@ -341,7 +341,7 @@ Phase 1、2 不改計算，可以先做。Phase 3 之後每一階段都要重存
 |:--|:--|:--|
 | 1 | ✅ 完成（2026-11-16）：U1 U2 U4 U6 U8 E7 E10；E6 只改名稱（第 1 點待使用者決定） | 見 git log `V12 Phase 1` |
 | 2 | ✅ 完成（2026-11-16）：U3（1～4）、E9、E4、E6(a)；另修「沿用上一個專案氣象」 | 見 git log `V12 Phase 2` |
-| 3 | 未開始 | |
+| 3 | ✅ 完成（2026-11-16）：E1、E2 | 見 git log `V12 Phase 3` |
 | 4 | 未開始 | |
 | 5 | 未開始 | |
 | 6 | 未開始 | |
@@ -378,3 +378,27 @@ Phase 1、2 不改計算，可以先做。Phase 3 之後每一階段都要重存
 
 - 頂部列改用 `textContent`（jsdom 不支援 `innerText`，瀏覽器效果相同）。
 - 驗證：unit_checks 309/309（新增 V12-U3×3、E6、E4、E9）；140 組回歸無差異；泰國兩案 1.135／1.160 不變；`file://` 截圖確認警告。
+
+## 10. 使用者決定（2026-11-16）與 Phase 3 紀錄
+
+### 10.1 決定
+| 項目 | 決定 |
+|:--|:--|
+| E1 流速上限 | 先用 ASHRAE |
+| E2 流體 | 一般先設清水 |
+| E5 泵熱 | 先不估（只算風扇熱） |
+| E8 冷卻水 | 對外氣 approach 5 °C、一次側溫差 10 °C（AI 解讀：冷卻水塔 approach 統一 5 K、冷卻水迴路溫差統一 10 K） |
+| E3 部分負載 | 先保持（只加警語） |
+| U5 輸入位置 | 保持在 Step 5 |
+
+### 10.2 Phase 3 修改
+| 項目 | 修改 |
+|:--|:--|
+| E1 | `store.js` `selectPipeDnAndVelocity()`：Darcy-Weisbach＋Swamee-Jain，取摩擦損失 ≤ 400 Pa/m（ASHRAE Handbook—Fundamentals，domain-standards.md）**且**流速 ≤ 3.0 m/s 的最小管徑；管徑表延伸到 DN1000，還不夠時 n 支並聯。Step 4 檢核、計算書 §6、Excel 流速都改為顯示管徑／摩擦損失／流速／並聯數 |
+| E1 流速上限 | 只用 400 Pa/m 時，泰國案主管會選到 DN500、4.7 m/s（大管徑在同樣單位摩擦損失下流速高）。ASHRAE 依運轉時數的沖蝕流速表查不到原文，**3.0 m/s 標 ⚠ 待確認**（`assumptions.js` `pipe_velocity_max_mps`）。修正後泰國案主管 DN700、2.4 m/s、51 Pa/m（原本顯示 DN400、7.87 m/s） |
+| E2 | 新增「室外迴路流體」（Step 4 批次設定列，存於 `siteCooling.liquid.outdoorFluid`，預設清水）：無 PHE 時套用到 FWS，有 PHE 時套用到 PHE 外側迴路；原本無 PHE 一律當乙二醇（cp 3.9）、PHE 外側固定乙二醇。流量改以質量流量計：m = Q ÷ (cp × ΔT)，V = m ÷ ρ（ρ 998）；泵功率 = m × g × H ÷ η（與密度無關）。工況比對的乙二醇檢查改為跟設備所在迴路的流體比 |
+| E2 物性 | `assumptions.js` 新增 `water_cp_kj_kgk` 4.186、`water_density_kg_m3` 998、`water_kin_viscosity_m2s` 1.0e-6、`pipe_friction_max_pa_m` 400、`pipe_roughness_mm` 0.046（⚠ 待確認）、`pipe_velocity_max_mps` 3.0（⚠ 待確認）。⚠ 乙二醇密度暫以水計 |
+
+- 結果影響：140 組中 42 組（無 PHE 的液冷架構）PUE −0.001（設施水泵流量 −7%）；泰國乾冷器案 1.135 → 1.134，密閉式案 1.160 不變。
+- 新回歸基準：`tools/pue_regression/baseline_after_V12_P3.json`。
+- 驗證：unit_checks 311/311（新增 V12-E1、E2；更新 Q-2、R8 兩項期望值並註明原因）。

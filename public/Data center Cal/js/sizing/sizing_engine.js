@@ -94,7 +94,7 @@
 
         // ─────────────────────────────────────────────────────────
         // R8: 泵組水力設計 — 每個迴路依冷卻架構列出完整泵組，逐組以「流量 × 揚程」計算電功率
-        //   流量 LPM = Q × 60 ÷ (cp × ΔT)（密度 1 kg/L）；電功率 = 流量 × 揚程 × g ÷ (60000 × η泵 × η馬達)
+        //   V12 E2：質量流量 m = Q ÷ (cp × ΔT)；體積流量 = m ÷ ρ；電功率 = m × g × 揚程 ÷ (η泵 × η馬達)（與密度無關）
         //   operation: 'always' = 迴路有負載即運轉；'mechanical' = 僅冰機運轉時（Trim 冰水泵）
         // ─────────────────────────────────────────────────────────
         designPumps(archDesc, sys, loop, qKw, opts = {}) {
@@ -102,19 +102,21 @@
             const H = root.CoolingArchHelpers || {};
             const id = archDesc?.id || sys?.architecture;
             const flags = archDesc?.flags || {};
-            const cpW = 4.186;
+            const cpW = Af('water_cp_kj_kgk', 4.186);
             const cpG = Af('glycol_cp_kj_kgk', 3.90);
+            const rhoW = Af('water_density_kg_m3', 998);   // ⚠ 乙二醇密度暫以水計
             const g = 9.80665;
             const etaOf = opts.etaOf || (() => [Af('pump_eta_default', 0.75), Af('motor_eta_default', 0.92)]);
             const pumps = [];
             const add = (key, labelKey, q, cp, dt, head, operation = 'always') => {
                 if (!(q > 0) || !(head > 0)) return;
                 const dtE = Math.max(1, dt);
-                const flow = q * 60 / (cp * dtE);
+                const massKgS = q / (cp * dtE);
+                const flow = massKgS / rhoW * 60000;
                 const [ep, em] = etaOf(key);
                 pumps.push({
-                    key, labelKey, q_kw: q, cp, dt_c: dtE, flow_lpm: flow, head_m: head,
-                    eta_pump: ep, eta_motor: em, power_kw: flow * head * g / (60000 * ep * em), operation
+                    key, labelKey, q_kw: q, cp, rho: rhoW, dt_c: dtE, flow_lpm: flow, head_m: head,
+                    eta_pump: ep, eta_motor: em, power_kw: massKgS * g * head / (1000 * ep * em), operation
                 });
             };
             const outdoorArchs = ['dry_cooler_hx', 'dry_cooler_pure', 'dry_cooler_trim', 'adiabatic_tower', 'cooling_tower_hx'];
@@ -125,15 +127,18 @@
                 const ps = hasChiller && (H.usesPrimarySecondary ? H.usesPrimarySecondary(sys) : true);
                 const hasPhe = H.archHasPhe ? H.archHasPhe(archDesc, sys) : !!sys?.hasPhe;
                 const dt = (sys?.fwsReturnC ?? 55) - (sys?.fwsSupplyC ?? 40);
-                // 無 PHE 時 FWS 直接進入室外排熱設備，迴路為防凍水溶液；有 PHE 則 FWS 為純水
-                const cpFws = (!hasPhe && outdoorArchs.includes(id)) ? cpG : cpW;
+                // V12 E2：無 PHE 時 FWS 直接進入室外排熱設備（＝室外迴路），流體依「室外迴路流體」設定（預設清水）；
+                //   有 PHE 時 FWS 為清水，PHE 二次側才是室外迴路。原本無 PHE 一律當乙二醇（cp 3.9）。
+                const glycolOut = ((sys?.outdoorFluid ?? root.AppStore?.state?.siteCooling?.liquid?.outdoorFluid) === 'glycol');
+                const cpOut = glycolOut ? cpG : cpW;
+                const cpFws = (!hasPhe && outdoorArchs.includes(id)) ? cpOut : cpW;
                 const mainHead = (sys?.pumpHeadM ?? Af('cdu_pump_head_default_m', 28))
                     + (hasPhe ? Af('phe_primary_side_drop_m', 6) : 0)
                     + ((hasChiller && !ps) ? primHead : 0);
                 add('cdu_pump', hasChiller ? (ps ? 'pump.chwSecondaryFws' : 'pump.chwVpfFws') : 'pump.fwsPrimary', qKw, cpFws, dt, mainHead);
                 if (hasPhe && outdoorArchs.includes(id)) {
                     const qRej = qKw * (1 + (flags.isTrim ? (opts.trimPeakFrac || 0) / Math.max(1, opts.trimCop || 6.2) : 0));
-                    add('rej_pump', 'pump.heatRejGlycol', qRej, cpG, dt, sys?.rejPumpHeadM ?? Af('phe_secondary_loop_head_m', 16));
+                    add('rej_pump', glycolOut ? 'pump.heatRejGlycol' : 'pump.heatRejWater', qRej, cpOut, dt, sys?.rejPumpHeadM ?? Af('phe_secondary_loop_head_m', 16));
                 }
                 if (flags.isTrim) {
                     add('chw_pump', 'pump.trimChw', qKw * (opts.trimPeakFrac || 0), cpW,
@@ -198,9 +203,22 @@
                 if (num(rated) == null || num(design) == null) return;
                 if (rated < design - tolAmb) out.push(t('sizing.ratingAmbient', { what: label, r: f1(rated), d: f1(design) }, `額定 ${label} ${f1(rated)}°C 低於設計 ${f1(design)}°C`));
             };
+            // V12 E2：乙二醇比對改跟「設備所在迴路的流體」比（室外排熱設備、以及無 PHE 時的 FWS 側設備 = 室外迴路流體；其他 = 清水）
+            const loopFluid = () => {
+                const outdoor = ((sy.outdoorFluid ?? root.AppStore?.state?.siteCooling?.liquid?.outdoorFluid) === 'glycol') ? 'glycol' : 'water';
+                if (['dry_cooler', 'cooling_tower', 'adiabatic_tower'].includes(key)) return outdoor;
+                if (liquid === false) return 'water';
+                const reg = root.CoolingArchRegistry, H = root.CoolingArchHelpers || {};
+                const ad = reg && sy.architecture ? reg.get(sy.architecture) : null;
+                const hasPhe = H.archHasPhe ? H.archHasPhe(ad, sy) : !!sy.hasPhe;
+                return hasPhe ? 'water' : outdoor;
+            };
             const glycolCheck = () => {
                 const g = num(c.glycol_pct);
-                if (g != null && g > 0) out.push(t('sizing.ratingGlycol', { g }, `額定含乙二醇 ${g}%（專案以清水計）`));
+                if (g == null) return;
+                const fl = loopFluid();
+                if (g > 0 && fl === 'water') out.push(t('sizing.ratingGlycol', { g }, `額定含乙二醇 ${g}%（本迴路為清水）`));
+                else if (g === 0 && fl === 'glycol') out.push(t('sizing.ratingWaterVsGlycol', null, '額定為清水（本迴路為乙二醇）'));
             };
             const isLiquid = (typeof liquid === 'boolean') ? liquid : (num(sy.fwsSupplyC) != null);
             switch (key) {
@@ -244,6 +262,17 @@
                 default: break;
             }
             return out;
+        },
+
+        // V12 E1：主管管徑檢核文字（相容舊呼叫：傳入數字時視為流速）
+        _pipeCheckText(hyd, key) {
+            const h = (typeof hyd === 'number') ? { velocity_mps: hyd } : (hyd || {});
+            const limit = (typeof root.A === 'function') ? (Number(root.A('pipe_friction_max_pa_m')) || 400) : 400;
+            const fr = Number(h.friction_pa_m);
+            const vMax = (typeof root.A === 'function') ? (Number(root.A('pipe_velocity_max_mps')) || 3.0) : 3.0;
+            const ok = !(fr > limit) && !(Number(h.velocity_mps) > vMax);
+            const dn = (h.pipe_dn || '—') + ((h.pipe_parallel || 1) > 1 ? ' × ' + h.pipe_parallel : '');
+            return t('sizing.' + key.split('.').pop(), { mark: ok ? '✓' : '⚠', dn, pa: Number.isFinite(fr) ? fr : '—', vel: h.velocity_mps ?? '—', limit, vmax: vMax }, `${ok ? '✓' : '⚠'} 主管 ${dn}，摩擦損失 ${Number.isFinite(fr) ? fr : '—'} Pa/m（ASHRAE ≤ ${limit}），流速 ${h.velocity_mps ?? '—'} m/s（≤ ${vMax}）`);
         },
 
         _maybeAutoSelect(s, derateOf, rctx) {
@@ -683,8 +712,8 @@
             });
         },
 
-        validateCdu(cduSys, pipeCduVelocityMps, designCond, archDesc) {
-            const cduVelOk = pipeCduVelocityMps >= 1.0 && pipeCduVelocityMps <= 3.0;
+        validateCdu(cduSys, hyd, designCond, archDesc) {
+            const pipeTxt = SizingEngine._pipeCheckText(hyd, 'sizing.checkCduPipe');
             const cduArchDesc = archDesc || ((typeof root.CoolingArchRegistry !== 'undefined') ? root.CoolingArchRegistry.get(cduSys?.architecture) : null);
             const dCond = designCond || ((typeof root.AppStore !== 'undefined' && root.AppStore.designConditions) ? root.AppStore.designConditions() : { designDb: 35.0, designWb: 28.0 });
             const designWb = dCond?.designWb ?? 28.0;
@@ -717,11 +746,7 @@
                 });
             }
             checks.push(
-                t('sizing.checkCduVelocity', {
-                    mark: cduVelOk ? '✓' : '⚠',
-                    vel: pipeCduVelocityMps,
-                    advice: cduVelOk ? '' : t('sizing.adjustPipeDia')
-                }),
+                pipeTxt,
                 trimChillerForCheck ? t('sizing.checkTrimMode3', {
                     mark: trimChillerForCheck.maxMechanicalPassed ? '✓' : '⚠',
                     req: trimChillerForCheck.maxMechanicalKw,
@@ -787,8 +812,8 @@
             };
         },
 
-        validateFw(fwSys, pipeFwVelocityMps, archDesc) {
-            const fwVelOk = pipeFwVelocityMps >= 1.0 && pipeFwVelocityMps <= 3.0;
+        validateFw(fwSys, hyd, archDesc) {
+            const pipeTxt = SizingEngine._pipeCheckText(hyd, 'sizing.checkFwPipe');
             const fwArchDesc = archDesc || ((typeof root.CoolingArchRegistry !== 'undefined') ? root.CoolingArchRegistry.get(fwSys?.architecture) : null);
             const sizing = fwSys?.sizing || [];
             const checks = [
@@ -810,11 +835,7 @@
                     cap: sizing[2].effectiveCapKw,
                     status: sizing[2].passed ? t('sizing.statusOk') : t('sizing.statusFail')
                 }) : '',
-                t('sizing.checkFwVelocity', {
-                    mark: fwVelOk ? '✓' : '⚠',
-                    vel: pipeFwVelocityMps,
-                    advice: fwVelOk ? '' : t('sizing.adjustPipeDia')
-                })
+                pipeTxt
             ];
             if (fwArchDesc?.flags?.isRdhx) {
                 const roomDb = fwSys?.roomDbC;

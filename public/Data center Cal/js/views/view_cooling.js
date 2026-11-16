@@ -1851,6 +1851,11 @@ ${inputsHtml}
                         <button class="${btn}" onclick="ViewCooling.applyHeadAll('liquid')">${_t('cooling.applyAll', null, '套用到全部')}</button>
                         ${lbl(_t('cooling.siteHeadAir', null, '氣冷泵揚程 m'))}<input type="number" id="siteHeadAirIn" value="${headOf('air')}" step="1" class="w-16 text-xs font-bold text-center border border-slate-300 rounded-md py-1 bg-white">
                         <button class="${btn}" onclick="ViewCooling.applyHeadAll('air')">${_t('cooling.applyAll', null, '套用到全部')}</button>
+                        ${lbl(_t('cooling.siteOutdoorFluid', null, '室外迴路流體'))}
+                        <select id="siteFluidSel" title="${_t('cooling.siteOutdoorFluidTip', null, '直接進入乾冷器／冷卻水塔的迴路（有板熱時為板熱外側）。影響泵流量與設備工況比對。')}" onchange="window.AppStore.setOutdoorFluid(this.value); ViewCooling.render(document.getElementById('stepContent'))" class="text-xs font-bold border border-slate-300 rounded-md py-1 px-1 bg-white">
+                            <option value="water" ${(sc.liquid.outdoorFluid || 'water') === 'water' ? 'selected' : ''}>${_t('cooling.fluidWater', null, '清水')}</option>
+                            <option value="glycol" ${sc.liquid.outdoorFluid === 'glycol' ? 'selected' : ''}>${_t('cooling.fluidGlycol', null, '乙二醇水溶液')}</option>
+                        </select>
                         ${lbl(_t('cooling.siteRedundancy', null, '冗餘等級'))}
                         <select id="siteRedSel" class="text-xs font-bold border border-slate-300 rounded-md py-1 px-1 bg-white">
                             ${['N', 'N+1', 'N+2', '2N'].map(r => `<option value="${r}" ${r === 'N+1' ? 'selected' : ''}>${r}</option>`).join('')}

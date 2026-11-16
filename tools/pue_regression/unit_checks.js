@@ -3168,12 +3168,14 @@ function sizeCduToDeratedN1(S) {
     const hyd = mockDu.plantDesign.cduSystem.hydraulics;
     const pumpOf = (h, k) => h.pumps.find(p => p.key === k);
     assert(hyd.pump_head_m === 34, 'Default FWS pump head with PHE must be 34m (28m base + 6m PHE primary side), got ' + hyd.pump_head_m);
-    assert(pumpOf(hyd, 'rej_pump') && pumpOf(hyd, 'rej_pump').head_m === 16 && pumpOf(hyd, 'rej_pump').cp === 3.9, 'separate glycol heat-rejection pump at 16m');
+    // V12 E2：室外迴路預設清水（使用者 2026-11-16 決定），排熱側泵 cp = 4.186（原本固定乙二醇 3.9）
+    assert(pumpOf(hyd, 'rej_pump') && pumpOf(hyd, 'rej_pump').head_m === 16 && pumpOf(hyd, 'rej_pump').cp === 4.186, 'separate heat-rejection pump at 16m (water by default)');
     assert(pumpOf(hyd, 'chw_pump') && pumpOf(hyd, 'chw_pump').operation === 'mechanical', 'trim CHW pump runs only with the chiller');
     const fws = pumpOf(hyd, 'cdu_pump');
-    const expectKw = fws.flow_lpm * fws.head_m * 9.80665 / (60000 * fws.eta_pump * fws.eta_motor);
-    assert(Math.abs(fws.power_kw - expectKw) < 1e-9, 'pump power must follow flow × head × g ÷ (60000 × η)');
-    assert(Math.abs(fws.flow_lpm - 500 * 60 / (4.186 * 15)) < 1e-6, 'FWS flow uses water cp with PHE');
+    // V12 E2：P = m × g × H ÷ (1000 × η)，m = 質量流量 = V × ρ（V12 起體積流量計入水密度 998）
+    const expectKw = (fws.flow_lpm / 60000 * fws.rho) * 9.80665 * fws.head_m / (1000 * fws.eta_pump * fws.eta_motor);
+    assert(Math.abs(fws.power_kw - expectKw) < 1e-9, 'pump power must follow m × g × H ÷ (1000 × η)');
+    assert(Math.abs(fws.flow_lpm - 500 / (4.186 * 15) / 998 * 60000) < 1e-6, 'FWS flow uses water cp and density with PHE');
 
     // 基礎揚程改為 62m → FWS 總揚程 68m（34m 的兩倍）→ 扣除效率後的水力功率加倍
     const norm = (p) => p.power_kw * p.eta_pump * p.eta_motor;
@@ -3364,12 +3366,17 @@ function sizeCduToDeratedN1(S) {
     const summ = { totalItKw: 1000, liquidHeatKw: 900, airHeatKw: 100, lossKw: 0, dlcPct: 90 };
     S.bridgeDuToPlantModel(du, summ);
     const h = du.plantDesign.cduSystem.hydraulics;
-    // FWS（純水）：flow = round(900 × 60 / (4.186 × 15)) = 860 L/min；揚程 28 + 6 = 34 m
-    assert(h.flow_lpm === 860, 'FWS flow got ' + h.flow_lpm);
+    // FWS（純水）：m = 900 / (4.186 × 15) kg/s；V = m / 998 × 60000 = 862 L/min（V12：計入水密度 998，原本以 1 kg/L 計為 860）；揚程 28 + 6 = 34 m
+    assert(h.flow_lpm === 862, 'FWS flow got ' + h.flow_lpm);
     assert(h.pump_head_m === 34, 'FWS head got ' + h.pump_head_m);
-    // 排熱側（乙二醇 3.90）：900 × 60 / (3.90 × 15) = 923.08 L/min；揚程 16 m
+    // 排熱側：V12 E2 預設清水 → 900 / (4.186 × 15) / 998 × 60000 L/min；揚程 16 m
     const rej = h.pumps.find(p => p.key === 'rej_pump');
-    assert(rej && Math.abs(rej.flow_lpm - 923.0769) < 0.01 && rej.head_m === 16, 'glycol loop pump got ' + JSON.stringify(rej));
+    assert(rej && Math.abs(rej.flow_lpm - 900 / (4.186 * 15) / 998 * 60000) < 0.01 && rej.head_m === 16, 'heat-rejection loop pump got ' + JSON.stringify(rej));
+    // 室外迴路改乙二醇：cp 3.90，流量 900 / (3.9 × 15) / 998 × 60000
+    du.plantDesign.cduSystem.outdoorFluid = 'glycol';
+    S.bridgeDuToPlantModel(du, summ);
+    const rejG = du.plantDesign.cduSystem.hydraulics.pumps.find(p => p.key === 'rej_pump');
+    assert(rejG && rejG.cp === 3.9 && Math.abs(rejG.flow_lpm - 900 / (3.9 * 15) / 998 * 60000) < 0.01, 'glycol loop pump got ' + JSON.stringify(rejG));
     assert(du.plantDesign.cduSystem.sizing.some(s => s.key === 'rej_pump'), 'rej_pump sizing item must exist');
   });
 
@@ -6399,6 +6406,42 @@ test('V12-U3 opening a project whose station cannot be loaded must not reuse the
   S.deserializeProject(JSON.stringify(dump));
   assert.strictEqual((S.state.site.hourly || []).length, 0, 'previous project weather must be cleared while the new station loads');
   assert.strictEqual(S.state.site.isRealEpw, false);
+});
+
+// ===== V12 Phase 3：管徑（ASHRAE 摩擦損失＋流速上限）、室外迴路流體 =====
+test('V12-E1 main pipe sizing meets friction ≤ 400 Pa/m and velocity limit; splits into parallel mains when needed', () => {
+  const ctxP = freshCtx();
+  const S = ctxP.AppStore;
+  const big = S.selectPipeDnAndVelocity(59371);          // 泰國案流量 3,562 m³/h
+  assert(big.friction_pa_m <= 400 && big.velocity_mps <= 3.0, 'big flow: ' + JSON.stringify(big));
+  assert(Number(big.pipe_dn.slice(2)) > 400, 'must go beyond the old DN400 table limit');
+  const huge = S.selectPipeDnAndVelocity(400000);        // 24,000 m³/h，超過單支 DN1000
+  assert(huge.parallel > 1 && huge.velocity_mps <= 3.0 && huge.friction_pa_m <= 400, 'huge flow must split: ' + JSON.stringify(huge));
+  // 手算核對：DN300、0.1 m³/s → v = 1.415 m/s
+  const r = S.pipeFrictionPaM(0.1, 300);
+  assert(Math.abs(r.v - 0.1 / (Math.PI * 0.09 / 4)) < 1e-9);
+  assert(r.f > 0.01 && r.f < 0.02, 'Swamee-Jain friction factor in turbulent range: ' + r.f);
+});
+
+test('V12-E2 outdoor loop fluid defaults to water; glycol selectable and used by pumps and rating checks', () => {
+  const ctxF = freshCtx();
+  const S = ctxF.AppStore;
+  S.applySiteSharedConfig();
+  const plant = S.state.coolingPlants.find(p => p.loop === 'liquid');
+  plant.system.architecture = 'cooling_tower_hx';   // 無 PHE：FWS 直接進室外排熱設備
+  S.calculate();
+  const fws = () => plant.system.hydraulics.pumps.find(p => p.key === 'cdu_pump');
+  assert.strictEqual(S.getSiteCooling().liquid.outdoorFluid, 'water');
+  assert.strictEqual(fws().cp, 4.186, 'default water');
+  S.setOutdoorFluid('glycol');
+  S.calculate();
+  assert.strictEqual(fws().cp, 3.9, 'glycol after setting');
+  const SE = ctxF.SizingEngine;
+  const dc = { model: 'X', capKw: 1000, _extracted_from: 'x', glycol_pct: 0 };
+  assert(SE.ratingIssues(dc, 'dry_cooler', { outdoorFluid: 'glycol' }, {}, true).some(s => /清水/.test(s)), 'water-rated unit on glycol loop must be flagged');
+  assert.strictEqual(SE.ratingIssues({ ...dc, glycol_pct: 20 }, 'dry_cooler', { outdoorFluid: 'glycol' }, {}, true).length, 0, 'glycol-rated unit on glycol loop is fine');
+  const dump = JSON.parse(S.serializeProject());
+  assert.strictEqual(dump.siteCooling.liquid.outdoorFluid, 'glycol', 'setting is saved with the project');
 });
 
 console.log(`\n${passCount} passed, ${failCount} failed, ${skipCount} skipped`);

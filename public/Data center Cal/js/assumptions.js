@@ -157,6 +157,43 @@ const ASSUMPTIONS = {
     label_en: 'Allowed amount a verified model\'s rated ambient (DB/WB) may be below the site design value',
     ref: '⚠ 工程判斷值（AI 擬定、使用者授權，2026-11-12）：額定外氣低於設計外氣時，設計日實際容量低於型錄值'
   },
+  // V12 E1／E2：流體性質與管徑準則
+  water_cp_kj_kgk: {
+    val: 4.186, unit: 'kJ/(kg·K)',
+    label: '水的比熱（泵流量計算）',
+    label_en: 'Specific heat of water (pump flow)',
+    ref: '使用者工程基準 domain-standards.md：水 cp ≈ 4.18 kJ/kg·K（約 20 °C），冰水溫度區間誤差 < 0.5%'
+  },
+  water_density_kg_m3: {
+    val: 998, unit: 'kg/m³',
+    label: '水的密度（質量流量換算體積流量）',
+    label_en: 'Density of water (mass to volume flow)',
+    ref: '使用者工程基準 domain-standards.md：水 ρ ≈ 998 kg/m³（約 20 °C）'
+  },
+  water_kin_viscosity_m2s: {
+    val: 1.0e-6, unit: 'm²/s',
+    label: '水的運動黏度（管路摩擦損失，取 20 °C 值偏保守）',
+    label_en: 'Kinematic viscosity of water (pipe friction; 20 °C value, conservative)',
+    ref: '水在 20 °C 的物性值約 1.0×10⁻⁶ m²/s；溫水黏度較低，摩擦損失會略小'
+  },
+  pipe_friction_max_pa_m: {
+    val: 400, unit: 'Pa/m',
+    label: '主管選徑的摩擦損失上限（Darcy-Weisbach，摩擦係數用 Swamee-Jain）',
+    label_en: 'Maximum pipe friction loss for main sizing (Darcy-Weisbach, Swamee-Jain friction factor)',
+    ref: 'ASHRAE Handbook—Fundamentals 管路設計章節：一般取 100–400 Pa/m（使用者工程基準 domain-standards.md；使用者 2026-11-16 指定採 ASHRAE）'
+  },
+  pipe_velocity_max_mps: {
+    val: 3.0, unit: 'm/s',
+    label: '主管選徑的流速上限（與摩擦損失上限同時檢核；大管徑在 400 Pa/m 時流速可達 4–5 m/s）',
+    label_en: 'Maximum main pipe velocity (checked together with the friction limit; large pipes reach 4–5 m/s at 400 Pa/m)',
+    ref: '⚠ 待確認：常見冰水主管設計上限（沖蝕／噪音考量）；ASHRAE Handbook—Fundamentals 依年運轉時數的沖蝕流速表未取得原文核對'
+  },
+  pipe_roughness_mm: {
+    val: 0.046, unit: 'mm',
+    label: '管壁絕對粗糙度（商用鋼管）',
+    label_en: 'Pipe absolute roughness (commercial steel)',
+    ref: '⚠ 待確認：商用鋼管常用值（Moody 圖），應依案場管材規範'
+  },
   design_wb_fallback_c: {
     val: 28.0, unit: '°C',
     label: '無氣象逐時資料可查時的設計濕球溫度後備值（設備選型降額用）',
@@ -510,7 +547,7 @@ const ASSUMPTIONS = {
   // ── [Round 6] 水力迴路揚程、冷卻水泵與噴淋水泵 (P1-H1) ───────────────────
   glycol_cp_kj_kgk: {
     val: 3.90, unit: 'kJ/(kg·K)',
-    label: '防凍冷媒水溶液比熱容（乾冷器與閉式塔防凍/防腐迴路）',
+    label: '乙二醇水溶液比熱容（室外迴路選「乙二醇」時使用；密度暫以水計 ⚠）',
     label_en: 'Antifreeze solution specific heat capacity (dry cooler & closed tower loop)',
     ref: 'ASHRAE Fundamentals Handbook Chapter 31 — Physical Properties of Secondary Coolants (EG/PG 25-30%)'
   },

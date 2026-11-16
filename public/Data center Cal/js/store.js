@@ -835,7 +835,7 @@
         _normalizeSiteCooling(sc) {
             const n = (v, d) => (v !== undefined && v !== null && Number.isFinite(Number(v))) ? Number(v) : d;
             const L = sc?.liquid || {}, Ai = sc?.air || {};
-            return {
+            const out = {
                 linkTemps: sc?.linkTemps !== false,
                 liquid: {
                     secSupplyC: n(L.secSupplyC, DT('design_tcs_supply_c', 45.0)), secReturnC: n(L.secReturnC, DT('design_tcs_return_c', 55.0)), cduApproachC: n(L.cduApproachC, DT('design_cdu_approach_c', 4.0)),
@@ -849,6 +849,8 @@
                 },
                 air: { chwSupplyC: n(Ai.chwSupplyC, DT('design_chw_supply_c', 22.0)), chwReturnC: n(Ai.chwReturnC, DT('design_chw_return_c', 32.0)) }
             };
+            out.liquid.outdoorFluid = (L.outdoorFluid === 'glycol') ? 'glycol' : 'water';   // V12 E2
+            return out;
         },
 
         // 依現況推導：液冷、氣冷各自全部一致（含 FWS 是否等於晶片供水 − approach）才開連動；取 IT 最大單元的值
@@ -2862,19 +2864,42 @@
         // 「flow > 門檻 → 固定流速值」對照表(那組流速數字跟 DN 完全無關，
         // 只是配 DN 一起硬編碼的裝飾數字，UI 卻拿它打「符合防腐標準」)。
         // DN 對照表用標稱值(mm)近似當內徑，逐級找出流速落在 ≤2.5 m/s 的最小管徑。
-        PIPE_DN_TABLE_MM: [65, 80, 100, 125, 150, 200, 250, 300, 350, 400],
+        // V12 E1：依 ASHRAE 摩擦損失準則選管徑（使用者 2026-11-16 指定採 ASHRAE）。
+        //   Darcy-Weisbach：ΔP/L = f × (1/D) × ρv²/2；f 用 Swamee-Jain。取摩擦損失 ≤ pipe_friction_max_pa_m 的最小管徑；
+        //   最大管徑仍不夠時改為 n 支並聯。⚠ 內徑以標稱 DN 近似（未依管表壁厚）。原本以流速 ≤ 2.5 m/s 選徑、表只到 DN400，
+        //   大流量時直接回傳 DN400 與超高流速（泰國案 7.87 m/s）。
+        PIPE_DN_TABLE_MM: [65, 80, 100, 125, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000],
+        pipeFrictionPaM(flow_m3s, dn_mm) {
+            const Af = (k, d) => ((typeof A === 'function') ? (Number(A(k)) || d) : d);
+            const D = dn_mm / 1000, area = Math.PI * D * D / 4;
+            const v = flow_m3s / area;
+            const rho = Af('water_density_kg_m3', 998), nu = Af('water_kin_viscosity_m2s', 1.0e-6), eps = Af('pipe_roughness_mm', 0.046) / 1000;
+            const Re = v * D / nu;
+            const f = Re > 2300 ? 0.25 / Math.pow(Math.log10(eps / (3.7 * D) + 5.74 / Math.pow(Re, 0.9)), 2) : 64 / Math.max(1, Re);
+            return { v, Re, f, paM: f * (1 / D) * rho * v * v / 2 };
+        },
         selectPipeDnAndVelocity(flowLpm) {
             const table = this.PIPE_DN_TABLE_MM;
-            if (!flowLpm || flowLpm <= 0) return { pipe_dn: 'DN' + table[0], velocity_mps: 0 };
+            const limit = (typeof A === 'function') ? (Number(A('pipe_friction_max_pa_m')) || 400) : 400;
+            const vMax = (typeof A === 'function') ? (Number(A('pipe_velocity_max_mps')) || 3.0) : 3.0;
+            if (!flowLpm || flowLpm <= 0) return { pipe_dn: 'DN' + table[0], velocity_mps: 0, friction_pa_m: 0, parallel: 1 };
             const flow_m3s = flowLpm / 60000;
-            for (const dn of table) {
-                const area_m2 = Math.PI * (dn / 1000) ** 2 / 4;
-                const v = flow_m3s / area_m2;
-                if (v <= 2.5) return { pipe_dn: 'DN' + dn, velocity_mps: Math.round(v * 100) / 100 };
-            }
+            const fits = (dn, n) => { const r = this.pipeFrictionPaM(flow_m3s / n, dn); return r.paM <= limit && r.v <= vMax; };
+            const pack = (dn, n) => { const r = this.pipeFrictionPaM(flow_m3s / n, dn); return { pipe_dn: 'DN' + dn, velocity_mps: Math.round(r.v * 100) / 100, friction_pa_m: Math.round(r.paM), parallel: n }; };
+            for (const dn of table) if (fits(dn, 1)) return pack(dn, 1);
             const lastDn = table[table.length - 1];
-            const area_m2 = Math.PI * (lastDn / 1000) ** 2 / 4;
-            return { pipe_dn: 'DN' + lastDn, velocity_mps: Math.round((flow_m3s / area_m2) * 100) / 100 };
+            let n = 2;
+            while (n < 50 && !fits(lastDn, n)) n++;
+            return pack(lastDn, n);
+        },
+        // V12 E2：室外迴路流體（直接進室外排熱設備的迴路）。預設清水（使用者 2026-11-16 決定），可選乙二醇
+        setOutdoorFluid(fluid) {
+            const v = (fluid === 'glycol') ? 'glycol' : 'water';
+            const sc = this.getSiteCooling();
+            sc.liquid.outdoorFluid = v;
+            this._allCoolingUnits().forEach(u => { if (u.plantDesign?.cduSystem) u.plantDesign.cduSystem.outdoorFluid = v; });
+            (this.state.coolingPlants || []).forEach(p => { if (p.loop === 'liquid' && p.system) p.system.outdoorFluid = v; });
+            this.notify();
         },
 
         resolveChillerFromSizing(item, chillerType) {
@@ -3504,7 +3529,7 @@
                 });
                 evalCdu();
                 if (this._refreshPumpHydraulics(cduSys, cduArchDesc, 'liquid', reqCduKw)) evalCdu();
-                cduSys.validation = SizingEngine.validateCdu(cduSys, cduSys.hydraulics.velocity_mps, dCond, cduArchDesc);
+                cduSys.validation = SizingEngine.validateCdu(cduSys, cduSys.hydraulics, dCond, cduArchDesc);
             }
 
             // 2. Fanwall 氣冷系統
@@ -3561,7 +3586,7 @@
             if (typeof SizingEngine !== 'undefined') {
                 SizingEngine.evaluateFwSizing(fwSys, reqAirKw, this.designConditions());
                 if (this._refreshPumpHydraulics(fwSys, fwArchDesc, 'air', reqAirKw)) SizingEngine.evaluateFwSizing(fwSys, reqAirKw, this.designConditions());
-                fwSys.validation = SizingEngine.validateFw(fwSys, fwSys.hydraulics.velocity_mps);
+                fwSys.validation = SizingEngine.validateFw(fwSys, fwSys.hydraulics);
             }
         },
 
@@ -3598,6 +3623,8 @@
                 const pipe = this.selectPipeDnAndVelocity(p.flow_lpm);
                 p.pipe_dn = pipe.pipe_dn;
                 p.velocity_mps = pipe.velocity_mps;
+                p.friction_pa_m = pipe.friction_pa_m;
+                p.pipe_parallel = pipe.parallel;
             });
             const main = pumps.find(p => p.key === (loop === 'liquid' ? 'cdu_pump' : 'fw_pump'));
             const cw = pumps.find(p => p.key === 'cw_pump');
@@ -3606,6 +3633,8 @@
                 flow_lpm: main ? Math.round(main.flow_lpm) : 0,
                 pipe_dn: pipe.pipe_dn,
                 velocity_mps: pipe.velocity_mps,
+                friction_pa_m: pipe.friction_pa_m,
+                pipe_parallel: pipe.parallel,
                 pump_head_m: main ? main.head_m : 0,
                 pump_power_kw: main ? main.power_kw : 0,
                 cw_pump_power_kw: cw ? cw.power_kw : 0,
@@ -3753,7 +3782,7 @@
                     });
                     evalCdu();
                     if (this._refreshPumpHydraulics(cduSys, cduArchDesc, 'liquid', requiredKw)) evalCdu();
-                    cduSys.validation = SizingEngine.validateCdu(cduSys, cduSys.hydraulics.velocity_mps, dCond, cduArchDesc);
+                    cduSys.validation = SizingEngine.validateCdu(cduSys, cduSys.hydraulics, dCond, cduArchDesc);
                 }
             } else {
                 // Air loop
@@ -3786,7 +3815,7 @@
                 if (typeof SizingEngine !== 'undefined') {
                     SizingEngine.evaluateFwSizing(fwSys, requiredKw, dCond);
                     if (this._refreshPumpHydraulics(fwSys, fwArchDesc, 'air', requiredKw)) SizingEngine.evaluateFwSizing(fwSys, requiredKw, dCond);
-                    fwSys.validation = SizingEngine.validateFw(fwSys, fwSys.hydraulics.velocity_mps);
+                    fwSys.validation = SizingEngine.validateFw(fwSys, fwSys.hydraulics);
                 }
             }
         },

@@ -1128,8 +1128,9 @@
                         const factor = p.q_kw / load;
                         const isGly = Math.abs(p.cp - cpG) < 1e-9;
                         const dn = parseInt(String(p.pipe_dn || '').replace(/\D/g, ''), 10) || 0;
-                        const flow = p.q_kw * 60 / (p.cp * p.dt_c);
-                        const vel = dn > 0 ? flow / 60000 / (Math.PI * (dn / 1000) ** 2 / 4) : 0;
+                        const flow = p.q_kw * 60 / (p.cp * p.dt_c);   // 以 ρ = 1 kg/L 表示的流量（功率公式用；與密度無關）
+                        const nPar = Math.max(1, p.pipe_parallel || 1);
+                        const vel = dn > 0 ? flow / 60000 / nPar / (Math.PI * (dn / 1000) ** 2 / 4) : 0;
                         const kw = flow * p.head_m * g / (60000 * p.eta_pump * p.eta_motor);
                         const item = (s.sys.sizing || []).find(it => it.key === p.key);
                         const cat = item ? (item.catalog || []).find(c => c.model === item.selectedModel) : null;
@@ -1148,7 +1149,7 @@
                         put(ws, r, 6, sameDt ? F(`MAX(1,H${info.row})`, loopDt) : p.dt_c, sameDt ? 'formula' : 'input', FMT.temp);
                         put(ws, r, 7, F(`IF(E${r}*F${r}>0,C${r}*D${r}*60/(E${r}*F${r}),0)`, flow), 'formula', FMT.int);
                         put(ws, r, 8, dn, 'input', '0');
-                        put(ws, r, 9, F(`IF(H${r}>0,G${r}/60000/(PI()*(H${r}/1000)^2/4),0)`, vel), 'formula', FMT.d2);
+                        put(ws, r, 9, F(`IF(H${r}>0,G${r}/60000/${nPar}/(PI()*(H${r}/1000)^2/4),0)`, vel), 'formula', FMT.d2);
                         put(ws, r, 10, p.head_m, 'input', FMT.d1);
                         put(ws, r, 11, p.eta_pump, 'input', FMT.pue);
                         put(ws, r, 12, p.eta_motor, 'input', FMT.pue);
