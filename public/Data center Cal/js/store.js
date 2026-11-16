@@ -3593,10 +3593,22 @@
             }
 
             if (typeof SizingEngine !== 'undefined') {
-                SizingEngine.evaluateFwSizing(fwSys, reqAirKw, this.designConditions());
-                if (this._refreshPumpHydraulics(fwSys, fwArchDesc, 'air', reqAirKw)) SizingEngine.evaluateFwSizing(fwSys, reqAirKw, this.designConditions());
+                const dc = this.designConditions();
+                SizingEngine.evaluateFwSizing(fwSys, reqAirKw, dc);
+                // V12.1 E2：CRAH 選定後算設計點風扇熱，冰機／排熱／冰水泵的需求加上風扇熱（與逐時模擬一致）
+                const fanKw = this.designCrahFanKw(fwSys, reqAirKw);
+                fwSys.designBasis.crah_fan_heat_kw = fanKw;
+                if (fanKw > 0) this.computeHydraulics(fwSys, fwArchDesc, 'air', reqAirKw + fanKw);
+                SizingEngine.evaluateFwSizing(fwSys, reqAirKw, dc, fanKw);
+                if (this._refreshPumpHydraulics(fwSys, fwArchDesc, 'air', reqAirKw + fanKw)) SizingEngine.evaluateFwSizing(fwSys, reqAirKw, dc, fanKw);
                 fwSys.validation = SizingEngine.validateFw(fwSys, fwSys.hydraulics);
             }
+        },
+
+        // V12.1 E2：設計點（滿載）機房內 CRAH／RDHx 風扇耗電 = 風扇熱
+        designCrahFanKw(fwSys, airHeatKw) {
+            if (!(airHeatKw > 0) || typeof AnnualRunner === 'undefined' || !AnnualRunner.crahFanKwFor) return 0;
+            return AnnualRunner.crahFanKwFor(fwSys, airHeatKw, (arch, sys) => this.resolveEquipment(arch, sys)) || 0;
         },
 
         // R8: 依架構產生完整泵組並計算水力（取代原本液冷 / 氣冷 / 共用機房四處重複的計算）
@@ -3821,9 +3833,20 @@
                     if (!s.redundancy) s.redundancy = plant.redundancy || 'N+1';
                 });
 
+                // V12.1 E2：成員機房 CRAH 風扇熱（設計點）由共用冰水機房帶走
+                let fanKw = 0;
+                plant.memberIds.forEach(id => {
+                    const u = allUnitsMap.get(id);
+                    if (!u) return;
+                    const summ = u.sus ? this.calcDuSummary(u) : this.calcCorePodSummary(u);
+                    fanKw += this.designCrahFanKw(u.plantDesign?.fanwallSystem, (summ.airHeatKw + (summ.lossKw || 0)) * diversity);
+                });
+                fwSys.designBasis.crah_fan_heat_kw = fanKw;
+                if (fanKw > 0) this.computeHydraulics(fwSys, fwArchDesc, 'air', requiredKw + fanKw);
+
                 if (typeof SizingEngine !== 'undefined') {
-                    SizingEngine.evaluateFwSizing(fwSys, requiredKw, dCond);
-                    if (this._refreshPumpHydraulics(fwSys, fwArchDesc, 'air', requiredKw)) SizingEngine.evaluateFwSizing(fwSys, requiredKw, dCond);
+                    SizingEngine.evaluateFwSizing(fwSys, requiredKw, dCond, fanKw);
+                    if (this._refreshPumpHydraulics(fwSys, fwArchDesc, 'air', requiredKw + fanKw)) SizingEngine.evaluateFwSizing(fwSys, requiredKw, dCond, fanKw);
                     fwSys.validation = SizingEngine.validateFw(fwSys, fwSys.hydraulics);
                 }
             }

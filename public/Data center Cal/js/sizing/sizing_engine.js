@@ -647,11 +647,13 @@
             });
         },
 
-        evaluateFwSizing(fwSys, reqAirKw, designCond) {
+        // V12.1 E2：plantExtraKw = 機房內 CRAH／RDHx 風扇熱。冰機、排熱設備、冰水泵要一併帶走；
+        // 終端設備（CRAH）仍以機房熱負載選型（型錄容量為淨顯熱容量）
+        evaluateFwSizing(fwSys, reqAirKw, designCond, plantExtraKw = 0) {
             fwSys.sizing.forEach(s => {
                 SizingEngine._applyArchCatalogFilter(fwSys, s);
-                s.requiredKw = reqAirKw;
-                if (s.key === 'cooling_tower') s.requiredKw = reqAirKw * getTowerRejectionFactor(fwSys);
+                s.requiredKw = reqAirKw + (s.role !== 'terminal' ? (plantExtraKw || 0) : 0);
+                if (s.key === 'cooling_tower') s.requiredKw = (reqAirKw + (plantExtraKw || 0)) * getTowerRejectionFactor(fwSys);
 
                 // V9 Phase 3：降額計算包成函式，供自動選型逐一比較型號
                 const derateOf = (curItem) => {
