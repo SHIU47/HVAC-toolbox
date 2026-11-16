@@ -536,8 +536,8 @@ const ASSUMPTIONS = {
 };
 
 // V12 U9：程式版本（畫面標題與計算書封面共用）
-if (typeof window !== 'undefined') window.APP_VERSION = 'V12';
-if (typeof global !== 'undefined') global.APP_VERSION = 'V12';
+if (typeof window !== 'undefined') window.APP_VERSION = 'V12.1';
+if (typeof global !== 'undefined') global.APP_VERSION = 'V12.1';
 
 function A(key, state) {
   if (!ASSUMPTIONS[key]) throw new Error('Unknown assumption: ' + key);

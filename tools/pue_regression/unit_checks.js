@@ -3469,9 +3469,9 @@ function sizeCduToDeratedN1(S) {
   // V12 U9：畫面版本號統一為 V12（與計畫檔一致），計算書封面印出 APP_VERSION
   test('R6 Release Items: index.html shows the same version as APP_VERSION', () => {
     const html = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/index.html'), 'utf8');
-    assert(html.includes('id="appVersionTag">V12</span>'), 'index.html must display V12 badge');
+    assert(html.includes('id="appVersionTag">V12.1</span>'), 'index.html must display V12.1 badge');
     const asm = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/js/assumptions.js'), 'utf8');
-    assert(asm.includes("window.APP_VERSION = 'V12'"), 'APP_VERSION must be V12');
+    assert(asm.includes("window.APP_VERSION = 'V12.1'"), 'APP_VERSION must be V12.1');
     const appJs = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/js/app.js'), 'utf8');
     assert(appJs.includes('(V33)'), 'app.js must declare V33');
   });
@@ -6499,6 +6499,56 @@ test('V12-E12 closed-tower spray pump uses catalogue power when available', () =
   const withCat = stage.rejectionCost({ ...base, isClosedTower: true }, 5000, false).fanKw;
   const noSpray = stage.rejectionCost({ ...base, isClosedTower: false }, 5000, false).fanKw;
   assert(Math.abs((withCat - noSpray) - devs[0].qty_running * 11) < 1e-9, 'spray = running units × catalogue kW');
+});
+
+// ===== V12.1：冰機選型含 CRAH 風扇熱、設備表含噴淋泵、Excel 說明與假設表 =====
+test('V12.1-E2 air plant sizing requirement includes CRAH fan heat; CRAH terminals stay at room load', () => {
+  const ctxH = freshCtx();
+  const S = ctxH.AppStore;
+  const d = ctxH.BUILTIN_WEATHER_DATA['高雄 (Kaohsiung)'];
+  S.updateSite({ selectedCity: '高雄 (Kaohsiung)', hourly: d.hourlyData, designConditions: d.designConditions || null, isRealEpw: true });
+  S.applySiteSharedConfig();
+  S.calculate();
+  const air = S.state.coolingPlants.find(p => p.loop === 'air' && !p.isEmpty);
+  assert(air, 'precondition: shared air plant');
+  const db = air.system.designBasis;
+  assert(db.crah_fan_heat_kw > 0, 'design fan heat computed');
+  const ch = air.system.sizing.find(s => /chiller/.test(s.key));
+  assert(ch, 'precondition: chiller item');
+  assert(Math.abs(ch.requiredKw - (db.air_load_kw + db.crah_fan_heat_kw)) < 1e-6, 'chiller requirement = room load + fan heat');
+  const du = S.state.halls[0].dus[0];
+  const crah = (du.plantDesign.fanwallSystem.sizing || []).find(s => s.role === 'terminal');
+  if (crah) assert(crah.requiredKw < ch.requiredKw, 'CRAH terminal requirement excludes fan heat');
+});
+
+test('V12.1-E1 equipment schedule adds closed-tower spray pump to unit power', () => {
+  const ctxC = freshCtx();
+  const ES = ctxC.EquipmentSchedule;
+  assert(ES, 'precondition: EquipmentSchedule');
+  const s = { key: 'cooling_tower', selectedModel: 'X' };
+  const spec = ES.normalizeSpec(s, { model: 'X', capKw: 6004, fan_kw_dx: 30, spray_pump_kw: 22 });
+  assert.strictEqual(spec.unitPowerKw, 52);
+  assert.strictEqual(spec.unitPowerBasis, 'catalog+spray');
+  const ch = ES.normalizeSpec({ key: 'air_cooled_chiller' }, { capKw: 1693, cop: 3.36, power_input_kw: 504 });
+  assert.strictEqual(ch.unitPowerKw, 504, 'chiller catalogue input power not overwritten by cap/cop');
+});
+
+test('V12.1-E3/E4/E5 Excel: fan heat note updated, only used assumptions listed, cooling pPUE engine value filled', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  win.AppStore.applySiteSharedConfig();
+  win.AppStore.calculate();
+  const wb = win.ExcelExport.buildWorkbook('zh-TW');
+  const text = (ws) => { const out = []; ws.eachRow(r => r.eachCell(c => { const v = c.value; out.push(v && typeof v === 'object' ? (v.richText ? v.richText.map(t => t.text).join('') : JSON.stringify(v)) : String(v)); })); return out.join('\n'); };
+  const cover = text(wb.worksheets[0]);
+  assert(!/發熱未回加/.test(cover), 'outdated fan-heat limitation removed');
+  const basis = text(wb.worksheets[1]);
+  assert(!/nvidia_dsx_tes_ride_through_min/.test(basis), 'unused assumptions not listed');
+  assert(/cw_loop_delta_t_c|tower_approach_c|pump_eta_default/.test(basis), 'used assumptions listed');
+  const en = win.ExcelExport.buildWorkbook('en');
+  let ppueEng = null;
+  en.worksheets[5].eachRow(r => { if (/Cooling pPUE \(incl\. pumps\)/.test(String(r.getCell(1).value))) ppueEng = r.getCell(8).value; });
+  assert(typeof ppueEng === 'number' && ppueEng > 1, 'engine cooling pPUE (incl. pumps) shown');
 });
 
 console.log(`\n${passCount} passed, ${failCount} failed, ${skipCount} skipped`);

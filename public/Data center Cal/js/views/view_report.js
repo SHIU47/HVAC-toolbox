@@ -165,7 +165,7 @@
                 : (r.verified === true ? L('✓ 已驗證', '✓ verified')
                     : (r.source ? L('⚠ 有出處，未驗證', '⚠ source, unverified') : L('⚠ 無出處', '⚠ no source'))))
                 + (r.ratingIssues && r.ratingIssues.length ? `<br><span style="color:#b45309">⚠ ${L('額定工況不符', 'rating mismatch')}</span>` : '');
-            const pwrMark = (r) => r.unitPowerBasis === 'cap/cop' ? ' *' : (r.unitPowerBasis === 'motor' ? ' †' : '');
+            const pwrMark = (r) => r.unitPowerBasis === 'cap/cop' ? ' *' : (r.unitPowerBasis === 'motor' ? ' †' : (r.unitPowerBasis === 'catalog+spray' ? ' ‡' : ''));
             const locTxt = (r) => r.locations.map(l => esc(l.name) + ' ×' + l.qty).join('<br>');
             const mainRows = (cat) => eq.rows.filter(r => r.category === cat).map(r => [
                 esc(r.label), esc(r.model) + (r.vendor ? `<br><span style="color:#666">${esc(r.vendor)}</span>` : ''), num(r.unitCapKw, 0),
@@ -217,7 +217,7 @@
                 ${plantRows.length ? this.table(head, plantRows, { alignRight: [2, 3, 5] }) : this.note('—')}
                 <p class="rpt-note"><b>${L('終端設備', 'Terminal equipment')}</b></p>
                 ${termRows.length ? this.table(head, termRows, { alignRight: [2, 3, 5] }) : this.note('—')}
-                ${this.note(L('* 型錄無輸入功率，以「容量 ÷ COP」估算；† 泵為馬達額定功率（非軸功率）。', '* No input power in catalogue; estimated as capacity ÷ COP. † Pumps: rated motor power (not shaft power).'))}
+                ${this.note(L('* 型錄無輸入功率，以「容量 ÷ COP」估算；† 泵為馬達額定功率（非軸功率）；‡ 排熱設備為風扇＋噴淋泵。', '* No input power in catalogue; estimated as capacity ÷ COP. † Pumps: rated motor power (not shaft power). ‡ Heat rejection: fan + spray pump.'))}
                 <h3 class="rpt-h3">5.2　${L('設備規格明細', 'Equipment specifications')}</h3>
                 ${specHtml || this.note('—')}
                 <h3 class="rpt-h3">5.3　${L('冷卻設備電力需求彙總', 'Cooling equipment electrical demand')}</h3>

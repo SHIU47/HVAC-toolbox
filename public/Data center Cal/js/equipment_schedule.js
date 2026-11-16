@@ -60,7 +60,10 @@
             } else {
                 unitPowerKw = firstNum(c, ['powerKw', 'power_kw', 'power_input_kw', 'fanPowerKw', 'fan_power_kw', 'fanKwDx', 'fan_kw_dx']);
                 if (unitPowerKw != null) unitPowerBasis = 'catalog';
-                else if (/chiller/.test(s.key || '') && capKw && cop) { unitPowerKw = capKw / cop; unitPowerBasis = 'cap/cop'; }
+                // V12.1 E1：排熱設備（閉式水塔／絕熱塔）的噴淋泵也是連接負載，型錄有值時加進單機耗電
+                const sprayKw = this.groupOf(s) === 'heatRejection' ? firstNum(c, ['spray_pump_kw', 'pump_kw']) : null;
+                if (sprayKw != null && sprayKw > 0) { unitPowerKw = (unitPowerKw || 0) + sprayKw; unitPowerBasis = 'catalog+spray'; }
+                else if (unitPowerKw == null && /chiller/.test(s.key || '') && capKw && cop) { unitPowerKw = capKw / cop; unitPowerBasis = 'cap/cop'; }
             }
             const flowLpm = firstNum(c, ['flow_rate_lpm']);
             const waterFlowLh = firstNum(c, ['water_flow_lh']);
