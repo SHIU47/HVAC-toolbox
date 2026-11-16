@@ -433,6 +433,7 @@
                                 <button onclick="window.AppStore.setFacilityElectricalLossPct(0.0); window.ViewDashboard.scheduleRender()" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset0', null, '0% (純空調 PUE)')}</button>
                                 <button onclick="window.AppStore.setFacilityElectricalLossPct(2.5); window.ViewDashboard.scheduleRender()" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset25', null, '2.5% (超高壓直供+高效UPS)')}</button>
                                 <button onclick="window.AppStore.setFacilityElectricalLossPct(4.0); window.ViewDashboard.scheduleRender()" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset40', null, '4.0% (標準在線雙轉換 UPS)')}</button>
+                                <button onclick="window.AppStore.setFacilityElectricalLossPct(6.0); window.ViewDashboard.scheduleRender()" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset60', null, '6.0%（常用估計）')}</button>
                                 <button onclick="window.AppStore.setFacilityElectricalLossPct(6.5); window.ViewDashboard.scheduleRender()" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset65', null, '6.5% (多級降壓/傳統配電)')}</button>
                             </div>
                             <div class="text-[11px] text-tertiary font-mono">
@@ -621,7 +622,9 @@
                                     <p class="text-xs text-tertiary mt-0.5">${_t('dash.ledgersSubtitle', null, '依據熱力學第一定律與 ASHRAE 90.1 規範，驗證全廠能量閉合、熱平衡與水力驅動狀態')}</p>
                                 </div>
                             </div>
-                            ${U.badge(_t('dash.physConservationBadge', null, '100% 物理守恆'), 'success')}
+                            ${(overall.compliance && overall.compliance.thermalBalanced && overall.compliance.energyBalanced !== false)
+                                ? U.badge(_t('dash.physConservationBadge', null, '能量與熱平衡閉合'), 'success')
+                                : U.badge(_t('dash.physImbalanceBadge', null, '⚠ 熱平衡未閉合'), 'danger')}
                         </div>
 
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
@@ -1571,10 +1574,10 @@
                         <tr class="border-t border-border-subtle"><td class="py-1">${_t('dash.plPartial', { pct: pl.factorPct }, `部分負載 ${pl.factorPct}%`)}</td><td class="text-right font-mono font-bold">${pl.annualPue}</td><td class="text-right font-mono">${pl.annualCoolingPpue ?? '—'}</td><td class="text-right tabular-nums">${(pl.annualItMwh || 0).toLocaleString()}</td><td class="text-right tabular-nums">${(pl.annualTotalMwh || 0).toLocaleString()}</td></tr>
                     </tbody>
                 </table>
-                <p class="text-[11px] text-tertiary mt-1">${_t('dash.plNote', null, '選型與水力維持 100% 設計值，只把模擬時的 IT 與熱負載乘上負載率。配電損耗按 IT 比例計算，沒有模擬變壓器空載損失與 UPS 低負載效率下降；若要反映，請在固定輔助負載加入對應 kW。')}</p>` : '';
+                <p class="text-xs text-amber-800 bg-amber-50 border border-amber-300 rounded-md px-2 py-1.5 mt-2">⚠ ${_t('dash.plNote', null, '選型與水力維持 100% 設計值，只把模擬時的 IT 與熱負載乘上負載率。配電損耗按 IT 比例計算，沒有模擬變壓器空載損失與 UPS 低負載效率下降；若要反映，請在固定輔助負載加入對應 kW。')}</p>` : '';
             return `
-                <details class="mt-3 pt-3 border-t border-border-subtle" ${(state._uiOpenFacilityLoads) ? 'open' : ''} ontoggle="window.AppStore.state._uiOpenFacilityLoads = this.open">
-                    <summary class="cursor-pointer text-xs font-semibold text-primary select-none">${_t('dash.flDetailTitle', null, '損耗分項、輔助負載與 IT 負載情境')}</summary>
+                <details class="mt-3 pt-3 border-t border-border-subtle" ${(state._uiOpenFacilityLoads !== false) ? 'open' : ''} ontoggle="window.AppStore.state._uiOpenFacilityLoads = this.open">
+                    <summary class="cursor-pointer text-xs font-semibold text-primary select-none">${_t('dash.flDetailTitle', null, '損耗分項、輔助負載與 IT 負載情境')}${!(fl.auxLoads || []).some(x => x.kw > 0) ? ` <span class="ml-2 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 font-semibold" id="auxZeroBadge">⚠ ${_t('dash.auxZeroBadge', null, '輔助負載未輸入：目前 PUE 不含照明、辦公空調、MAU 等')}</span>` : ''}</summary>
                     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-3">
                         <div>
                             <div class="text-[11px] font-semibold text-secondary mb-1">${_t('dash.flLossTitle', null, '配電損耗分項（% of IT，隨 IT 負載）')}</div>

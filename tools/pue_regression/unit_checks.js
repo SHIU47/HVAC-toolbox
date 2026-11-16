@@ -3466,9 +3466,12 @@ function sizeCduToDeratedN1(S) {
     assert(!code.includes('allFwSystems.length * 8'), 'Must not hardcode FW fan count to length * 8');
   });
 
-  test('R6 Release Items: index.html and app.js use V33', () => {
+  // V12 U9：畫面版本號統一為 V12（與計畫檔一致），計算書封面印出 APP_VERSION
+  test('R6 Release Items: index.html shows the same version as APP_VERSION', () => {
     const html = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/index.html'), 'utf8');
-    assert(html.includes('v33</span>'), 'index.html must display v33 badge');
+    assert(html.includes('id="appVersionTag">V12</span>'), 'index.html must display V12 badge');
+    const asm = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/js/assumptions.js'), 'utf8');
+    assert(asm.includes("window.APP_VERSION = 'V12'"), 'APP_VERSION must be V12');
     const appJs = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/js/app.js'), 'utf8');
     assert(appJs.includes('(V33)'), 'app.js must declare V33');
   });

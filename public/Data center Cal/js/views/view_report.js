@@ -272,6 +272,7 @@
                 <div style="text-align:center;margin:14px 0 22px"><span class="rpt-stamp ${stampCls}">${statusTxt}</span>${dataGaps.length && comp.status !== 'fail' ? `<div style="font-size:11px;color:#92400e;margin-top:6px">${esc(dataGaps.join(L('、', ', ')))}${L('（見第 11 節）', ' (see Section 11)')}</div>` : ''}</div>
                 <table class="rpt-kv">${metaRows}
                     <tr><th>${L('計算依據', 'Basis')}</th><td>ISO/IEC 30134-2 / 30134-9 · ASHRAE TC 9.9 · ASHRAE 90.4 · AHRI 550/590 · CTI</td></tr>
+                    <tr><th>${L('程式版本', 'Software version')}</th><td>Data center Cal ${esc(root.APP_VERSION || '—')}</td></tr>
                     <tr><th>${L('計算結果', 'Result')}</th><td>PUE ${num(o.annualPue, 3)}　·　${L('冷卻 pPUE（含泵）', 'Cooling pPUE (incl. pumps)')} ${num(o.annualCoolingPpue, 3)}　·　WUE ${num(o.annualWue, 3)} L/kWh</td></tr>
                 </table>
                 <div class="rpt-sign">
