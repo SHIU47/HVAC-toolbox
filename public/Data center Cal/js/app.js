@@ -232,10 +232,20 @@
             const itEl = document.getElementById('stickyIt');
             const fcEl = document.getElementById('stickyFc');
 
-            if (pEl) pEl.innerText = res.annualPue;
-            if (wEl) wEl.innerText = res.annualWue + ' L/kWh';
-            if (itEl) itEl.innerText = (res.totalItKw / 1000).toFixed(2) + ' MW';
-            if (fcEl) fcEl.innerText = res.fcHoursPct + '%';
+            // V12 U3：合成氣候時 PUE 旁加 ⚠（結果不代表案場）
+            if (pEl) {
+                pEl.textContent = (res.weatherSynthetic ? '⚠ ' : '') + res.annualPue;
+                pEl.title = res.weatherSynthetic ? (window.I18N ? window.I18N.t('kpi.pueSyntheticTitle') : '合成氣候計算，不代表案場') : '';
+                pEl.classList.toggle('text-red-600', !!res.weatherSynthetic);
+            }
+            if (wEl) wEl.textContent = res.annualWue + ' L/kWh';
+            if (itEl) itEl.textContent = (res.totalItKw / 1000).toFixed(2) + ' MW';
+            // V12 E6：液冷／氣冷分開顯示自然冷卻時數佔比（原本只顯示兩側「同時」自然冷卻，氣冷側全年開冰機時永遠是 0%）
+            if (fcEl) {
+                const pct = (h) => (typeof h === 'number' ? Math.round(h / 8760 * 100) : '—');
+                const liq = res.cduFreeModeHours, air = res.fwFreeModeHours;
+                fcEl.textContent = window.I18N ? window.I18N.t('kpi.fcSplit', { liq: pct(liq), air: pct(air) }) : ('液 ' + pct(liq) + '% · 氣 ' + pct(air) + '%');
+            }
         }
     };
 

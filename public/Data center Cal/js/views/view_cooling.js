@@ -1942,11 +1942,11 @@ ${inputsHtml}
                     tail = _t('cooling.optTail', { cap: c.capKw, n: p.units, m: p.marginPct == null ? '—' : p.marginPct.toFixed(0) }, `｜${c.capKw} kW｜需 ${p.units} 台｜餘裕 ${p.marginPct == null ? '—' : p.marginPct.toFixed(0)}%`)
                         + (isPump && p.headOk === false ? _t('cooling.optHeadShort', null, '｜揚程不足') : '');
                 }
-                if (ver && issuesOf(c).length) tail += _t('cooling.optMismatch', null, '｜⚠ 工況不符');
+                if (issuesOf(c).length) tail += _t('cooling.optMismatch', null, '｜⚠ 工況不符');
                 if (anyVerified && !ver) tail += _t('cooling.optUnverified', null, '（未核對）');
                 const label = (fav(c.model) ? '★ ' : '') + warn + vendor + c.model + tail;
                 const safe = String(label).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-                const tip = ver ? (issuesOf(c).join('；') || c._source || '') : '';
+                const tip = issuesOf(c).join('；') || (ver ? (c._source || '') : '');
                 const title = tip ? ` title="${String(tip).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"` : '';
                 return `<option value="${String(c.model).replace(/"/g, '&quot;')}"${title} ${c.model === item.selectedModel ? 'selected' : ''}>${safe}</option>`;
             };

@@ -513,6 +513,14 @@
                     this._saveEquipmentPrefs();
                 }
                 if (stateData.site) {
+                    // V12 U3：先清掉目前畫面上的逐時氣象。專案檔不含逐時資料，若本案測站讀不到
+                    //   （例如雙擊開啟），原本會沿用上一個專案或啟動預設（桃園）的氣象計算，且不會有任何警告。
+                    //   清掉後讀不到就會走合成氣候，並由合格判定與 Step 1 標示。
+                    this.state.site.hourly = [];
+                    this.state.site.monthlyStats = [];
+                    this.state.site.isRealEpw = false;
+                    this.state.site.stationName = null;   // 測站名稱等也是上一個專案的，讀到本案測站後才會重填
+                    this.state.site.country = null;
                     if (stateData.site.selectedCity) {
                         this.state.site.selectedCity = stateData.site.selectedCity;
                     }

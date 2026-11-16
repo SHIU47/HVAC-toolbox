@@ -180,7 +180,10 @@
         //   舊型錄（未核對、無額定工況欄位）不檢查，回傳 []。
         isVerifiedModel(c) { return !!(c && c._extracted_from); },
         ratingIssues(c, key, sys, designCond, liquid) {
-            if (!this.isVerifiedModel(c)) return [];
+            // V12 E4：舊型錄（未核對）冰機若有額定冰水溫 t_chws_c，也比對冰水出水溫（只產生警告；自動選型不看舊型錄的工況）
+            //   型錄沒填 t_chws_c 時，比照計算引擎（store.resolveChillerFromSizing）以 7°C 當額定冰水溫
+            const legacyChiller = !this.isVerifiedModel(c) && /chiller/.test(String(key || '')) && !!c;
+            if (!this.isVerifiedModel(c) && !legacyChiller) return [];
             const A = (k, fb) => (typeof root.A === 'function' ? (Number(root.A(k)) || fb) : fb);
             const tolT = A('verified_rating_temp_tol_k', 3.0), tolAmb = A('verified_rating_ambient_tol_k', 2.0);
             const sy = sys || {}, dc = designCond || {};
@@ -222,7 +225,12 @@
                 case 'trim_chiller':
                 case 'water_cooled_chiller':
                 case 'air_cooled_chiller':
-                    waterCheck(c.t_chws_c, isLiquid ? sy.fwsSupplyC : sy.chwSupplyC, t('sizing.ratingChws', null, '冰水出水溫'));
+                    if (legacyChiller && num(c.t_chws_c) == null) {
+                        waterCheck(7.0, isLiquid ? sy.fwsSupplyC : sy.chwSupplyC, t('sizing.ratingChwsAssumed', null, '冰水出水溫（型錄未載明，以 7°C 計）'));
+                    } else {
+                        waterCheck(c.t_chws_c, isLiquid ? sy.fwsSupplyC : sy.chwSupplyC, t('sizing.ratingChws', null, '冰水出水溫'));
+                    }
+                    if (legacyChiller) break;   // 舊型錄只比對冰水出水溫（其他額定欄位多半沒有）
                     if (c.chiller_type === 'air_cooled') ambCheck(c.t_cewt_design_c, dc.designDb, 'DB');
                     else if (num(c.t_cewt_design_c) == null) out.push(t('sizing.ratingNoCond', null, '額定冷卻水溫未載明'));
                     glycolCheck();

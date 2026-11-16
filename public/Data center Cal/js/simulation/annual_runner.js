@@ -1202,6 +1202,7 @@
                     partialModeHours: comb.partialHours,
                     mechModeHours: comb.mechHours,
                     cduFreeModeHours: cduFreeHours,
+                    fwFreeModeHours: profileResult.fwFcStats ? profileResult.fwFcStats.freeHours : 0,   // V12 E6：氣冷側自然冷卻時數（頂部列分開顯示）
                     cduPartialModeHours: cduPartialHours,
                     cduMechModeHours: cduMechHours,
                     compliance,

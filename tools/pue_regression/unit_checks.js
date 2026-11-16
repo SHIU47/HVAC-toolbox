@@ -6317,6 +6317,90 @@ test('V12-U8/E10 Step 5 shows architecture names and the same FC threshold as St
   assert(!/34\.8°C/.test(html) || Number(th.full.toFixed(1)) === 34.8, 'hard-coded NVIDIA 34.8°C must not appear');
 });
 
+// ===== V12 Phase 2：合成氣候警示、資料完整度、舊型錄冰機工況、自然冷卻分開顯示 =====
+test('V12-U3 Step 1 shows a red synthetic-climate warning and no fake 100% free cooling', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  const S = win.AppStore;
+  S.state.site.hourly = [];
+  S.calculate();
+  assert.strictEqual(S.state.results.overall.weatherSynthetic, true, 'precondition: synthetic');
+  win.ViewWeather.render(win.document.getElementById('stepContent'));
+  const html = win.document.getElementById('stepContent').innerHTML;
+  assert(win.document.getElementById('weatherSyntheticBanner'), 'red banner must be shown');
+  assert(/合成氣候（非案場資料）/.test(html), 'badge must say synthetic');
+  assert(!/8,760h EPW 完整解析/.test(html), 'must not claim full EPW');
+  win.App.updateStickyBar();
+  assert(/⚠/.test(win.document.getElementById('stickyPue').textContent), 'sticky PUE must carry ⚠');
+});
+
+test('V12-U3 Step 1 with real weather has no synthetic warning; current station listed first', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  const S = win.AppStore;
+  const d = win.BUILTIN_WEATHER_DATA['高雄 (Kaohsiung)'];
+  S.updateSite({ selectedCity: '高雄 (Kaohsiung)', hourly: d.hourlyData, designConditions: d.designConditions || null, isRealEpw: true });
+  win.ViewWeather.render(win.document.getElementById('stepContent'));
+  assert(!win.document.getElementById('weatherSyntheticBanner'), 'no banner with real weather');
+  const list = win.ViewWeather.renderStationCardsHtml();
+  const first = list.indexOf('<button');
+  assert(first >= 0 && list.indexOf('目前選用') > first && list.indexOf('目前選用') < list.indexOf('<button', first + 1), 'current station must be the first card');
+});
+
+test('V12-E6 sticky bar shows liquid / air free-cooling separately', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  const S = win.AppStore;
+  S.applySiteSharedConfig();
+  S.calculate();
+  const o = S.state.results.overall;
+  assert(typeof o.fwFreeModeHours === 'number', 'overall.fwFreeModeHours must exist');
+  win.App.updateStickyBar();
+  const txt = win.document.getElementById('stickyFc').textContent;
+  assert.strictEqual(txt, `液 ${Math.round(o.cduFreeModeHours / 8760 * 100)}% · 氣 ${Math.round(o.fwFreeModeHours / 8760 * 100)}%`);
+});
+
+test('V12-E4 legacy chiller without rated CHW temp is checked at 7°C (warning only)', () => {
+  const ctxE = freshCtx();
+  const SE = ctxE.SizingEngine;
+  const legacy = { model: 'Legacy 7C', capKw: 2500, cop: 6.9 };
+  const iss = SE.ratingIssues(legacy, 'trim_chiller', { fwsSupplyC: 41 }, { designDb: 34, designWb: 28 }, true);
+  assert(iss.length === 1 && /7°C/.test(iss[0]), 'legacy chiller at 41°C must be flagged');
+  assert.strictEqual(SE.ratingIssues({ ...legacy, t_chws_c: 40 }, 'trim_chiller', { fwsSupplyC: 41 }, {}, true).length, 0, 'within tolerance → no issue');
+  assert.strictEqual(SE.ratingIssues({ model: 'Legacy DC', capKw: 1000 }, 'dry_cooler', { fwsSupplyC: 41 }, {}, true).length, 0, 'legacy non-chiller equipment still unchecked');
+});
+
+test('V12-E9 report cover separates capacity check from data completeness', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  const S = win.AppStore;
+  const d = win.BUILTIN_WEATHER_DATA['高雄 (Kaohsiung)'];
+  S.updateSite({ selectedCity: '高雄 (Kaohsiung)', hourly: d.hourlyData, designConditions: d.designConditions || null, isRealEpw: true });
+  S.calculate();
+  win.ViewReport.render(win.document.getElementById('stepContent'));
+  const html = win.document.getElementById('stepContent').innerHTML;
+  assert.strictEqual(S.state.results.overall.compliance.status, 'pass', 'precondition: capacity checks pass');
+  assert(/容量通過・資料待補 \d+ 項/.test(html), 'cover must say capacity OK with data gaps');
+  assert(/輔助負載未輸入/.test(html), 'aux-load gap listed on cover');
+  assert(!/rpt-stamp pass/.test(html), 'must not show the green COMPLIANT stamp');
+});
+
+test('V12-U3 opening a project whose station cannot be loaded must not reuse the previous weather', () => {
+  const ctxS = freshCtx();
+  const S = ctxS.AppStore;
+  const d = ctxS.BUILTIN_WEATHER_DATA['桃園 (Taoyuan Pilot)'];
+  S.updateSite({ selectedCity: '桃園 (Taoyuan Pilot)', hourly: d.hourlyData, isRealEpw: true, designConditions: d.designConditions });
+  S.calculate();
+  const dump = JSON.parse(S.serializeProject());
+  dump.site.stationSource = 'catalog';
+  dump.site.stationId = 'THA_ERG_Chon.Buri.Sattahip.484590_TMYx.2011-2025';
+  dump.site.selectedCity = 'Chon Buri';
+  ctxS.WeatherSource.loadStation = () => new Promise(() => {});   // 讀取中（尚未完成）
+  S.deserializeProject(JSON.stringify(dump));
+  assert.strictEqual((S.state.site.hourly || []).length, 0, 'previous project weather must be cleared while the new station loads');
+  assert.strictEqual(S.state.site.isRealEpw, false);
+});
+
 console.log(`\n${passCount} passed, ${failCount} failed, ${skipCount} skipped`);
 process.exit(failCount > 0 ? 1 : 0);
 

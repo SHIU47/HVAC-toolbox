@@ -244,7 +244,19 @@
             const stationName = site.stationName || site.selectedCity || '—';
             const docNo = meta.docNo || 'PUE-CALC-001';
             const rev = meta.revision || 'A';
-            const statusTxt = comp.status === 'fail' ? L('不合格', 'NOT COMPLIANT') : (comp.status === 'warn' ? L('有待確認項目', 'REVIEW REQUIRED') : L('合格', 'COMPLIANT'));
+            // V12 E9：封面判定分兩段——容量檢核（compliance）＋資料完整度（使用者可補的缺項）。
+            //   泵揚程為假設值、部分負載未模擬固定損耗屬於程式限制，列在待確認事項，不計入缺項。
+            const gapW = (root.EquipmentSchedule ? root.EquipmentSchedule.build(st).warnings : []);
+            const dataGaps = [];
+            if (!(fl.auxLoads || []).some(x => x.kw > 0)) dataGaps.push(L('輔助負載未輸入', 'Auxiliary loads not entered'));
+            if (!(fl.lossItems || []).some(x => x.key !== 'other' && x.pct > 0)) dataGaps.push(L('配電損耗未分項', 'Electrical losses not itemised'));
+            [['noSource', L('設備型錄無出處', 'Equipment without catalogue source')], ['unverified', L('設備型錄未驗證', 'Equipment catalogue unverified')],
+             ['ratingMismatch', L('設備額定工況不符', 'Equipment rating mismatch')], ['noPower', L('設備缺耗電資料', 'Equipment without power data')]]
+                .forEach(([type, label]) => { const n = gapW.filter(w => w.type === type).length; if (n) dataGaps.push(label + ' ' + n + L(' 項', '')); });
+            const stampCls = comp.status === 'fail' ? 'fail' : ((comp.status === 'warn' || dataGaps.length) ? 'warn' : 'pass');
+            const statusTxt = comp.status === 'fail' ? L('不合格', 'NOT COMPLIANT')
+                : (comp.status === 'warn' ? L('有待確認項目', 'REVIEW REQUIRED')
+                    : (dataGaps.length ? L('容量通過・資料待補 ' + dataGaps.length + ' 項', 'CAPACITY OK · ' + dataGaps.length + ' DATA GAP(S)') : L('合格', 'COMPLIANT')));
             const hdr = (p) => `<div class="rpt-hdr"><span>${esc(docNo)}</span><span>${esc(meta.projectName || L('資料中心 PUE 計算書', 'Data Center PUE Calculation'))}</span><span>Rev ${esc(rev)}${p ? ' · ' + p : ''}</span></div>`;
 
             const coolKwh = (b.cduPump || 0) + (b.crahFan || 0) + (b.heatRejection || 0) + (b.chiller || 0);
@@ -257,7 +269,7 @@
                 <div style="text-align:center;font-size:10px;letter-spacing:2px;color:#555;margin-top:24px">${L('業主審查用', 'FOR OWNER REVIEW')}</div>
                 <div class="rpt-h1">${esc(meta.projectName || L('資料中心冷卻系統', 'Data Center Cooling System'))}</div>
                 <div style="text-align:center;font-size:15px;margin-bottom:4px">${L('PUE／WUE 年度能耗計算書（8,760 h 逐時模擬）', 'Annual PUE / WUE Energy Calculation Report (8,760-h hourly simulation)')}</div>
-                <div style="text-align:center;margin:14px 0 22px"><span class="rpt-stamp ${comp.status}">${statusTxt}</span></div>
+                <div style="text-align:center;margin:14px 0 22px"><span class="rpt-stamp ${stampCls}">${statusTxt}</span>${dataGaps.length && comp.status !== 'fail' ? `<div style="font-size:11px;color:#92400e;margin-top:6px">${esc(dataGaps.join(L('、', ', ')))}${L('（見第 11 節）', ' (see Section 11)')}</div>` : ''}</div>
                 <table class="rpt-kv">${metaRows}
                     <tr><th>${L('計算依據', 'Basis')}</th><td>ISO/IEC 30134-2 / 30134-9 · ASHRAE TC 9.9 · ASHRAE 90.4 · AHRI 550/590 · CTI</td></tr>
                     <tr><th>${L('計算結果', 'Result')}</th><td>PUE ${num(o.annualPue, 3)}　·　${L('冷卻 pPUE（含泵）', 'Cooling pPUE (incl. pumps)')} ${num(o.annualCoolingPpue, 3)}　·　WUE ${num(o.annualWue, 3)} L/kWh</td></tr>
