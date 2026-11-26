@@ -1,0 +1,1929 @@
+// ── Three.js 3D 檢視模組 ────────────────────────────────────────────────
+// 在 3D 中檢視設備佈局（多樓層、天花板層、標籤、視角書籤）。V1.2 起已移除 CFD 熱場模擬與工程指標面板。
+
+const Render3D = (() => {
+
+  let _state  = null;
+  let _scene3 = null;
+  let _sceneConfig = null;
+  let _renderer, _camera, _controls;
+  
+  let _meshes  = [];
+  let _pipes3  = [];
+  let _racks3d = []; 
+  let _fans3d  = [];  
+  let _labels3d = [];
+
+  let _showPipes = true;
+  let _isExploded = false;
+  let _animateActive = false;
+  let _frameId = null;
+
+  // P5-1：近景精細、遠景實例化。場景物件數（不含 dim/note/zone 等純標註）
+  // 超過這個門檻時，一般箱型設備改用 THREE.InstancedMesh 繪製（簡化幾何：
+  // 主箱體＋前面板色條），換取大量物件時的可用 FPS；門檻以下維持現行的
+  // 逐物件精細模型（Fanwall/Chiller 等辨識度細節、開門動畫、LED 閃爍等）。
+  const DETAIL_THRESHOLD = 150;
+  const INSTANCE_ELIGIBLE_TYPES = [
+    'rack', 'netrack', 'crac', 'cdu', 'inrow', 'fanwall', 'sidecar', 'chiller', 'drycooler',
+    'cooling_tower', 'pump_station', 'plate_hex', 'buffer_tank',
+    'ups', 'battery', 'pdu', 'genset', 'transformer', 'tank', 'firecab',
+    'door', 'pillar', 'wall',
+  ];
+  let _useInstancing = false;
+  let _ceilingVisible = true;
+  let _floorYOffset = {}; // { floorId: cumulativeHeightM } — 樓層累積 Y 偏移表
+  let _selectedFloor = 'all'; // 'all' 或 樓層 id (如 0, 1, 2)
+
+  // FPS 計數（P5-1 驗收：1,000 rack 場景 ≥ 30 FPS）
+  let _fpsFrames = 0, _fpsLastT = 0, _fpsValue = 0;
+
+
+  const OBJ_HEIGHT = {
+    rack:       2000,
+    netrack:    2000,
+    crac:       2000,
+    cdu:        2000,
+    fanwall:    2800,
+    inrow:      2000,
+    sidecar:    2000,
+    chiller:    2200,
+    drycooler:  2600,
+    cooling_tower: 3600,
+    pump_station:  1400,
+    plate_hex:     1800,
+    buffer_tank:   3400,
+    ups:        1800,
+    pdu:        1800,
+    battery:    2000,
+    genset:     2500,
+    transformer: 2000,
+    hot_contain: 2400,
+    busduct:    200,
+    pillar:    3000,
+    wall:      3000,
+    door:      2100,
+    tank:      2500,
+    firecab:   2000,
+    container20: 2400,
+    container40: 2400,
+  };
+
+  let _labelMode = 'all'; // 'all' | 'key' | 'none'
+  let _hoverBoxHelper = null;
+  let _hoverThrottled = false;
+
+  const TYPE_BADGE = {
+    rack:          { badge: '機櫃', cat: 'IT 伺服器', color: '#38bdf8', isKey: false },
+    netrack:       { badge: '網通', cat: '網路交換機', color: '#4ade80', isKey: false },
+    cdu:           { badge: 'CDU',  cat: '液冷分配單元', color: '#c084fc', isKey: true },
+    sidecar:       { badge: '側置', cat: '側置液冷機組', color: '#c084fc', isKey: true },
+    crac:          { badge: '空調', cat: '精密空調機', color: '#22d3ee', isKey: true },
+    fanwall:       { badge: '風牆', cat: '風牆冷卻單元', color: '#06b6d4', isKey: true },
+    inrow:         { badge: '列間', cat: '列間精密空調', color: '#38bdf8', isKey: true },
+    chiller:       { badge: '冰機', cat: '一次側冰水主機', color: '#60a5fa', isKey: true },
+    drycooler:     { badge: '乾冷', cat: '室外乾冷器', color: '#2dd4bf', isKey: true },
+    cooling_tower: { badge: '水塔', cat: '室外冷卻水塔', color: '#38bdf8', isKey: true },
+    pump_station:  { badge: '水泵', cat: '循環水泵組', color: '#93c5fd', isKey: true },
+    plate_hex:     { badge: '板換', cat: '板式熱交換器', color: '#34d399', isKey: true },
+    buffer_tank:   { badge: '蓄冷', cat: '冰水蓄冷槽', color: '#7dd3fc', isKey: true },
+    ups:           { badge: 'UPS',  cat: '不斷電電源', color: '#fbbf24', isKey: true },
+    pdu:           { badge: 'PDU',  cat: '動力配電櫃', color: '#fb923c', isKey: true },
+    battery:       { badge: '電池', cat: '備援電池櫃', color: '#4ade80', isKey: true },
+    genset:        { badge: '發電', cat: '柴油發電機組', color: '#f97316', isKey: true },
+    transformer:   { badge: '變壓', cat: '主變壓器', color: '#a3e635', isKey: true },
+    container20:   { badge: '20ft貨櫃', cat: '模組化貨櫃', color: '#22c55e', isKey: true },
+    container40:   { badge: '40ft貨櫃', cat: '模組化貨櫃', color: '#f97316', isKey: true },
+  };
+
+  // 模型正面做在本地 +z 的類型（建模時的慣例），_addObject3D 會多轉 180° 對齊 2D
+  const FRONT_PLUS_Z = new Set(['rack', 'netrack', 'cdu', 'crac', 'ups', 'battery', 'pdu', 'fanwall']);
+
+  // V1.3：機身用接近實物的中性色（機櫃黑、空調機淺灰、電氣櫃深灰），
+  // 分類辨識交給邊線色＝2D 圖塊分類色（Symbols.PAL），兩邊視覺一致。
+  const OBJ_COLOR_3D = {
+    rack: 0x23262a, netrack: 0x23262a, crac: 0x8e959a, cdu: 0x3e4047, fanwall: 0x7d858a,
+    inrow: 0x2b2e32, sidecar: 0x2b2e32, chiller: 0x9aa0a4, drycooler: 0x9aa0a4,
+    cooling_tower: 0x7f878c, pump_station: 0x2f5f7a, plate_hex: 0x6c7378, buffer_tank: 0x8e959a,
+    ups: 0x2f3236, pdu: 0x2f3236, battery: 0x2f3236, genset: 0x8a6a2e, transformer: 0x34373a,
+    hot_contain: 0x5a2a24, busduct: 0x55585b, pillar: 0x5a5b5c, wall: 0x4a4b4c, door: 0x5a5b5c,
+    tank: 0x8e959a, firecab: 0x4a4c4f, container20: 0x5c6b4a, container40: 0x7a5a3a,
+  };
+
+  const _hex = s => parseInt(String(s).replace('#', ''), 16);
+  const OBJ_EDGE_3D = new Proxy({}, {
+    get: (_, type) => (typeof Symbols !== 'undefined' && Symbols.has(type)) ? _hex(Symbols.colorOf(type)) : 0x8c8c8c,
+  });
+
+
+  // ── 初始化 ────────────────────────────────────────
+  function init(state, sceneConfig) {
+    _state = state;
+    _sceneConfig = sceneConfig;
+    _selectedFloor = 'all';
+  }
+
+  let _pendingBuildOpts = null;
+
+  // ── 建立 3D 場景 ──────────────────────────────────
+  function build(opts) {
+    _pendingBuildOpts = opts || null;
+    _isExploded = false;
+    _ceilingVisible = true;
+    const ceilBtn = document.getElementById('btn_ceiling_layer');
+    if (ceilBtn) ceilBtn.classList.add('active');
+
+    requestAnimationFrame(_build);
+  }
+
+
+  let _clippingPlanes = {
+    x: new THREE.Plane(new THREE.Vector3(-1, 0, 0), 10000),
+    y: new THREE.Plane(new THREE.Vector3(0, -1, 0), 10000),
+    z: new THREE.Plane(new THREE.Vector3(0, 0, -1), 10000),
+  };
+  let _clippingActive = { x: false, y: false, z: false };
+  let _visualMode = 'realistic'; // 'realistic' | 'wireframe' | 'thermal'
+
+  function _clearSceneRecursively(obj) {
+    if (!obj) return;
+    while (obj.children && obj.children.length > 0) {
+      const child = obj.children[0];
+      _clearSceneRecursively(child);
+      obj.remove(child);
+    }
+    if (obj.geometry) {
+      obj.geometry.dispose();
+    }
+    if (obj.material) {
+      if (Array.isArray(obj.material)) {
+        obj.material.forEach(m => m && m.dispose && m.dispose());
+      } else if (obj.material.dispose) {
+        obj.material.dispose();
+      }
+    }
+  }
+
+  function _updateClipping() {
+    if (!_renderer) return;
+    _renderer.clippingPlanes = [];
+    _renderer.localClippingEnabled = false;
+  }
+
+  // ── 計算適合近景觀察的 3D 相機位置與目標點 ──────────
+  function _calcCameraFit() {
+    const lenM = _sceneConfig.lengthMm / 1000;
+    const widM = _sceneConfig.widthMm  / 1000;
+    const diagM = Math.sqrt(lenM * lenM + widM * widM);
+
+    let xMin = Infinity, xMax = -Infinity;
+    let zMin = Infinity, zMax = -Infinity;
+    let hasObjects = false;
+    (_state.objects || []).forEach(o => {
+      if (o.type === 'room' || o.type === 'zone' || o.type === 'dim' || o.type === 'note') return;
+      const x = o.x / 1000;
+      const z = o.y / 1000;
+      const w = (o.w || 600) / 1000;
+      const d = (o.d || 1200) / 1000;
+      xMin = Math.min(xMin, x - w / 2);
+      xMax = Math.max(xMax, x + w / 2);
+      zMin = Math.min(zMin, z - d / 2);
+      zMax = Math.max(zMax, z + d / 2);
+      hasObjects = true;
+    });
+
+    let cx, cz, fitSpan;
+    if (hasObjects) {
+      cx = (xMin + xMax) / 2;
+      cz = (zMin + zMax) / 2;
+      const spanX = xMax - xMin;
+      const spanZ = zMax - zMin;
+      const contentSpan = Math.sqrt(spanX * spanX + spanZ * spanZ);
+      // 依設備群大小計算跨度，不再強制拉大到 15~35 公尺
+      fitSpan = Math.max(5, Math.min(22, contentSpan));
+    } else {
+      const rooms = (_state.objects || []).filter(o => o.type === 'room');
+      if (rooms.length > 0) {
+        const r0 = rooms[0];
+        cx = r0.x / 1000;
+        cz = r0.y / 1000;
+        const rSpan = Math.sqrt((r0.w / 1000) ** 2 + (r0.d / 1000) ** 2);
+        fitSpan = Math.max(6, Math.min(20, rSpan * 0.6));
+      } else {
+        cx = lenM / 2;
+        cz = widM / 2;
+        fitSpan = Math.min(18, diagM * 0.35);
+      }
+    }
+
+    // 親近沉浸視角：相機高度約 4~8.5m，觀察距離約 6~14m，能細緻看清機房內部設備立體構造
+    const camY = Math.min(8.5, Math.max(4.0, fitSpan * 0.42));
+    const camOffset = Math.min(14.0, Math.max(6.0, fitSpan * 0.58));
+
+    return {
+      cx, cz, fitSpan, diagM,
+      overviewPos: [cx + camOffset * 0.7, camY, cz + camOffset],
+      overviewTarget: [cx, 1.0, cz],
+      frontPos: [cx, 1.6, cz - fitSpan * 0.6],
+      frontTarget: [cx, 1.2, cz],
+      topPos: [cx, Math.min(26, Math.max(8, fitSpan * 1.1)), cz + 0.01],
+      topTarget: [cx, 0.5, cz]
+    };
+  }
+
+  function _build() {
+    const container = document.getElementById('three_target');
+    if (!container) return;
+    if (typeof syncPipeRefs === 'function') syncPipeRefs();
+
+    if (_frameId) {
+      cancelAnimationFrame(_frameId);
+      _frameId = null;
+    }
+    _animateActive = false;
+
+    // 清理舊場景中所有幾何與自訂材質，防止 WebGL 記憶體洩漏
+    if (_scene3) {
+      _clearSceneRecursively(_scene3);
+    } else {
+      _scene3 = new THREE.Scene();
+    }
+    _scene3.fog = new THREE.FogExp2(0x1e1f20, 0.006);
+
+    _meshes  = [];
+    _pipes3  = [];
+    _racks3d = [];
+    _fans3d  = [];
+    _labels3d = [];
+    _fpsFrames = 0; _fpsLastT = 0; _fpsValue = 0;
+
+    // 建立單一高效率懸停高亮邊框 (Box3Helper)
+    if (_hoverBoxHelper) {
+      _scene3.remove(_hoverBoxHelper);
+      if (_hoverBoxHelper.geometry) _hoverBoxHelper.geometry.dispose();
+      _hoverBoxHelper = null;
+    }
+    _hoverBoxHelper = new THREE.Box3Helper(new THREE.Box3(), 0x38bdf8);
+    _hoverBoxHelper.visible = false;
+    if (_hoverBoxHelper.material) {
+      _hoverBoxHelper.material.depthTest = false;
+      _hoverBoxHelper.material.transparent = true;
+      _hoverBoxHelper.material.opacity = 0.95;
+    }
+    _scene3.add(_hoverBoxHelper);
+
+    const rect = container.getBoundingClientRect();
+    const W = Math.floor(rect.width)  || window.innerWidth;
+    const H = Math.floor(rect.height) || (window.innerHeight - 96);
+
+
+    // 1. Renderer（建立一次重複利用，避免重複建立導致 WebGL 上下文遺失崩潰）
+    if (!_renderer) {
+      _renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true });
+      _renderer.setSize(W, H);
+      _renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      _renderer.shadowMap.enabled = true;
+      _renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      _renderer.setClearColor(0x1e1f20);
+      _renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      _renderer.toneMappingExposure = 1.0;
+      _renderer.localClippingEnabled = false;
+      _renderer.clippingPlanes = [];
+      if ('outputEncoding' in _renderer) _renderer.outputEncoding = THREE.sRGBEncoding;
+      if ('outputColorSpace' in _renderer && THREE.SRGBColorSpace) _renderer.outputColorSpace = THREE.SRGBColorSpace;
+      container.appendChild(_renderer.domElement);
+    } else {
+      _renderer.setSize(W, H);
+      if (_renderer.domElement.parentElement !== container) {
+        container.innerHTML = '';
+        container.appendChild(_renderer.domElement);
+      }
+    }
+
+    _updateClipping();
+    _buildEnvMap();
+
+    // 3. Camera & Controls
+    const fit = _calcCameraFit();
+
+    if (!_camera) {
+      _camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 500);
+      _camera.position.set(fit.overviewPos[0], fit.overviewPos[1], fit.overviewPos[2]);
+      _camera.lookAt(fit.overviewTarget[0], fit.overviewTarget[1], fit.overviewTarget[2]);
+    } else {
+      _camera.aspect = W / H;
+      _camera.updateProjectionMatrix();
+    }
+
+    if (!_controls) {
+      _controls = new THREE.OrbitControls(_camera, _renderer.domElement);
+      _controls.target.set(fit.overviewTarget[0], fit.overviewTarget[1], fit.overviewTarget[2]);
+      _controls.enableDamping = true;
+      _controls.dampingFactor = 0.08;
+      _controls.maxPolarAngle = Math.PI / 2 - 0.02; 
+      _controls.minDistance   = 1;
+      _controls.maxDistance   = fit.diagM * 3;
+    } else {
+      _controls.maxDistance   = fit.diagM * 3;
+    }
+
+    // 光源、地板
+    _addLights();
+    _addSitePad();
+    _addFloor();
+
+    // 計算多樓層累積 Y 偏移（單位：公尺）
+    // floors 陣列由 state 取得；若無（舊版資料）退回單層
+    const floors = (_state.floors && _state.floors.length > 0)
+      ? _state.floors
+      : [{ id: 0, name: '1F', roomHeightMm: 3000, plenumHeightMm: 2400 }];
+    // 以 floor.id 為 key，對應「該樓層地板距離 0 層地板的高度（m）」
+    _floorYOffset = {};
+    let accumulated = 0;
+    // 先把所有樓層依 id 排序（id 越小通常越低）
+    const sortedFloors = [...floors].sort((a, b) => a.id - b.id);
+    sortedFloors.forEach(f => {
+      _floorYOffset[f.id] = accumulated;
+      // 樓層總高 = 主機房淨高 + 天花板夾層高度（跟剖面圖用同一組數字，兩邊才會一致）
+      accumulated += ((f.roomHeightMm ?? 3000) + (f.plenumHeightMm ?? 2400)) / 1000;
+    });
+
+    // 動態填入樓層顯示篩選下拉選單
+    const selectEl = document.getElementById('floor3d-select');
+    if (selectEl) {
+      let html = `<option value="all" ${_selectedFloor === 'all' ? 'selected' : ''}>顯示所有樓層</option>`;
+      sortedFloors.forEach(f => {
+        html += `<option value="${f.id}" ${String(_selectedFloor) === String(f.id) ? 'selected' : ''}>僅顯示 ${f.name}</option>`;
+      });
+      selectEl.innerHTML = html;
+    }
+
+    // 繪製多樓層分隔板
+    _buildFloorPlates3D(sortedFloors);
+
+    // 若從平面圖帶入選取的物件，切到 3D 後立即聚焦到該物件或管線位置
+    if (_pendingBuildOpts && Array.isArray(_pendingBuildOpts.focusIds) && _pendingBuildOpts.focusIds.length > 0) {
+      focusObjects(_pendingBuildOpts.focusIds, true);
+    }
+    _pendingBuildOpts = null;
+
+    // 依層級在 3D 中渲染分層線框
+    _addRoomLayers();
+
+    // R2：房間牆體（分段 Box，遇門留缺口）+ 地板色調，數量通常只有個位數到
+    // 十幾個，不需要走 InstancedMesh 路徑，跟一般設備分開單獨處理一次
+    _buildRoomWalls3D();
+
+    // 若已匯入 IFC (BIM) 參考模型，於 3D 場景疊加半透明建築與設備參考量體
+    if (typeof IfcImport !== 'undefined') {
+      IfcImport.build3d(THREE, _scene3);
+    }
+
+    // 佈置設備物件（P5-1：物件數超過門檻時，一般箱型設備改走 InstancedMesh）
+    const solidObjects = _state.objects.filter(o => o.type !== 'dim' && o.type !== 'note' && o.type !== 'zone' && o.type !== 'room' &&
+      (_selectedFloor === 'all' || String(o.floor ?? 0) === String(_selectedFloor))
+    );
+    _useInstancing = solidObjects.length > DETAIL_THRESHOLD;
+    if (_useInstancing) {
+      const instanced = solidObjects.filter(o => INSTANCE_ELIGIBLE_TYPES.includes(o.type));
+      const detailed = solidObjects.filter(o => !INSTANCE_ELIGIBLE_TYPES.includes(o.type));
+      _buildInstancedObjects(instanced);
+      detailed.forEach(obj => _addObject3D(obj));
+    } else {
+      solidObjects.forEach(obj => _addObject3D(obj));
+    }
+
+    // (no 3D routes generated)
+
+
+    // 監聽 3D 滑鼠點擊與懸停 (移除舊監聽防重複)
+    _renderer.domElement.removeEventListener('click', _on3DClick);
+    _renderer.domElement.removeEventListener('pointermove', _on3DPointerMove);
+    _renderer.domElement.removeEventListener('pointerleave', _on3DPointerLeave);
+
+    _renderer.domElement.addEventListener('click', _on3DClick);
+    _renderer.domElement.addEventListener('pointermove', _on3DPointerMove);
+    _renderer.domElement.addEventListener('pointerleave', _on3DPointerLeave);
+
+    // 監聽 Resize
+    window.removeEventListener('resize', _onResize);
+    window.addEventListener('resize', _onResize);
+
+    // 啟動動畫
+    _animateActive = true;
+    _animate();
+  }
+
+  // R4-1：程序化漸層天空（上冷藍下暖灰）轉 PMREM env map，讓場景內所有
+  // MeshStandardMaterial 立刻有環境反射，不用逐一設定每個材質的 envMap。
+  // 128px 上限（R4-4 效能守門，貼圖/env map 都不能隨場景大小長）。
+  function _buildEnvMap() {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 64; // equirect 2:1
+    const ctx = c.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 0, c.height);
+    grad.addColorStop(0,    '#8a8f94'); // 上：中性灰（V1.2 去藍色調）
+    grad.addColorStop(0.55, '#3c3e40'); // 中：地平線過渡
+    grad.addColorStop(1,    '#3a3936'); // 下：暖灰地面反光
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    const skyTex = new THREE.CanvasTexture(c);
+    skyTex.mapping = THREE.EquirectangularReflectionMapping;
+    if ('outputEncoding' in _renderer) skyTex.encoding = THREE.sRGBEncoding;
+
+    const pmrem = new THREE.PMREMGenerator(_renderer);
+    pmrem.compileEquirectangularShader();
+    _scene3.environment = pmrem.fromEquirectangular(skyTex).texture;
+    skyTex.dispose();
+    pmrem.dispose();
+  }
+
+  // ── 光源 ──────────────────────────────────────────
+  function _addLights() {
+    const ambient = new THREE.AmbientLight(0xe8e8e8, 0.85); // 適度環境光，不洗白設備和地板
+    _scene3.add(ambient);
+
+    // R4-1：物件數不多時（一般規模場景）陰影解析度拉高到 4096，細節更清楚；
+    // 物件數多時維持 2048，避免陰影貼圖成為大場景的效能瓶頸
+    const shadowRes = (_state?.objects?.length ?? 0) <= 300 ? 4096 : 2048;
+    const sun = new THREE.DirectionalLight(0xfff5e0, 1.4); // 主光強度回到接近原本
+    sun.position.set(15, 30, 15);
+    sun.castShadow = true;
+    sun.shadow.mapSize.width  = shadowRes;
+    sun.shadow.mapSize.height = shadowRes;
+    _scene3.add(sun);
+
+    const fill = new THREE.DirectionalLight(0xd4d8dc, 0.5); // 補光適度，保留設備色調
+    fill.position.set(-15, 10, -15);
+    _scene3.add(fill);
+
+    // 背面補光，消除死黑死角
+    const back = new THREE.DirectionalLight(0xdcdfe2, 0.4);
+    back.position.set(0, 5, -20);
+    _scene3.add(back);
+
+    // R4-1：機房頂燈示意（模擬天花板燈帶效果）
+    const lenM = _sceneConfig.lengthMm / 1000;
+    const widM = _sceneConfig.widthMm  / 1000;
+    const H_room = (parseInt(document.getElementById('h_room')?.value) || 3000) / 1000;
+    [0.2, 0.5, 0.8].forEach(f => {
+      const ceilingLight = new THREE.PointLight(0xf0f0f0, 0.8, Math.max(lenM, widM) * 1.2, 1.5);
+      ceilingLight.position.set(lenM * f, H_room * 0.95, widM * f);
+      _scene3.add(ceilingLight);
+    });
+  }
+
+  // 高架地板格線貼圖（600mm 面板接縫＋通風孔排列示意，canvas 產生）
+  function _raisedFloorTexture() {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#26282a';      // 中性深灰底色（材質上還會再乘暗色）
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = '#3a3c3e';    // 格縫線
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, 126, 126);
+    ctx.fillStyle = '#1a1b1c';      // 通風孔偏深
+    for (let y = 20; y < 128; y += 24) {
+      for (let x = 20; x < 128; x += 24) {
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+
+
+  }
+
+  // R4-3：場地外圍淡色瀝青面（8m 寬），建立「建築在基地裡」的尺度感——
+  // 100×100m 的場景如果只看得到白區地板本身，容易看不出這其實是一棟建築
+  // 放在更大的基地上，而不是漂浮在虛空中。
+  function _addSitePad() {
+    if (_selectedFloor !== 'all' && String(_selectedFloor) !== '0') return;
+
+    const lenM = _sceneConfig.lengthMm / 1000;
+    const widM = _sceneConfig.widthMm  / 1000;
+    const pad = 8;
+    const geo = new THREE.PlaneGeometry(lenM + pad * 2, widM + pad * 2);
+    const mat = new THREE.MeshStandardMaterial({ map: _concreteFloorTex(), color: 0x303234, roughness: 0.95, metalness: 0.05 });
+    const padMesh = new THREE.Mesh(geo, mat);
+    padMesh.rotation.x = -Math.PI / 2;
+    padMesh.position.set(lenM / 2, -0.01, widM / 2);
+    padMesh.receiveShadow = true;
+    _scene3.add(padMesh);
+
+    // 建築邊界細邊線
+    const edgeGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0.002, 0), new THREE.Vector3(lenM, 0.002, 0),
+      new THREE.Vector3(lenM, 0.002, widM), new THREE.Vector3(0, 0.002, widM),
+      new THREE.Vector3(0, 0.002, 0),
+    ]);
+    _scene3.add(new THREE.Line(edgeGeo, new THREE.LineBasicMaterial({ color: 0x4a4b4c })));
+  }
+
+  // 場地瀝青面貼圖（跟 models3d.js 的 _concreteFloor 同手法，各自快取各自的用途）
+  let _sitePadTexCache = null;
+  function _concreteFloorTex() {
+    if (_sitePadTexCache) return _sitePadTexCache;
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#3a3b3c';
+    ctx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 900; i++) {
+      const x = Math.random() * 128, y = Math.random() * 128;
+      const v = Math.random() * 0.08;
+      ctx.fillStyle = Math.random() > 0.5 ? `rgba(255,255,255,${v})` : `rgba(0,0,0,${v})`;
+      ctx.fillRect(x, y, 1.5, 1.5);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(10, 10);
+    _sitePadTexCache = tex;
+    return tex;
+  }
+
+  // ── 地板（P5-4：白區用高架地板格線貼圖，貨櫃/走道場景維持素色） ──────
+  function _addFloor() {
+    if (_selectedFloor !== 'all' && String(_selectedFloor) !== '0') return;
+
+    const lenM = _sceneConfig.lengthMm / 1000;
+    const widM = _sceneConfig.widthMm  / 1000;
+    const isWhitespace = _sceneConfig.type === 'datacenter'; // R1：whitespace 場景改名 datacenter
+
+    const geo = new THREE.PlaneGeometry(lenM, widM);
+    let mat;
+    if (isWhitespace) {
+      const tex = _raisedFloorTexture();
+      const tileM = 0.6;
+      tex.repeat.set(lenM / tileM, widM / tileM);
+      // color 乘以深藍灰，影止亮色環境光把貧圖洗白
+      mat = new THREE.MeshStandardMaterial({ map: tex, color: 0x2e3032, roughness: 0.92, metalness: 0.05 });
+    } else {
+      mat = new THREE.MeshStandardMaterial({ color: 0x161718, roughness: 0.8, metalness: 0.15 });
+    }
+    const floor = new THREE.Mesh(geo, mat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(lenM / 2, -0.002, widM / 2);
+    floor.receiveShadow = true;
+    _scene3.add(floor);
+
+    // 格線
+    const tileM = 0.6;
+    const gridHelper = new THREE.GridHelper(
+      Math.max(lenM, widM) * 1.5, Math.ceil(Math.max(lenM, widM) * 1.5 / tileM),
+      0x3a3b3c, 0x2a2b2c  // 中性灰格線
+    );
+    gridHelper.position.set(lenM / 2, 0.001, widM / 2);
+    _scene3.add(gridHelper);
+  }
+
+  // ── R2：房間牆體 + 地板色調 ─────────────────────────
+  // 每段牆用分段 Box 組成（遇到吸附在這段牆上的門就從中間切開留缺口），不用
+  // CSG 布林運算。牆材質半透明 35%，讓房內設備仍看得見；地板疊一層 roomType
+  // 淡色平面。房間數量通常是個位數到十幾個，不需要 InstancedMesh。
+  function _buildRoomWalls3D() {
+    const rooms = _state.objects.filter(o => o.type === 'room' &&
+      (_selectedFloor === 'all' || String(o.floor ?? 0) === String(_selectedFloor))
+    );
+    if (!rooms.length) return;
+    const doors = _state.objects.filter(o => o.type === 'door' &&
+      (_selectedFloor === 'all' || String(o.floor ?? 0) === String(_selectedFloor))
+    );
+
+    rooms.forEach(room => {
+      const wallHM = (room.wallHeight ?? 3000) / 1000;
+      const color = new THREE.Color(ROOM_TYPE_COLORS[room.roomType] || '#3b82f6').getHex();
+      const wallMat = new THREE.MeshStandardMaterial({
+        color, transparent: true, opacity: 0.35, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide,
+      });
+
+      const floorOffsetM = (_floorYOffset && room.floor != null) ? (_floorYOffset[String(room.floor)] ?? 0) : 0;
+
+      roomWallSegments(room).forEach(seg => {
+        const horizontal = (seg.side === 'top' || seg.side === 'bottom');
+        const centerline = horizontal ? (seg.y1 + seg.y2) / 2 : (seg.x1 + seg.x2) / 2;
+        const spanMin = horizontal ? seg.x1 : seg.y1;
+        const spanMax = horizontal ? seg.x2 : seg.y2;
+
+        // 落在這段牆上、已吸附對齊的門洞區間（沿牆方向），用來切出缺口
+        const gaps = doors
+          .filter(d => {
+            const wantRot = horizontal ? 0 : 90;
+            if (((d.rot % 180) + 180) % 180 !== wantRot) return false;
+            const perp = horizontal ? d.y : d.x;
+            if (Math.abs(perp - centerline) > 100) return false;
+            const along = horizontal ? d.x : d.y;
+            return along >= spanMin - 1 && along <= spanMax + 1;
+          })
+          .map(d => {
+            const along = horizontal ? d.x : d.y;
+            const half = d.w / 2;
+            return [Math.max(spanMin, along - half), Math.min(spanMax, along + half)];
+          })
+          .sort((a, b) => a[0] - b[0]);
+
+        // 用門洞區間把整段牆切成好幾段實心分段
+        let cursor = spanMin;
+        const solidSpans = [];
+        gaps.forEach(([gs, ge]) => {
+          if (gs > cursor) solidSpans.push([cursor, gs]);
+          cursor = Math.max(cursor, ge);
+        });
+        if (cursor < spanMax) solidSpans.push([cursor, spanMax]);
+
+        const wallT = Math.max(1, room.wallThick ?? 150);
+        solidSpans.forEach(([s0, s1]) => {
+          const lenMm = s1 - s0;
+          if (lenMm < 10) return;
+          const lenM = lenMm / 1000;
+          const geo = new THREE.BoxGeometry(
+            horizontal ? lenM : wallT / 1000,
+            wallHM,
+            horizontal ? wallT / 1000 : lenM
+          );
+          const mesh = new THREE.Mesh(geo, wallMat);
+          const midAlong = (s0 + s1) / 2;
+          mesh.position.set(
+            (horizontal ? midAlong : centerline) / 1000,
+            floorOffsetM + wallHM / 2,
+            (horizontal ? centerline : midAlong) / 1000
+          );
+          mesh.userData = { layer: 'room', roomId: room.id };
+          mesh.receiveShadow = true;
+          _scene3.add(mesh);
+          _meshes.push(mesh);
+        });
+      });
+
+      // R4-3：牆頂 200mm 樑帶——沿著牆本身的 4 段跑（跟牆一樣厚，不是整個
+      // 房間面積的實心平板），門洞上方本來就該有過樑，不需要跟牆體一樣切缺口
+      const beamH = 0.2;
+      const beamMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7, metalness: 0.2 });
+      roomWallSegments(room).forEach(seg => {
+        const horizontal = (seg.side === 'top' || seg.side === 'bottom');
+        const lenM = (horizontal ? (seg.x2 - seg.x1) : (seg.y2 - seg.y1)) / 1000;
+        const wallT = Math.max(1, room.wallThick ?? 150) / 1000;
+        const beamGeo = new THREE.BoxGeometry(horizontal ? lenM : wallT, beamH, horizontal ? wallT : lenM);
+        const beam = new THREE.Mesh(beamGeo, beamMat);
+        beam.position.set(
+          (seg.x1 + seg.x2) / 2 / 1000, floorOffsetM + wallHM + beamH / 2, (seg.y1 + seg.y2) / 2 / 1000
+        );
+        _scene3.add(beam);
+        _meshes.push(beam);
+        _scene3.add(new THREE.LineSegments(new THREE.EdgesGeometry(beamGeo),
+          new THREE.LineBasicMaterial({ color: 0x334155 })).translateX(beam.position.x).translateY(beam.position.y).translateZ(beam.position.z));
+      });
+
+      // 房間地板淡色（疊在主地板上方一點點，避免 z-fighting）
+      const box = effAABB(room);
+      const wM = (box.x2 - box.x1) / 1000, dM = (box.y2 - box.y1) / 1000;
+      const floorGeo = new THREE.PlaneGeometry(wM, dM);
+      const floorMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.12, side: THREE.DoubleSide });
+      const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.position.set((box.x1 + box.x2) / 2 / 1000, floorOffsetM + 0.003, (box.y1 + box.y2) / 2 / 1000);
+      _scene3.add(floorMesh);
+      _meshes.push(floorMesh);
+    });
+  }
+
+  // ── 分層半透明邊界線框 (天花板 / 機房 / 下層) ─────────────
+  function _addRoomLayers() {
+    const lenM = _sceneConfig.lengthMm / 1000;
+    const widM = _sceneConfig.widthMm  / 1000;
+    
+    // 自 index.html 高度輸入框讀取
+    const H_plenum = (parseInt(document.getElementById('h_upper').value) || 2400) / 1000;
+    const H_room   = (parseInt(document.getElementById('h_room').value) || 3000) / 1000;
+
+    const addZoneBox = (minY, height, color, opacity, name) => {
+      const geo = new THREE.BoxGeometry(lenM, height, widM);
+      const mat = new THREE.MeshLambertMaterial({
+        color: color, transparent: true, opacity: opacity, side: THREE.BackSide, depthWrite: false
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(lenM/2, minY + height/2, widM/2);
+      mesh.userData = { layer: name, originY: mesh.position.y };
+      _scene3.add(mesh);
+      _meshes.push(mesh); // 用於 explode
+      
+      // 框線
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geo),
+        new THREE.LineBasicMaterial({ color: color, opacity: opacity * 1.5, transparent: true })
+      );
+      edges.position.copy(mesh.position);
+      edges.userData = { layer: name, originY: mesh.position.y };
+      _scene3.add(edges);
+      _meshes.push(edges);
+    };
+
+    // 2. 機房層 (Room)
+    addZoneBox(0, H_room, 0xffffff, 0.03, 'room');
+    // 3. 天花板層 (Plenum)
+    addZoneBox(H_room, H_plenum, 0x8c8c8c, 0.05, 'ceiling');
+  }
+
+  // ── 設備 3D 物件建置 ────────────────────────────────
+  // 多樓層分隔板：在每層底部加一層半透明灰色天花板 mesh
+  function _buildFloorPlates3D(sortedFloors) {
+    if (sortedFloors.length <= 1) return; // 單層不出現天花板
+    const lenM = (_sceneConfig?.lengthMm || 20000) / 1000;
+    const widM = (_sceneConfig?.widthMm  || 20000) / 1000;
+    const plateMat = new THREE.MeshStandardMaterial({
+      color: 0x334155, transparent: true, opacity: 0.35, side: THREE.DoubleSide,
+    });
+    sortedFloors.forEach((f, idx) => {
+      if (idx === 0) return; // 第一層不加天花板（那就是地面）
+      if (_selectedFloor !== 'all' && String(f.id) !== String(_selectedFloor)) return;
+      const yM = _floorYOffset[f.id] ?? 0;
+      const geo = new THREE.BoxGeometry(lenM, 0.08, widM);
+      const mesh = new THREE.Mesh(geo, plateMat);
+      mesh.position.set(lenM / 2, yM, widM / 2);
+      mesh.receiveShadow = false;
+      _scene3.add(mesh);
+    });
+  }
+
+  function _addObject3D(obj) {
+    const def = getObjDef(obj.type);
+    if (!def) return;
+    // dim/note/zone 是純 2D 標註/區域劃分，3D 體積模型不需要呈現（P2）；
+    // room 有自己專屬的牆體建構流程（_buildRoomWalls3D，R2），不走這裡
+    if (obj.type === 'dim' || obj.type === 'note' || obj.type === 'zone' || obj.type === 'room') return;
+
+    const H_room   = (parseInt(document.getElementById('h_room').value) || 3000) / 1000;
+    const H_plenum = (parseInt(document.getElementById('h_upper').value) || 2400) / 1000;
+
+    const xM = obj.x / 1000;
+    const zM = obj.y / 1000;
+    const wM = obj.w / 1000;
+    const dM = obj.d / 1000;
+    const hM = (obj.h || OBJ_HEIGHT[obj.type] || 2000) / 1000;
+
+    const color3d = OBJ_COLOR_3D[obj.type] || 0x1e293b;
+    const edge3d  = OBJ_EDGE_3D[obj.type]  || 0x475569;
+
+    const elevM = (obj.elevation || 0) / 1000;
+    // 樓層 Y 偏移：該物件所在樓層累積高度
+    const floorOffsetM = (_floorYOffset && obj.floor != null) ? (_floorYOffset[obj.floor] ?? 0) : 0;
+
+    // 若物件位於貨櫃內部，自動將其底座抬高至貨櫃內地板（+60mm）
+    let ctnElevM = 0;
+    if (obj.type !== 'container20' && obj.type !== 'container40' && obj.type !== 'pillar' && obj.type !== 'wall' && obj.type !== 'room') {
+      const ctn = (state.objects || []).find(c =>
+        (c.type === 'container20' || c.type === 'container40') &&
+        (c.floor == null || obj.floor == null || c.floor === obj.floor) &&
+        Math.abs(obj.x - c.x) <= (c.w || 6100) / 2 && Math.abs(obj.y - c.y) <= (c.d || 2440) / 2
+      );
+      if (ctn) ctnElevM = ((ctn.elevation || 0) + 60) / 1000;
+    }
+
+    let yM = floorOffsetM + ctnElevM + elevM + hM / 2;
+    if (obj.type === 'row_manifold' || obj.type === 'valve') yM = floorOffsetM + ctnElevM + elevM; // elevation＝管中心
+
+    // 1. 特殊：通道隔間
+    if (obj.type === 'hot_contain') {
+      _addContainment3D(obj, xM, zM, wM, dM, hM, floorOffsetM + ctnElevM);
+      return;
+    }
+
+    // 2. 特殊：高架走線架（P5-3：抬到天花板夾層 H_room ~ H_room+H_plenum 之間）
+    if (obj.type === 'busduct') {
+      _addBusduct3D(obj, xM, zM, wM, dM, H_room + H_plenum / 2);
+      return;
+    }
+
+    // 3. 特殊：工程折線管路 Pipe（依 points[] 建立 3D 圓柱與彎頭系統）
+    if (obj.type === 'pipe') {
+      _addPipe3D(obj, floorOffsetM, H_room);
+      return;
+    }
+
+    // 4. 特殊：電力 Cable Tray 電纜橋架（依 points[] 建立 U 型槽架／梯架）
+    if (obj.type === 'cable_tray') {
+      _addCableTray3D(obj, floorOffsetM, H_room);
+      return;
+    }
+
+    // 建立通用設備容器組
+    // V1.3：全程式統一「正面＝本地 -y（2D）＝本地 -z（3D）」。models3d 裡部分模型
+    // 是把正面做在 +z（見 FRONT_PLUS_Z），這裡多轉 180° 對齊，不必逐一改模型幾何。
+    const objGroup = new THREE.Group();
+    objGroup.position.set(xM, yM, zM);
+    objGroup.rotation.y = -(obj.rot || 0) * Math.PI / 180 + (FRONT_PLUS_Z.has(obj.type) ? Math.PI : 0);
+    
+    // 註冊 layer 屬性以便 Explode
+    objGroup.userData = { layer: 'room', originY: yM, objId: obj.id };
+
+    if (obj.type === 'rack' || obj.type === 'netrack') {
+      _buildRackModel(objGroup, obj, wM, dM, hM, color3d, edge3d);
+    } else if (obj.type === 'cdu') {
+      _buildCduModel(objGroup, obj, wM, dM, hM, color3d, edge3d);
+    } else if (obj.type === 'crac') {
+      _buildCracModel(objGroup, obj, wM, dM, hM, color3d, edge3d);
+    } else if (obj.type === 'container20' || obj.type === 'container40') {
+      Models3D.buildContainer(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'fanwall') {
+      const res = Models3D.buildFanwall(objGroup, obj, wM, dM, hM);
+      if (res.fans) _fans3d.push(...res.fans);
+    } else if (obj.type === 'sidecar') {
+      Models3D.buildSidecar(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'inrow') {
+      Models3D.buildInrow(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'genset') {
+      Models3D.buildGenset(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'chiller') {
+      const res = Models3D.buildChiller(objGroup, obj, wM, dM, hM);
+      if (res.fans) _fans3d.push(...res.fans);
+    } else if (obj.type === 'drycooler') {
+      const res = Models3D.buildDrycooler(objGroup, obj, wM, dM, hM);
+      if (res.fans) _fans3d.push(...res.fans);
+    } else if (obj.type === 'cooling_tower') {
+      const res = Models3D.buildCoolingTower(objGroup, obj, wM, dM, hM);
+      if (res && res.fans) _fans3d.push(...res.fans);
+    } else if (obj.type === 'pump_station') {
+      Models3D.buildPumpStation(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'plate_hex') {
+      Models3D.buildPlateHex(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'buffer_tank' || obj.type === 'tank') {
+      Models3D.buildBufferTank(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'transformer') {
+      Models3D.buildTransformer(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'ups') {
+      Models3D.buildUps(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'battery') {
+      Models3D.buildBattery(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'pdu') {
+      Models3D.buildPdu(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'firecab') {
+      Models3D.buildFireCab(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'row_manifold') {
+      Models3D.buildRowManifold(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'l2a_cdu') {
+      Models3D.buildL2aCdu(objGroup, obj, wM, dM, hM);
+    } else if (obj.type === 'valve') {
+      Models3D.buildValve(objGroup, obj, wM, dM, hM);
+    } else {
+      // 通用箱體（netrack/tank/firecab/door/pillar/wall 等目前沒有專屬精細模型）
+      const geo = new THREE.BoxGeometry(wM, hM, dM);
+      const mat = new THREE.MeshStandardMaterial({ color: color3d, roughness: 0.6, metalness: 0.3 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData = { objId: obj.id };
+      objGroup.add(mesh);
+
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geo),
+        new THREE.LineBasicMaterial({ color: edge3d, transparent: true, opacity: 0.6 })
+      );
+      objGroup.add(edges);
+    }
+
+    _scene3.add(objGroup);
+    _meshes.push(objGroup); // 存入 explode 清單
+
+    // 漂浮 3D 識別標籤徽章 (Type + Label)
+    const nonLabelTypes = ['pillar', 'wall', 'door', 'dim', 'note', 'zone', 'hot_contain', 'busduct', 'pipe'];
+    if (!nonLabelTypes.includes(obj.type)) {
+      _addLabel3D(obj, xM, yM + hM/2 + 0.22, zM, obj.layer || 'room');
+    }
+  }
+
+  // ── P5-1：InstancedMesh 簡化模型（主箱體＋前面板色條），依類型分組 ──
+  // 每個類型各建兩個 InstancedMesh（body/strip），用單位方塊配合每個實例
+  // 自己的 scale/position/rotation 矩陣，不需要為每種尺寸另建 geometry。
+  // 不投影陰影、不做點擊 raycast、不掛浮動標籤——這些都是刻意的效能取捨，
+  // 只有在物件數超過 DETAIL_THRESHOLD 時才會啟用這條路徑。
+  function _buildInstancedObjects(objects) {
+    if (!objects.length) return;
+    const byType = {};
+    objects.forEach(o => { (byType[o.type] = byType[o.type] || []).push(o); });
+
+    const unitGeo = new THREE.BoxGeometry(1, 1, 1);
+    const dummy = new THREE.Object3D();
+
+    Object.entries(byType).forEach(([type, objs]) => {
+      const defaultColor = OBJ_COLOR_3D[type] || 0x1e293b;
+      const defaultEdge = OBJ_EDGE_3D[type] || 0x475569;
+      
+      // 使用白色材質作為基礎，setColorAt 才能正確染色
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.3 });
+      const stripMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+      const bodyMesh = new THREE.InstancedMesh(unitGeo, bodyMat, objs.length);
+      const stripMesh = new THREE.InstancedMesh(unitGeo, stripMat, objs.length);
+      bodyMesh.userData = { layer: 'room' };
+      stripMesh.userData = { layer: 'room' };
+
+      objs.forEach((obj, i) => {
+        const xM = obj.x / 1000, zM = obj.y / 1000;
+        const wM = Math.max(obj.w / 1000, 0.01), dM = Math.max(obj.d / 1000, 0.01);
+        const hM = Math.max((obj.h || OBJ_HEIGHT[type] || 2000) / 1000, 0.01);
+        const rotY = -(obj.rot || 0) * Math.PI / 180;
+        const elevM = (obj.elevation || 0) / 1000;
+        const floorOffM = (_floorYOffset && obj.floor != null) ? (_floorYOffset[obj.floor] ?? 0) : 0;
+        const yM = floorOffM + elevM + hM / 2;
+
+        dummy.position.set(xM, yM, zM);
+        dummy.rotation.set(0, rotY, 0);
+        dummy.scale.set(wM, hM, dM);
+        dummy.updateMatrix();
+        bodyMesh.setMatrixAt(i, dummy.matrix);
+
+        // 設定個別機櫃的自訂/預設顏色
+        const customColStr = obj.color;
+        const cBody = new THREE.Color(defaultColor);
+        if (customColStr) {
+          cBody.set(customColStr);
+        }
+        bodyMesh.setColorAt(i, cBody);
+
+        // 前面板色條：用 localToWorld 找出物件前緣的世界座標
+        dummy.position.set(xM, yM, zM);
+        dummy.rotation.set(0, rotY, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        dummy.updateMatrixWorld(true);
+        const stripWorld = dummy.localToWorld(new THREE.Vector3(0, hM * 0.35, -(dM / 2 - 0.01))); // 正面＝-z
+        dummy.position.copy(stripWorld);
+        dummy.scale.set(wM * 0.85, hM * 0.06, 0.02);
+        dummy.updateMatrix();
+        stripMesh.setMatrixAt(i, dummy.matrix);
+
+        // 前面板色條顏色：使用自訂色（稍微增亮）或預設邊緣色
+        const cStrip = new THREE.Color(defaultEdge);
+        if (customColStr) {
+          cStrip.set(customColStr).multiplyScalar(1.25); // 色條略微增亮 25%
+        }
+        stripMesh.setColorAt(i, cStrip);
+
+        // 關鍵核心機組仍掛上輕量 3D 浮動銘牌
+        if (TYPE_BADGE[type]?.isKey) {
+          _addLabel3D(obj, xM, yM + hM / 2 + 0.22, zM, obj.layer || 'room');
+        }
+      });
+
+      bodyMesh.instanceMatrix.needsUpdate = true;
+      if (bodyMesh.instanceColor) bodyMesh.instanceColor.needsUpdate = true;
+      stripMesh.instanceMatrix.needsUpdate = true;
+      if (stripMesh.instanceColor) stripMesh.instanceColor.needsUpdate = true;
+
+      _scene3.add(bodyMesh);
+      _scene3.add(stripMesh);
+      _meshes.push(bodyMesh, stripMesh);
+    });
+  }
+
+  // ── 建置機架 3D 模型 ── 精細參數化模型（models3d.js）
+  function _buildRackModel(group, obj, wM, dM, hM, color3d, edge3d) {
+    const res = Models3D.buildRack(group, obj, wM, dM, hM);
+    _racks3d.push({ obj, hinge: res.hinge, leds: res.leds });
+    if (res.clickMesh) _meshes.push(res.clickMesh);
+  }
+
+  // ── 建置 CDU 3D 模型 ── 精細參數化模型（models3d.js）
+  function _buildCduModel(group, obj, wM, dM, hM, color3d, edge3d) {
+    const res = Models3D.buildCdu(group, obj, wM, dM, hM);
+    if (res.clickMesh) _meshes.push(res.clickMesh);
+  }
+
+  // ── 建置 CRAC 3D 模型 ──
+  function _buildCracModel(group, obj, wM, dM, hM, color3d, edge3d) {
+    const cabinetMat = new THREE.MeshStandardMaterial({ color: color3d, roughness: 0.5, metalness: 0.3 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 });
+    const gridMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+
+    const mainBox = new THREE.Mesh(new THREE.BoxGeometry(wM, hM, dM), cabinetMat);
+    mainBox.castShadow = true;
+    mainBox.userData = { objId: obj.id };
+    group.add(mainBox);
+    _meshes.push(mainBox);
+
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(mainBox.geometry),
+      new THREE.LineBasicMaterial({ color: edge3d, transparent: true, opacity: 0.6 })
+    );
+    group.add(edges);
+
+    // 百葉出風口
+    const grillGeo = new THREE.BoxGeometry(wM - 0.1, hM * 0.4, 0.01);
+    const grill = new THREE.Mesh(grillGeo, gridMat);
+    grill.position.set(0, -hM * 0.2, dM/2 + 0.001);
+    group.add(grill);
+
+    // 頂部回風格柵（上回風；原本的圓盤狀風扇外露不符實物，V1.3 移除）
+    const topGrille = new THREE.Mesh(new THREE.BoxGeometry(wM - 0.12, 0.012, dM - 0.12), gridMat);
+    topGrille.position.set(0, hM / 2 + 0.006, 0);
+    group.add(topGrille);
+    const slatMat = new THREE.MeshStandardMaterial({ color: 0x5a5b5c, roughness: 0.6, metalness: 0.4 });
+    const nSlat = Math.max(4, Math.round((wM - 0.12) / 0.08));
+    for (let i = 0; i < nSlat; i++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.016, dM - 0.14), slatMat);
+      slat.position.set(-wM / 2 + 0.06 + (i + 0.5) * (wM - 0.12) / nSlat, hM / 2 + 0.014, 0);
+      group.add(slat);
+    }
+  }
+
+  // ── 建置熱/冷通道隔間 ──
+  // P5-3：頂板（Roof）＋兩端端門（End Doors）半透明面板，取代原本單純封閉
+  // 的實心箱體——真實機房的冷/熱通道圍封長邊本來就是機架背/正面自己構成
+  // 的「牆」，只有頂板跟通道兩端才是圍封本身真正加裝的物理構件。
+  function _addContainment3D(obj, xM, zM, wM, dM, hM, baseOffsetM = 0) {
+    const isHot = (obj.c_type !== 'cold');
+    const color = isHot ? 0xef4444 : 0x3b82f6;
+
+    const mat = new THREE.MeshPhysicalMaterial({
+      color, roughness: 0.2, metalness: 0.1, transmission: 0.7, transparent: true, opacity: 0.25, side: THREE.DoubleSide
+    });
+    const edgeMat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.7 });
+
+    const elevM = baseOffsetM + (obj.elevation || 0) / 1000;
+    const group = new THREE.Group();
+    group.position.set(xM, elevM, zM);
+    if (obj.rot) group.rotation.y = -obj.rot * Math.PI / 180;
+    group.userData = { layer: obj.layer || 'room', originY: elevM };
+
+    const addPanel = (geo, x, y, z, rotY) => {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = rotY;
+      group.add(mesh);
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat);
+      edges.position.copy(mesh.position);
+      edges.rotation.copy(mesh.rotation);
+      group.add(edges);
+    };
+
+    // 頂板（跨滿 w×d，貼齊圍封高度）
+    addPanel(new THREE.BoxGeometry(wM, 0.04, dM), 0, hM - 0.02, 0, 0);
+    // 兩端端門（垂直於長軸 w，跨 d×h）
+    addPanel(new THREE.PlaneGeometry(dM, hM), -wM / 2 + 0.005, hM / 2, 0, Math.PI / 2);
+    addPanel(new THREE.PlaneGeometry(dM, hM), wM / 2 - 0.005, hM / 2, 0, Math.PI / 2);
+
+    _scene3.add(group);
+    _meshes.push(group);
+  }
+
+  // ── 建置高架走線架 ──
+  function _addBusduct3D(obj, xM, zM, wM, dM, plenumCenterY) {
+    const hM = 0.06;
+    const geo = new THREE.BoxGeometry(wM, hM, dM);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x1f2937, roughness: 0.5, metalness: 0.7, transparent: true, opacity: 0.85
+    });
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(xM, plenumCenterY, zM);
+    if (obj.rot) {
+      mesh.rotation.y = -obj.rot * Math.PI / 180;
+    }
+    mesh.userData = { layer: obj.layer || 'ceiling', originY: mesh.position.y };
+    _scene3.add(mesh);
+    _meshes.push(mesh);
+
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(geo),
+      new THREE.LineBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0.7 })
+    );
+    edges.position.copy(mesh.position);
+    edges.rotation.copy(mesh.rotation);
+    edges.userData = { layer: obj.layer || 'ceiling', originY: mesh.position.y };
+    _scene3.add(edges);
+    _meshes.push(edges);
+  }
+
+  // ── 建立 3D 工程管路模型（圓柱與彎頭系統） ──
+  function _addPipe3D(obj, floorOffsetM, H_room) {
+    if (!obj.points || obj.points.length < 2) return;
+
+    const PIPE_COLORS = {
+      chws:  0x0284c7, // 冷水供水 (亮藍色)
+      chwr:  0x0369a1, // 冷水回水 (深藍色)
+      cdws:  0x059669, // 冷卻水供水 (翡翠綠)
+      cdwr:  0x047857, // 冷卻水回水 (墨綠色)
+      cable: 0xd97706, // 電纜橋架 (橙色)
+      power: 0xdc2626, // 電力幹管 (紅色)
+      gas:   0x7c3aed, // 氣體管路 (紫色)
+      other: 0x06b6d4, // 其他 (青色)
+    };
+
+    const color = PIPE_COLORS[obj.pipeType] || 0x06b6d4;
+    const diamMm = Math.max(20, obj.diamMm || 100);
+    const radiusM = diamMm / 2000;
+
+    let elevM;
+    if (obj.elevation != null && isFinite(obj.elevation)) {
+      elevM = obj.elevation / 1000;
+    } else {
+      elevM = (obj.pipeType === 'chws' || obj.pipeType === 'cdws') ? (H_room * 0.85) : (H_room * 0.78);
+    }
+    const yM = floorOffsetM + elevM;
+
+    const pipeGroup = new THREE.Group();
+    pipeGroup.userData = { layer: 'pipe', originY: yM, objId: obj.id, isPipe: true };
+
+    const mat = new THREE.MeshStandardMaterial({
+      color: color,
+      roughness: 0.35,
+      metalness: 0.65,
+    });
+    const fittingMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.25,
+      metalness: 0.85,
+    });
+
+    const pts3 = obj.points.map(pt => new THREE.Vector3(pt.x / 1000, yM, pt.y / 1000));
+    const nPts = pts3.length;
+    // 計算每個轉彎節點的退縮距離與彎頭切點（1.5D 弧形彎頭）
+    const trimStart = new Array(nPts - 1).fill(0);
+    const trimEnd = new Array(nPts - 1).fill(0);
+
+    for (let i = 1; i < nPts - 1; i++) {
+      const pPrev = pts3[i - 1], pCurr = pts3[i], pNext = pts3[i + 1];
+      const vIn = new THREE.Vector3().subVectors(pCurr, pPrev);
+      const vOut = new THREE.Vector3().subVectors(pNext, pCurr);
+      const lIn = vIn.length(), lOut = vOut.length();
+      if (lIn < 0.01 || lOut < 0.01) continue;
+      vIn.normalize(); vOut.normalize();
+      const dot = Math.max(-0.99, Math.min(0.99, vIn.dot(vOut)));
+      if (dot > 0.98) continue; // 幾乎直線，不需彎頭
+
+      const bendRadius = Math.max(radiusM * 2.2, 0.08);
+      const maxTrim = Math.min(lIn, lOut) * 0.42;
+      const trim = Math.min(maxTrim, bendRadius);
+      trimEnd[i - 1] = trim;
+      trimStart[i] = trim;
+
+      const pIn = pCurr.clone().addScaledVector(vIn, -trim);
+      const pOut = pCurr.clone().addScaledVector(vOut, trim);
+
+      // 建立光滑弧形彎頭 (Elbow)
+      const curve = new THREE.QuadraticBezierCurve3(pIn, pCurr, pOut);
+      const elbowGeo = new THREE.TubeGeometry(curve, 12, radiusM * 1.03, 14, false);
+      const elbowMesh = new THREE.Mesh(elbowGeo, mat);
+      elbowMesh.castShadow = true; elbowMesh.receiveShadow = true;
+      pipeGroup.add(elbowMesh);
+
+      // 彎頭兩端承插接頭環（標示獨立轉彎部件）
+      const ringGeo = new THREE.CylinderGeometry(radiusM * 1.18, radiusM * 1.18, Math.max(0.025, radiusM * 0.45), 14);
+      [ { pos: pIn, dir: vIn }, { pos: pOut, dir: vOut } ].forEach(end => {
+        const ring = new THREE.Mesh(ringGeo, fittingMat);
+        ring.position.copy(end.pos);
+        ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.dir);
+        pipeGroup.add(ring);
+      });
+    }
+
+    // 繪製退縮後的直線管段
+    for (let i = 0; i < nPts - 1; i++) {
+      const p1 = pts3[i], p2 = pts3[i + 1];
+      const dir = new THREE.Vector3().subVectors(p2, p1);
+      const fullLen = dir.length();
+      if (fullLen < 0.005) continue;
+      dir.normalize();
+
+      const sPt = p1.clone().addScaledVector(dir, trimStart[i]);
+      const ePt = p2.clone().addScaledVector(dir, -trimEnd[i]);
+      const segLen = sPt.distanceTo(ePt);
+      if (segLen < 0.005) continue;
+
+      const cylGeo = new THREE.CylinderGeometry(radiusM, radiusM, segLen, 16);
+      const cylMesh = new THREE.Mesh(cylGeo, mat);
+      cylMesh.position.copy(sPt).lerp(ePt, 0.5);
+      cylMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      cylMesh.castShadow = true;
+      cylMesh.receiveShadow = true;
+      pipeGroup.add(cylMesh);
+    }
+
+    _scene3.add(pipeGroup);
+    _meshes.push(pipeGroup);
+    _pipes3.push(pipeGroup);
+  }
+
+  // ── 建立 3D Cable Tray 電纜橋架模型（U型側板 + 梯型橫檔） ──
+  function _addCableTray3D(obj, floorOffsetM, H_room) {
+    if (!obj.points || obj.points.length < 2) return;
+
+    const TRAY_COLORS = {
+      power: 0xf97316, // 強電 (亮橘)
+      elv:   0x06b6d4, // 弱電 (青藍)
+      fiber: 0xeab308, // 光纖 (黃)
+    };
+    const color = TRAY_COLORS[obj.traySystem] || 0xf97316;
+    const wM = Math.max(0.1, (obj.widthMm || 600) / 1000);
+    const hM = Math.max(0.05, (obj.h || 100) / 1000);
+    const wallT = 0.015;
+    const elevM = (obj.elevation != null && isFinite(obj.elevation)) ? (obj.elevation / 1000) : 2.6;
+    const yM = floorOffsetM + elevM + hM / 2;
+
+    const trayGroup = new THREE.Group();
+    trayGroup.userData = { layer: 'ceiling', originY: yM, objId: obj.id, isPipe: true };
+
+    const railMat = new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.7 });
+    const fittingMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3, metalness: 0.8 });
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.5, metalness: 0.6 });
+
+    const pts3 = obj.points.map(p => new THREE.Vector3(p.x / 1000, yM, p.y / 1000));
+    const nPts = pts3.length;
+    const trimStart = new Array(nPts - 1).fill(0);
+    const trimEnd = new Array(nPts - 1).fill(0);
+
+    // 1. 轉彎節點自動生成水平斜接彎頭組件 (Horizontal Mitred Elbow Fitting)
+    for (let i = 1; i < nPts - 1; i++) {
+      const pPrev = pts3[i - 1], pCurr = pts3[i], pNext = pts3[i + 1];
+      const vIn = new THREE.Vector3().subVectors(pCurr, pPrev);
+      const vOut = new THREE.Vector3().subVectors(pNext, pCurr);
+      const lIn = vIn.length(), lOut = vOut.length();
+      if (lIn < 0.05 || lOut < 0.05) continue;
+      vIn.normalize(); vOut.normalize();
+      if (vIn.dot(vOut) > 0.98) continue;
+
+      const trim = Math.min(Math.min(lIn, lOut) * 0.42, wM * 0.72);
+      trimEnd[i - 1] = trim;
+      trimStart[i] = trim;
+
+      const pIn = pCurr.clone().addScaledVector(vIn, -trim);
+      const pOut = pCurr.clone().addScaledVector(vOut, trim);
+      const nIn = new THREE.Vector3(-vIn.z, 0, vIn.x);
+      const nOut = new THREE.Vector3(-vOut.z, 0, vOut.x);
+      const halfW = wM / 2;
+
+      // 彎頭斜切段（以二次貝茲曲線等分為 4 段細分形成滑順水平彎頭）
+      const curve = new THREE.QuadraticBezierCurve3(pIn, pCurr, pOut);
+      const subN = 4;
+      for (let s = 0; s < subN; s++) {
+        const a = curve.getPoint(s / subN);
+        const b = curve.getPoint((s + 1) / subN);
+        const segD = new THREE.Vector3().subVectors(b, a);
+        const segL = segD.length();
+        if (segL < 0.01) continue;
+        const sg = new THREE.Group();
+        sg.position.copy(a).lerp(b, 0.5);
+        sg.rotation.y = Math.atan2(segD.x, segD.z);
+
+        const sGeo = new THREE.BoxGeometry(wallT * 1.2, hM, segL + 0.04);
+        const lRail = new THREE.Mesh(sGeo, railMat);
+        lRail.position.set(-halfW + wallT / 2, 0, 0);
+        const rRail = new THREE.Mesh(sGeo, railMat);
+        rRail.position.set(halfW - wallT / 2, 0, 0);
+        const bot = new THREE.Mesh(new THREE.BoxGeometry(wM, wallT, segL + 0.02), baseMat);
+        bot.position.set(0, -hM / 2 + wallT / 2, 0);
+        sg.add(lRail, rRail, bot);
+        trayGroup.add(sg);
+      }
+
+      // 彎頭兩端金屬連接壓片（Coupler Plate）
+      [ { pos: pIn, dir: vIn }, { pos: pOut, dir: vOut } ].forEach(end => {
+        const coupler = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.02, hM + 0.01, 0.035), fittingMat);
+        coupler.position.copy(end.pos);
+        coupler.rotation.y = Math.atan2(end.dir.x, end.dir.z);
+        trayGroup.add(coupler);
+      });
+    }
+
+    // 2. 退縮後的直線橋架段
+    for (let i = 0; i < nPts - 1; i++) {
+      const p1 = pts3[i], p2 = pts3[i + 1];
+      const dir = new THREE.Vector3().subVectors(p2, p1);
+      const fullLen = dir.length();
+      if (fullLen < 0.01) continue;
+      dir.normalize();
+
+      const sPt = p1.clone().addScaledVector(dir, trimStart[i]);
+      const ePt = p2.clone().addScaledVector(dir, -trimEnd[i]);
+      const len = sPt.distanceTo(ePt);
+      if (len < 0.01) continue;
+
+      const segGroup = new THREE.Group();
+      segGroup.position.copy(sPt).lerp(ePt, 0.5);
+      segGroup.rotation.y = Math.atan2(dir.x, dir.z);
+
+      const sideGeo = new THREE.BoxGeometry(wallT, hM, len);
+      const leftRail = new THREE.Mesh(sideGeo, railMat);
+      leftRail.position.set(-wM / 2 + wallT / 2, 0, 0);
+      leftRail.castShadow = true; leftRail.receiveShadow = true;
+
+      const rightRail = new THREE.Mesh(sideGeo, railMat);
+      rightRail.position.set(wM / 2 - wallT / 2, 0, 0);
+      rightRail.castShadow = true; rightRail.receiveShadow = true;
+
+      segGroup.add(leftRail, rightRail);
+
+      if (obj.trayType === 'solid') {
+        const botGeo = new THREE.BoxGeometry(wM, wallT, len);
+        const botMesh = new THREE.Mesh(botGeo, baseMat);
+        botMesh.position.set(0, -hM / 2 + wallT / 2, 0);
+        botMesh.receiveShadow = true;
+        segGroup.add(botMesh);
+      } else {
+        const rungStep = 0.35;
+        const count = Math.max(1, Math.floor(len / rungStep));
+        const rungGeo = new THREE.BoxGeometry(wM - wallT * 2, wallT, 0.03);
+        for (let k = 0; k <= count; k++) {
+          const rz = -len / 2 + (k / count) * len;
+          const rung = new THREE.Mesh(rungGeo, baseMat);
+          rung.position.set(0, -hM / 2 + wallT / 2, rz);
+          segGroup.add(rung);
+        }
+      }
+      trayGroup.add(segGroup);
+    }
+
+    _scene3.add(trayGroup);
+    _meshes.push(trayGroup);
+    _pipes3.push(trayGroup);
+  }
+
+
+
+  // ── 標籤 3D 浮動銘牌 (Crisp High-DPI Billboard Badges) ──
+  function _addLabel3D(obj, x, y, z, layerName) {
+    const meta = TYPE_BADGE[obj.type] || { badge: obj.type, color: '#38bdf8', isKey: true };
+    const labelText = obj.label ? `[${meta.badge}] ${obj.label}` : `[${meta.badge}]`;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 256; canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    
+    // 背景深色圓角銘牌
+    ctx.fillStyle = 'rgba(8, 14, 26, 0.88)';
+    ctx.strokeStyle = meta.color;
+    ctx.lineWidth = 3;
+    
+    const rx = 4, ry = 4, rw = 248, rh = 56, rad = 10;
+    ctx.beginPath();
+    ctx.moveTo(rx + rad, ry);
+    ctx.lineTo(rx + rw - rad, ry);
+    ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + rad);
+    ctx.lineTo(rx + rw, ry + rh - rad);
+    ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - rad, ry + rh);
+    ctx.lineTo(rx + rad, ry + rh);
+    ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - rad);
+    ctx.lineTo(rx, ry + rad);
+    ctx.quadraticCurveTo(rx, ry, rx + rad, ry);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 類別鮮豔色彩立體邊條
+    ctx.fillStyle = meta.color;
+    ctx.fillRect(8, 12, 6, 40);
+
+    // 文字
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 22px "Noto Sans TC", "Microsoft JhengHei", "Segoe UI", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(labelText, 24, 32);
+
+    // 鎖定物件：右側畫鎖頭圖形（不用 emoji）
+    if (typeof isObjectLocked === 'function' && isObjectLocked(obj)) {
+      ctx.strokeStyle = '#E0B97F';
+      ctx.fillStyle = '#E0B97F';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(232, 26, 7, Math.PI, 0);
+      ctx.stroke();
+      ctx.fillRect(222, 26, 20, 16);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.minFilter = THREE.LinearFilter;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y, z);
+    sprite.scale.set(1.2, 0.3, 1);
+    sprite.center.set(0.5, 0); // 錨點在底部中心，端正浮在設備頂部上方
+    sprite.userData = { layer: layerName, originY: y, isKey: meta.isKey, objId: obj.id };
+
+    // 依當前 _labelMode 設定初始可見度
+    if (_labelMode === 'none') {
+      sprite.visible = false;
+    } else if (_labelMode === 'key') {
+      sprite.visible = meta.isKey;
+    } else {
+      sprite.visible = true;
+    }
+    
+    _scene3.add(sprite);
+    _labels3d.push(sprite);
+    // 不加入 _meshes，避免干擾滑鼠點擊開門與設備選取
+  }
+
+  function _applyLabelMode() {
+    _labels3d.forEach(s => {
+      if (_labelMode === 'none') {
+        s.visible = false;
+      } else if (_labelMode === 'key') {
+        s.visible = !!s.userData.isKey;
+      } else {
+        s.visible = true;
+      }
+    });
+  }
+
+  function cycleLabelMode() {
+    if (_labelMode === 'all') {
+      _labelMode = 'key';
+    } else if (_labelMode === 'key') {
+      _labelMode = 'none';
+    } else {
+      _labelMode = 'all';
+    }
+    _applyLabelMode();
+    _updateLabelButtonUi();
+  }
+
+  function _updateLabelButtonUi() {
+    const el = document.getElementById('label_mode_text');
+    if (el) {
+      if (_labelMode === 'all') el.textContent = '標籤：全部顯示';
+      else if (_labelMode === 'key') el.textContent = '標籤：主要機組';
+      else el.textContent = '標籤：已隱藏';
+    }
+  }
+
+  // ── 3D 滑鼠點擊事件 (Raycaster 開門) ──
+  function _on3DClick(e) {
+    const rect = _renderer.domElement.getBoundingClientRect();
+    mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    raycaster.setFromCamera(mouse, _camera);
+    const intersects = raycaster.intersectObjects(_meshes, true);
+    
+    if (intersects.length > 0) {
+      let p = intersects[0].object;
+      while (p && !p.userData.objId) {
+        p = p.parent;
+      }
+      if (p && p.userData.objId) {
+        const obj = _state.objects.find(o => sameId(o.id, p.userData.objId));
+        if (obj && obj.type === 'rack') {
+          obj.doorOpen = !obj.doorOpen;
+        }
+      }
+    }
+  }
+
+  // ── 3D 滑鼠懸停即時檢驗 HUD 與高亮框 (Zero-Overhead Throttled Raycaster) ──
+  function _on3DPointerMove(e) {
+    if (_hoverThrottled) return;
+    _hoverThrottled = true;
+    requestAnimationFrame(() => {
+      _hoverThrottled = false;
+      _handleHover(e);
+    });
+  }
+
+  function _on3DPointerLeave() {
+    if (_hoverBoxHelper) _hoverBoxHelper.visible = false;
+    const card = document.getElementById('three-hover-card');
+    if (card) card.style.display = 'none';
+  }
+
+  function _handleHover(e) {
+    const card = document.getElementById('three-hover-card');
+    if (!_renderer || !_camera || !_scene3) {
+      if (card) card.style.display = 'none';
+      return;
+    }
+
+    const rect = _renderer.domElement.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+      _on3DPointerLeave();
+      return;
+    }
+
+    mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    raycaster.setFromCamera(mouse, _camera);
+    const intersects = raycaster.intersectObjects(_meshes, true);
+
+    if (intersects.length > 0) {
+      let p = intersects[0].object;
+      while (p && !p.userData.objId && p.parent && p.parent !== _scene3) {
+        p = p.parent;
+      }
+
+      if (p && p.userData.objId) {
+        const objId = p.userData.objId;
+        const obj = _state?.objects?.find(o => sameId(o.id, objId));
+        if (obj) {
+          // 找出最外層設備容器群組以計算外包圍盒
+          let rootGroup = p;
+          while (rootGroup.parent && rootGroup.parent !== _scene3) {
+            rootGroup = rootGroup.parent;
+          }
+
+          if (_hoverBoxHelper) {
+            _hoverBoxHelper.box.setFromObject(rootGroup);
+            _hoverBoxHelper.visible = true;
+          }
+
+          if (card) {
+            const meta = TYPE_BADGE[obj.type] || { badge: obj.type, cat: '通用設備', color: '#38bdf8' };
+            const def = (typeof getObjDef === 'function') ? getObjDef(obj.type) : null;
+            const typeLabel = def?.label || meta.badge;
+
+            // 產生關鍵工程規格字串
+            let specHtml = '';
+            if (obj.type === 'cooling_tower') {
+              const rt = ((obj.kw || 1200) / 3.517).toFixed(0);
+              specHtml = `
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">排熱容量:</span><span style="font-variant-numeric:tabular-nums; color:#38bdf8; font-weight:bold;">${obj.kw || 1200} kW (${rt} RT)</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">水流量:</span><span style="font-variant-numeric:tabular-nums; color:#e2e8f0;">${obj.flowM3h || 210} m³/h</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">風機馬力:</span><span style="font-variant-numeric:tabular-nums; color:#e2e8f0;">${obj.fanKw || 15} kW</span></div>
+              `;
+            } else if (obj.type === 'pump_station') {
+              const pumpLabels = { chwp_p: '冰水一次泵', chwp_s: '冰水二次泵', cwp: '冷卻水泵', tcs: 'TCS二次側泵' };
+              const ptName = pumpLabels[obj.pumpType] || '循環泵';
+              const totalKw = ((obj.motorKw || 18.5) * (obj.pumps || 1)).toFixed(1);
+              specHtml = `
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">泵浦型式:</span><span style="color:#7dd3fc; font-weight:bold;">${ptName} (${obj.pumps || 1} 台)</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">額定總流量:</span><span style="font-variant-numeric:tabular-nums; color:#38bdf8; font-weight:bold;">${obj.flowM3h || 160} m³/h</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">揚程 / 馬達:</span><span style="font-variant-numeric:tabular-nums; color:#e2e8f0;">${obj.headM || 28} m / ${totalKw} kW</span></div>
+              `;
+            } else if (obj.type === 'plate_hex') {
+              const hexLabels = { free_cool: '水側自然冷卻', isolation: '系統隔離換熱', heat_recovery: '廢熱回收' };
+              specHtml = `
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">應用型式:</span><span style="color:#34d399; font-weight:bold;">${hexLabels[obj.hexType] || '板式換熱'}</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">換熱容量:</span><span style="font-variant-numeric:tabular-nums; color:#6ee7b7; font-weight:bold;">${obj.kw || 1000} kW</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">水阻壓降:</span><span style="font-variant-numeric:tabular-nums; color:#e2e8f0;">${obj.dpKpa || 45} kPa</span></div>
+              `;
+            } else if (obj.type === 'buffer_tank') {
+              const tankLabels = { chw_tes: '冰水應急蓄冷槽', cdu_buffer: 'CDU二次側緩衝', expansion: '定壓膨脹水箱' };
+              specHtml = `
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">槽體用途:</span><span style="color:#38bdf8; font-weight:bold;">${tankLabels[obj.tankType] || '蓄冷緩衝槽'}</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">有效蓄冷容積:</span><span style="font-variant-numeric:tabular-nums; color:#7dd3fc; font-weight:bold;">${obj.volumeM3 || 15} m³</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">應急維持時間:</span><span style="font-variant-numeric:tabular-nums; color:#fbbf24; font-weight:bold;">${obj.rideThroughMin || 10} 分鐘</span></div>
+              `;
+            } else if (obj.type === 'chiller') {
+              specHtml = `
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">額定冷量:</span><span style="font-variant-numeric:tabular-nums; color:#60a5fa; font-weight:bold;">${obj.kw || 1000} kW</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">能效 COP:</span><span style="font-variant-numeric:tabular-nums; color:#34d399; font-weight:bold;">${obj.cop || 3.2}</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">壓縮機電功率:</span><span style="font-variant-numeric:tabular-nums; color:#e2e8f0;">${Math.round((obj.kw || 1000) / (obj.cop || 3.2))} kW</span></div>
+              `;
+            } else if (obj.type === 'drycooler') {
+              specHtml = `
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">排熱容量:</span><span style="font-variant-numeric:tabular-nums; color:#2dd4bf; font-weight:bold;">${obj.kw || 800} kW</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">頂置風扇群:</span><span style="font-variant-numeric:tabular-nums; color:#e2e8f0;">${obj.fanCount || 8} 具</span></div>
+              `;
+            } else if (obj.type === 'rack' || obj.type === 'netrack') {
+              const coolName = obj.cooling === 'liquid' ? '液冷' : obj.cooling === 'hybrid' ? '混合' : '氣冷';
+              specHtml = `
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">IT 設計功耗:</span><span style="font-variant-numeric:tabular-nums; color:#fb923c; font-weight:bold;">${rackKw(obj)} kW</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">冷卻模式:</span><span style="color:#e2e8f0;">${coolName}</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">機架規格:</span><span style="font-variant-numeric:tabular-nums; color:#94a3b8;">${obj.u || 42}U · ${obj.w}x${obj.d}mm</span></div>
+              `;
+            } else if (obj.type === 'cdu') {
+              specHtml = `
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">額定冷量:</span><span style="font-variant-numeric:tabular-nums; color:#c084fc; font-weight:bold;">${obj.kw || 800} kW</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">二次側供回溫:</span><span style="font-variant-numeric:tabular-nums; color:#e2e8f0;">${obj.supplyT || 45}°C → ${obj.returnT || 55}°C</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">冷卻介質:</span><span style="color:#e2e8f0;">${obj.coolant === 'water' ? '純水' : 'PG25%'}</span></div>
+              `;
+            } else if (obj.type === 'crac' || obj.type === 'fanwall' || obj.type === 'inrow' || obj.type === 'sidecar') {
+              const defKw = obj.type === 'fanwall' ? 150 : 30;
+              specHtml = `
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">空冷容量:</span><span style="font-variant-numeric:tabular-nums; color:#22d3ee; font-weight:bold;">${obj.kw || defKw} kW</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">送風型式:</span><span style="color:#e2e8f0;">${obj.c_type || 'downflow'}</span></div>
+              `;
+            } else if (obj.type === 'ups' || obj.type === 'battery' || obj.type === 'pdu') {
+              specHtml = `
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">額定容量:</span><span style="font-variant-numeric:tabular-nums; color:#fbbf24; font-weight:bold;">${obj.kva || 200} kVA</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">備援維持:</span><span style="font-variant-numeric:tabular-nums; color:#e2e8f0;">${obj.backupMin || 15} 分鐘</span></div>
+              `;
+            } else if (obj.type === 'genset' || obj.type === 'transformer') {
+              specHtml = `
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">供電容量:</span><span style="font-variant-numeric:tabular-nums; color:#f97316; font-weight:bold;">${obj.kva || 2000} kVA</span></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#94a3b8;">系統用途:</span><span style="color:#e2e8f0;">應急主備電源</span></div>
+              `;
+            }
+
+            const hMm = obj.h || OBJ_HEIGHT[obj.type] || 2000;
+            const roomTxt = obj.room ? ` · 房: ${obj.room}` : '';
+            const floorTxt = obj.floor != null ? `樓層: ${obj.floor}F${roomTxt}` : '';
+
+            card.innerHTML = `
+              <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.12); margin-bottom:8px;">
+                <div style="display:flex; align-items:center; gap:6px; font-weight:bold; font-size:13px;">
+                  
+                  <span style="color:${meta.color};">${typeLabel}</span>
+                  <span style="color:#94a3b8; font-size:11px; font-weight:normal; font-variant-numeric:tabular-nums;">#${obj.label || obj.id}</span>
+                </div>
+                <span style="padding:2px 6px; border-radius:4px; font-size:10px; font-weight:bold; background:${meta.color}22; color:${meta.color}; border:1px solid ${meta.color}55;">${meta.cat}</span>
+              </div>
+              <div style="display:flex; flex-direction:column; gap:4px; font-size:12px;">
+                ${specHtml}
+                <div style="padding-top:6px; margin-top:4px; border-top:1px solid rgba(255,255,255,0.06); font-size:11px; color:#94a3b8; display:flex; justify-content:space-between;">
+                  <span>外觀: ${obj.w}×${obj.d}×${hMm} mm</span>
+                  <span>${floorTxt}</span>
+                </div>
+              </div>
+            `;
+
+            card.style.display = 'block';
+            const cardW = 260, cardH = 150;
+            const posX = (e.clientX + cardW + 20 > window.innerWidth) ? (e.clientX - cardW - 16) : (e.clientX + 16);
+            const posY = (e.clientY + cardH + 20 > window.innerHeight) ? (e.clientY - cardH - 16) : (e.clientY + 16);
+            card.style.left = `${Math.max(10, posX)}px`;
+            card.style.top = `${Math.max(10, posY)}px`;
+            return;
+          }
+        }
+      }
+    }
+
+    _on3DPointerLeave();
+  }
+
+  const raycaster = new THREE.Raycaster();
+  const mouse = new THREE.Vector2();
+
+  // ── 動畫渲染迴圈 ──────────────────────────────────
+  // FPS 計數：每約 500ms 更新一次顯示，避免每 frame 都寫 DOM（P5-1 驗收用）
+  function _updateFps() {
+    _fpsFrames++;
+    const now = performance.now();
+    if (!_fpsLastT) _fpsLastT = now;
+    const elapsed = now - _fpsLastT;
+    if (elapsed >= 500) {
+      _fpsValue = Math.round((_fpsFrames * 1000) / elapsed);
+      _fpsFrames = 0;
+      _fpsLastT = now;
+      const badge = document.getElementById('fps-badge');
+      if (badge) {
+        badge.textContent = `${_fpsValue} FPS${_useInstancing ? '（實例化模式）' : ''}`;
+        badge.style.color = _fpsValue >= 30 ? '#4ade80' : (_fpsValue >= 15 ? '#facc15' : '#f87171');
+      }
+    }
+  }
+
+  function _animate() {
+    if (!_renderer || !_animateActive) return;
+    _frameId = requestAnimationFrame(_animate);
+
+    _updateFps();
+
+    if (typeof TWEEN !== 'undefined') TWEEN.update();
+    _controls.update();
+
+    // 旋轉 Fanwall/Chiller/Drycooler 的風扇（繞 Z 軸 = 面朝外旋轉）
+    _fans3d.forEach(fan => {
+      fan.rotation.z += 0.15;
+    });
+
+    // 伺服器機櫃微動畫
+    _racks3d.forEach(r => {
+      // 鉸鏈平滑 Lerp 插值
+      const targetRot = r.obj.doorOpen ? -Math.PI * 0.65 : 0;
+      r.hinge.rotation.y = THREE.MathUtils.lerp(r.hinge.rotation.y, targetRot, 0.12);
+
+      // 隨機閃爍 LED 燈
+      r.leds.forEach(led => {
+          if (Math.random() > 0.93) led.visible = !led.visible;
+        });
+    });
+
+
+    _renderer.render(_scene3, _camera);
+  }
+
+  // ── Resize ──
+  function _onResize() {
+    const container = document.getElementById('three_target');
+    if (!container || !_renderer) return;
+    const rect = container.getBoundingClientRect();
+    const W = Math.floor(rect.width);
+    const H = Math.floor(rect.height);
+    if (!W || !H) return;
+    _camera.aspect = W / H;
+    _camera.updateProjectionMatrix();
+    _renderer.setSize(W, H);
+  }
+
+  // ── 3D 視角按鈕控制 ────────────────────────────────
+  function setCamera(view) {
+    if (!_camera || !_controls) return;
+    const fit = _calcCameraFit();
+
+    const views = {
+      overview: { pos: fit.overviewPos, target: fit.overviewTarget },
+      front:    { pos: fit.frontPos,    target: fit.frontTarget },
+      top:      { pos: fit.topPos,      target: fit.topTarget },
+    };
+    const v = views[view] || views.overview;
+
+    // 清除舊的 active 樣式
+    ['overview', 'front', 'top'].forEach(k => {
+      const el = document.getElementById('cam_' + k);
+      if (el) el.classList.toggle('active', k === view);
+    });
+
+    // 平滑移動相機
+    new TWEEN.Tween(_camera.position).to({ x: v.pos[0], y: v.pos[1], z: v.pos[2] }, 1000)
+      .easing(TWEEN.Easing.Cubic.Out).start();
+    new TWEEN.Tween(_controls.target).to({ x: v.target[0], y: v.target[1], z: v.target[2] }, 1000)
+      .easing(TWEEN.Easing.Cubic.Out).start();
+  }
+
+  // ── 聚焦指定物件（含多節點管線/橋架與樓層高度偏移） ──
+  function focusObjects(ids, immediate = false) {
+    if (!_camera || !_controls || !ids || !ids.length) return;
+    const idSet = new Set(ids.map(String));
+    const targets = (_state.objects || []).filter(o => idSet.has(String(o.id)));
+    if (!targets.length) return;
+
+    let xMin = Infinity, xMax = -Infinity;
+    let yMin = Infinity, yMax = -Infinity;
+    let zMin = Infinity, zMax = -Infinity;
+
+    targets.forEach(o => {
+      const flY = _floorYOffset[o.floor ?? 0] ?? 0;
+      const elevM = (o.elevation != null) ? (o.elevation / 1000) : ((o.type === 'pipe' || o.type === 'cable_tray') ? 2.4 : 0);
+
+      if ((o.type === 'pipe' || o.type === 'cable_tray') && Array.isArray(o.points) && o.points.length > 0) {
+        o.points.forEach(pt => {
+          const px = pt.x / 1000, pz = pt.y / 1000;
+          xMin = Math.min(xMin, px); xMax = Math.max(xMax, px);
+          zMin = Math.min(zMin, pz); zMax = Math.max(zMax, pz);
+        });
+        const hM = (o.h || 200) / 1000;
+        yMin = Math.min(yMin, flY + elevM);
+        yMax = Math.max(yMax, flY + elevM + hM);
+      } else {
+        const x = o.x / 1000, z = o.y / 1000;
+        const w = (o.w || 600) / 1000, d = (o.d || 1200) / 1000;
+        const h = (o.h || OBJ_HEIGHT[o.type] || 2000) / 1000;
+        xMin = Math.min(xMin, x - w / 2); xMax = Math.max(xMax, x + w / 2);
+        zMin = Math.min(zMin, z - d / 2); zMax = Math.max(zMax, z + d / 2);
+        yMin = Math.min(yMin, flY + elevM); yMax = Math.max(yMax, flY + elevM + h);
+      }
+    });
+
+    if (!isFinite(xMin)) return;
+    const cx = (xMin + xMax) / 2;
+    const cy = (yMin + yMax) / 2;
+    const cz = (zMin + zMax) / 2;
+    const span = Math.sqrt((xMax - xMin) ** 2 + (yMax - yMin) ** 2 + (zMax - zMin) ** 2);
+    const dist = Math.max(4.5, Math.min(18, span * 1.25));
+
+    const pos = [cx + dist * 0.65, cy + Math.max(2.2, dist * 0.55), cz + dist * 0.85];
+    const tgt = [cx, cy, cz];
+
+    if (immediate) {
+      _camera.position.set(pos[0], pos[1], pos[2]);
+      _controls.target.set(tgt[0], tgt[1], tgt[2]);
+      _camera.lookAt(tgt[0], tgt[1], tgt[2]);
+      _controls.update();
+    } else {
+      new TWEEN.Tween(_camera.position).to({ x: pos[0], y: pos[1], z: pos[2] }, 800)
+        .easing(TWEEN.Easing.Cubic.Out).start();
+      new TWEEN.Tween(_controls.target).to({ x: tgt[0], y: tgt[1], z: tgt[2] }, 800)
+        .easing(TWEEN.Easing.Cubic.Out).start();
+    }
+  }
+
+  // ── 自訂相機書籤 ×3（P5-4）：存 localStorage，左鍵套用／右鍵儲存目前視角 ──
+  function saveCameraBookmark(slot) {
+    if (!_camera || !_controls) return;
+    const data = {
+      pos: [_camera.position.x, _camera.position.y, _camera.position.z],
+      target: [_controls.target.x, _controls.target.y, _controls.target.z],
+    };
+    localStorage.setItem(`dctwin:camBookmark:${slot}`, JSON.stringify(data));
+    if (typeof Toast !== 'undefined') Toast.show(`已儲存目前視角到書籤 ${slot}`, 'success');
+  }
+
+  function recallCameraBookmark(slot) {
+    const raw = localStorage.getItem(`dctwin:camBookmark:${slot}`);
+    if (!raw) {
+      if (typeof Toast !== 'undefined') Toast.show(`書籤 ${slot} 尚未儲存視角（在按鈕上按右鍵可儲存目前視角）`, 'info');
+      return;
+    }
+    if (!_camera || !_controls) return;
+    const data = JSON.parse(raw);
+    new TWEEN.Tween(_camera.position).to({ x: data.pos[0], y: data.pos[1], z: data.pos[2] }, 1000)
+      .easing(TWEEN.Easing.Cubic.Out).start();
+    new TWEEN.Tween(_controls.target).to({ x: data.target[0], y: data.target[1], z: data.target[2] }, 1000)
+      .easing(TWEEN.Easing.Cubic.Out).start();
+  }
+
+
+  // ── 天花板層開關（P5-3）：隱藏時只看設備層，顯示時可看到 busduct 等
+  // 高架管線槽架抬到天花板夾層（見 _addBusduct3D / _addRoomLayers 的 'ceiling' 標記）
+  function toggleCeilingLayer() {
+    _ceilingVisible = !_ceilingVisible;
+    if (_scene3) {
+      _scene3.traverse(o => {
+        if (o.userData && o.userData.layer === 'ceiling') o.visible = _ceilingVisible;
+      });
+    }
+    const btn = document.getElementById('btn_ceiling_layer');
+    if (btn) btn.classList.toggle('active', _ceilingVisible);
+  }
+
+
+  function stopSim() {
+    _animateActive = false;
+    if (_frameId) cancelAnimationFrame(_frameId);
+    if (_renderer) _renderer.dispose();
+  }
+
+  // ── 3D 視圖截圖（P4-4） ────────────────────────────
+  function screenshot() {
+    if (!_renderer || !_scene3 || !_camera) return;
+    _renderer.render(_scene3, _camera); // 截圖前先強制畫一次最新畫面，暫停中也能拿到正確畫面
+    const dataUrl = _renderer.domElement.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    const meta = (typeof ProjectManager !== 'undefined') ? ProjectManager.getCurrentMeta() : null;
+    const name = (meta?.name || 'dc-layout').replace(/[<>:"/\\|?*\x00-\x1F]+/g, '_').trim() || 'dc-layout';
+    a.download = `${name}-3D-${Date.now()}.png`;
+    a.click();
+    if (typeof Toast !== 'undefined') Toast.show('3D 視圖截圖已匯出', 'success');
+  }
+
+  function setSelectedFloor(val) {
+    _selectedFloor = val === 'all' ? 'all' : parseInt(val, 10);
+    build();
+  }
+
+  function setClipping(axis, value, active = false) {
+    // 全景模式：強制關閉剖切，確保 3D 數位孿生始終維持完整全景呈現
+    _clippingActive = { x: false, y: false, z: false };
+    if (_renderer) {
+      _renderer.clippingPlanes = [];
+      _renderer.localClippingEnabled = false;
+    }
+  }
+
+  function setVisualMode(mode) {
+    _visualMode = mode;
+    const isWire = (mode === 'wireframe');
+    _meshes.forEach(m => {
+      if (m.material) {
+        if (Array.isArray(m.material)) m.material.forEach(mat => mat.wireframe = isWire);
+        else m.material.wireframe = isWire;
+      }
+    });
+  }
+
+  function dispose() {
+    stopSim();
+    _on3DPointerLeave();
+    if (_renderer && _renderer.domElement) {
+      _renderer.domElement.removeEventListener('click', _on3DClick);
+      _renderer.domElement.removeEventListener('pointermove', _on3DPointerMove);
+      _renderer.domElement.removeEventListener('pointerleave', _on3DPointerLeave);
+    }
+    if (_hoverBoxHelper) {
+      _hoverBoxHelper = null;
+    }
+    if (_scene3) _clearSceneRecursively(_scene3);
+    if (_controls && _controls.dispose) {
+      _controls.dispose();
+      _controls = null;
+    }
+    _camera = null;
+    if (_renderer) {
+      _renderer.dispose();
+      _renderer = null;
+    }
+  }
+
+
+  function pauseAnimation() {
+    _animateActive = false;
+    if (_frameId) {
+      cancelAnimationFrame(_frameId);
+      _frameId = null;
+    }
+  }
+
+  function resumeAnimation() {
+    if (!_animateActive && _renderer && _scene3) {
+      _animateActive = true;
+      _animate();
+    }
+  }
+
+  return {
+    init, build, setCamera, resetCamera: () => setCamera('overview'), focusObjects, stopSim, screenshot,
+    toggleCeilingLayer, cycleLabelMode, saveCameraBookmark, recallCameraBookmark, setSelectedFloor,
+    setClipping, setVisualMode, dispose,
+    pauseAnimation, resumeAnimation,
+    getCamera: () => _camera, getControls: () => _controls,
+  };
+
+})();

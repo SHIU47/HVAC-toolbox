@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>資料中心設計平台</title>
+<link rel="icon" type="image/x-icon" href="./assets/icon.ico">
+<!-- EXE 打包（Electron）用：Tailwind/Three.js/OrbitControls/Tween.js 全部改成
+     vendor/ 目錄下的本機檔案，離線也能跑。Phosphor Icons 也已改為 vendor/phosphor
+     本機字型（程式只用到 ph / ph-bold / ph-fill；要用其他字重需另外補檔）。 -->
+<script src="./vendor/tailwind.js"></script>
+<!-- 圖示：V1.2 起改為內嵌 SVG（js/icons.js，由 tools/build_icons.js 從 vendor/phosphor 字型抽出，MIT） -->
+<script src="./vendor/three.min.js"></script>
+<script src="./vendor/OrbitControls.js"></script>
+<script src="./vendor/tween.umd.js"></script>
+<script>
+tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      // V1.2：色系對齊 VS Code「2026 Dark」——slate 改中性灰，藍系收斂成單一強調色
+      colors: {
+        dc: { 950:'#121314', 900:'#191a1b', 800:'#1f2021', 700:'#2a2b2c', 600:'#3c3d3e' },
+        acc: { 500:'#3994bc', 400:'#4fa3cb', 300:'#8cc4de' },
+        slate: { 50:'#f2f2f2', 100:'#e6e6e6', 200:'#d6d6d6', 300:'#cccccc', 400:'#a6a6a6', 500:'#8c8c8c', 600:'#5a5b5c', 700:'#3c3d3e', 800:'#2a2b2c', 900:'#1f2021', 950:'#191a1b' },
+        sky:  { 300:'#8cc4de', 400:'#4fa3cb', 500:'#3994bc', 600:'#297aa0', 700:'#22688a', 800:'#1c5470', 900:'#173f52', 950:'#102c3a' },
+        blue: { 300:'#8cc4de', 400:'#4fa3cb', 500:'#3994bc', 600:'#297aa0', 700:'#22688a', 800:'#1c5470', 900:'#173f52', 950:'#102c3a' },
+        cyan: { 300:'#8cc4de', 400:'#4fa3cb', 500:'#3994bc', 600:'#297aa0', 700:'#22688a', 800:'#1c5470', 900:'#173f52', 950:'#102c3a' },
+      }
+    }
+  }
+}
+</script>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body class="bg-dc-950 text-slate-100 overflow-hidden select-none">
+
+<!-- ══════════════════════════════════════════
+     場景選擇器 Modal（開場畫面）
+     ══════════════════════════════════════════ -->
+<div id="scene-selector" class="scene-selector-overlay">
+  <div class="home">
+
+    <header class="home-header">
+      <h1 class="home-title">資料中心設計平台</h1>
+      <p class="home-sub">設備佈局 · 剖面 · 3D 檢視　<span class="home-ver">V1.2</span></p>
+    </header>
+
+    <div class="home-cols">
+      <!-- 左欄：開始＋最近專案 -->
+      <div class="home-main">
+
+        <!-- 目前專案（從工作區回首頁時顯示） -->
+        <div id="home-resume" class="home-resume hidden">
+          <div class="home-resume-info">
+            <span class="home-label">目前專案</span>
+            <span id="home-resume-name" class="home-resume-name"></span>
+          </div>
+          <button class="home-btn home-btn--primary" onclick="ProjectManager.resumeCurrent()"><i class="ph ph-arrow-right"></i> 繼續編輯</button>
+        </div>
+
+        <section class="home-section">
+          <h2 class="home-h2">開始</h2>
+          <!-- 新建專案（scene-card 保留 data-scene 給 SceneSelector 使用） -->
+          <div class="home-new scene-card" data-scene="datacenter">
+            <div class="home-new-head">
+              <i class="ph ph-file-plus"></i>
+              <span>新建專案</span>
+            </div>
+            <div class="home-new-body">
+              <div class="home-size">
+                <label>長<input type="number" id="dc-length" value="100" min="20" max="300" step="5"><span>m</span></label>
+                <span class="home-times">×</span>
+                <label>寬<input type="number" id="dc-width" value="100" min="20" max="300" step="5"><span>m</span></label>
+                <button id="start-btn" class="home-btn home-btn--primary" onclick="SceneSelector.start()">建立</button>
+              </div>
+              <div class="home-presets">
+                <span class="home-label">常用尺寸</span>
+                <button class="home-chip" onclick="SceneSelector.preset(30, 20)">30 × 20 m</button>
+                <button class="home-chip" onclick="SceneSelector.preset(60, 40)">60 × 40 m</button>
+                <button class="home-chip" onclick="SceneSelector.preset(100, 100)">100 × 100 m</button>
+                <button class="home-chip" onclick="SceneSelector.preset(150, 80)">150 × 80 m</button>
+              </div>
+            </div>
+          </div>
+          <button class="home-link" onclick="ProjectManager.openProjectPicker()">
+            <i class="ph ph-folder-open"></i><span>開啟專案檔…</span><span class="home-kbd">Ctrl+O</span>
+          </button>
+        </section>
+
+        <!-- 最近專案（自動儲存快照；無資料時隱藏） -->
+        <section id="recent-projects-panel" class="home-section recent-projects-panel hidden">
+          <h2 class="home-h2">最近專案</h2>
+          <div id="recent-projects-list" class="recent-grid"></div>
+          <p class="home-note">最近專案是瀏覽器裡的自動儲存快照；要長期保存或給別人，請用「檔案 → 儲存」存成 .json。</p>
+        </section>
+      </div>
+
+      <!-- 右欄：操作說明 -->
+      <aside class="home-side">
+        <section class="home-section">
+          <h2 class="home-h2">常用操作</h2>
+          <dl class="home-keys">
+            <dt>從左側設備庫拖到畫布</dt><dd>放置設備</dd>
+            <dt><kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>指令面板</dd>
+            <dt><kbd>S</kbd></dt><dd>選取工具</dd>
+            <dt><kbd>C</kbd></dt><dd>剖面線</dd>
+            <dt><kbd>P</kbd></dt><dd>畫管路</dd>
+            <dt><kbd>R</kbd></dt><dd>旋轉 90°</dd>
+            <dt><kbd>L</kbd></dt><dd>鎖定／解鎖</dd>
+            <dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>儲存</dd>
+            <dt><kbd>?</kbd></dt><dd>全部快捷鍵</dd>
+          </dl>
+        </section>
+        <section class="home-section">
+          <h2 class="home-h2">V1.2 更新</h2>
+          <ul class="home-list">
+            <li>專案可改名，存檔檔名就是專案名稱</li>
+            <li>自動儲存容量加大，存不了會提示</li>
+            <li>鎖定規則統一：可選取、不可移動或改尺寸</li>
+            <li>介面改為深色中性灰，圖示改用 SVG</li>
+          </ul>
+        </section>
+      </aside>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     主 App Shell（場景選擇後顯示）
+     ══════════════════════════════════════════ -->
+<div id="app-shell" class="app-shell hidden">
+
+  <!-- Top Bar -->
+  <header class="topbar flex-shrink-0">
+    <div class="flex items-center gap-1.5" id="project-menu">
+      <button class="topbar-btn" onclick="ProjectManager.goHome()" title="回首頁">
+        <i class="ph ph-house"></i>
+      </button>
+      <div class="file-menu-wrap">
+        <button class="topbar-btn topbar-btn--text" id="file-menu-btn" onclick="FileMenu.toggle(event)">檔案</button>
+        <div id="file-menu" class="file-menu hidden">
+          <button onclick="FileMenu.run(() => ProjectManager.goHome())">新建專案…</button>
+          <button onclick="FileMenu.run(() => ProjectManager.openProjectPicker())">開啟…<span>Ctrl+O</span></button>
+          <div class="file-menu-sep"></div>
+          <button onclick="FileMenu.run(() => ProjectManager.saveProject())">儲存<span>Ctrl+S</span></button>
+          <button onclick="FileMenu.run(() => ProjectManager.saveAsProject())">另存新檔…<span>Ctrl+Shift+S</span></button>
+          <button onclick="FileMenu.run(() => ProjectManager.renameProject())">重新命名…</button>
+          <div class="file-menu-sep"></div>
+          <button onclick="FileMenu.run(() => ProjectManager.exportProject())">匯出 JSON 複本</button>
+          <button onclick="FileMenu.run(() => Export.open())">匯出圖面與報表…</button>
+          <div class="file-menu-sep"></div>
+          <button onclick="FileMenu.run(() => DxfImport.openPicker())">匯入 DXF 參考底圖…</button>
+          <button onclick="FileMenu.run(() => DxfImport.openSettings())">DXF 底圖設定…</button>
+          <button onclick="FileMenu.run(() => IfcImport.openPicker())">匯入 IFC (Revit) 模型…</button>
+          <button onclick="FileMenu.run(() => IfcExport.download())">匯出 IFC (Revit) 模型…</button>
+          <div class="file-menu-sep"></div>
+          <button onclick="FileMenu.run(() => App.setFloorLoadLimit())">場地設計上限…</button>
+        </div>
+      </div>
+      <button class="topbar-btn" onclick="ProjectManager.saveProject()" data-i18n-title="topbar.save" title="儲存 (Ctrl+S)">
+        <i class="ph ph-floppy-disk"></i>
+      </button>
+      <button class="topbar-btn" id="btn-undo" onclick="History.undo()" data-i18n-title="topbar.undo" title="復原 (Ctrl+Z)">
+        <i class="ph ph-arrow-counter-clockwise"></i>
+      </button>
+      <button class="topbar-btn" id="btn-redo" onclick="History.redo()" data-i18n-title="topbar.redo" title="重做 (Ctrl+Shift+Z)">
+        <i class="ph ph-arrow-clockwise"></i>
+      </button>
+      <button id="project-name-label" class="project-name-btn" onclick="ProjectManager.renameProject()"></button>
+      <span id="project-dirty-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400 hidden" title="有未儲存的變更"></span>
+      <span id="autosave-warn" class="autosave-warn hidden" title="瀏覽器儲存空間不足或被封鎖，請手動儲存">自動儲存失敗</span>
+      <span id="topbar-title" class="hidden"></span>
+      <span id="topbar-scene" class="text-[10px] text-slate-500 ml-1 font-mono"></span>
+    </div>
+
+    <!-- 三大視圖切換 (平面 / 剖面 / 3D) -->
+    <div class="flex items-center gap-2">
+      <div class="step-tabs">
+        <button class="step-tab active" id="btn-t1" onclick="App.switchTab('t1')">
+          <i class="ph-bold ph-pencil-ruler"></i> <span data-i18n="tab.layout">平面 Layout</span>
+        </button>
+        <button class="step-tab" id="btn-t2" onclick="App.switchTab('t2')">
+          <i class="ph-bold ph-scissors"></i> <span data-i18n="tab.section">剖面 Section</span>
+        </button>
+        <button class="step-tab" id="btn-t3" onclick="App.switchTab('t3')">
+          <i class="ph-bold ph-cube-transparent"></i> <span data-i18n="tab.cfd">3D</span>
+        </button>
+      </div>
+      <button class="topbar-btn" onclick="App.showShortcutHelp()" data-i18n-title="topbar.shortcuts" title="快捷鍵總覽 (?)">
+        <i class="ph ph-keyboard"></i>
+      </button>
+      <button class="topbar-btn" id="lang-toggle-btn" onclick="I18n.toggleLang()" title="Switch language / 切換語言"
+        style="font-size:11px;font-weight:800;">EN</button>
+    </div>
+  </header>
+
+  <!-- Workspace -->
+  <div class="workspace">
+
+    <!-- ── 視圖 1: 平面 Layout & Piping ── -->
+    <div id="view-t1" class="flex flex-1 relative w-full h-full">
+      <!-- 左側工具列 -->
+      <aside class="sidebar-left" id="sidebar-left">
+        <!-- 由 app.js 動態填入 -->
+      </aside>
+
+      <!-- 2D 畫布區 -->
+      <main class="canvas-area relative flex flex-col h-full flex-1">
+        <canvas id="canvas-2d" class="flex-1 w-full h-full block"></canvas>
+
+        <!-- 空狀態新手引導（P3-5）：畫布沒有任何物件時顯示，放第一個物件後由 layout2d.js 隱藏。
+             外層 pointer-events:none 讓拖放/點擊能穿透到下方畫布；只有兩張可點卡片自己開啟 pointer-events。 -->
+        <div id="empty-state-overlay" style="position:absolute; inset:0; display:none; align-items:center; justify-content:center; pointer-events:none; z-index:5;">
+          <div style="display:flex; gap:16px; pointer-events:none;">
+            <button onclick="Templates.open()" style="pointer-events:auto;" class="empty-state-card">
+              <i class="ph-fill ph-magic-wand" style="font-size:22px;color:#4fa3cb;"></i>
+              <div class="title">快速範本</div>
+              <div class="hint">一鍵生成整排機架 / POD / CDU Zone</div>
+            </button>
+            <button onclick="AILayout.open()" style="pointer-events:auto;" class="empty-state-card">
+              <i class="ph-fill ph-sparkle" style="font-size:22px;color:#c084fc;"></i>
+              <div class="title">AI 自動配置</div>
+              <div class="hint">依機架數與冷卻方式自動規劃佈局</div>
+            </button>
+            <div style="pointer-events:none;" class="empty-state-card">
+              <i class="ph ph-cursor-click" style="font-size:22px;color:#a6a6a6;"></i>
+              <div class="title">從設備庫拖放</div>
+              <div class="hint">或直接從左側清單點擊/拖曳設備到畫布</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2D 狀態列與 CAD 命令列 -->
+        <div id="statusbar-2d" class="canvas-statusbar flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <span id="status-coords" class="text-[11px] text-slate-300 font-mono">x: 0, y: 0</span>
+            <span id="status-grid" class="text-[11px] text-slate-400 font-mono">格: 0, 0</span>
+            <span id="status-zoom" class="text-[11px] text-slate-400 font-mono">縮放: 100%</span>
+            <button id="unit-toggle-btn" onclick="App.toggleUnit()" title="切換座標/尺寸顯示單位（mm / m）"
+              class="text-[11px] text-slate-300 font-mono px-1.5 py-0.5 rounded border border-slate-700 hover:bg-slate-800 hover:text-white">m</button>
+          </div>
+
+          <!-- CAD CLI 命令提示列 -->
+          <div class="cad-cli-wrap flex items-center gap-1.5 mx-3 flex-1 max-w-[460px]">
+            <span class="cad-cli-prompt">指令</span>
+            <input id="cad-cli" type="text" placeholder="輸入指令，例如 RACK、CDU、FIT"
+              class="cad-cli-input flex-1 bg-slate-900 border border-slate-700 rounded px-2.5 py-0.5 text-xs font-mono text-slate-200 outline-none focus:border-sky-500"
+              onkeydown="if(event.key==='Enter'){Commands.executeCommandLine(this.value);this.value='';}">
+          </div>
+
+          <!-- CAD 狀態輔助開關群 -->
+          <div class="flex items-center gap-1">
+            <button id="cad-btn-grid" onclick="App.toggleGrid()" class="cad-toggle-btn active" title="格線顯示 (F7)">格線</button>
+            <button id="cad-btn-snap" onclick="App.toggleSnap()" class="cad-toggle-btn active" title="格線吸附 (F9)">吸附</button>
+            <button id="cad-btn-osnap" onclick="App.toggleOsnap()" class="cad-toggle-btn active" title="物件鎖點：端點、中點、中心、交點、接管口 (F3)">鎖點</button>
+            <button id="cad-btn-polar" onclick="App.togglePolar()" class="cad-toggle-btn active" title="45° 極座標追蹤 (F10)">極軸</button>
+            <button id="cad-btn-ortho" onclick="App.toggleOrtho()" class="cad-toggle-btn" title="只能水平或垂直 (F8)">正交</button>
+            <button id="btn-clearance" onclick="App.toggleClearance()" class="cad-toggle-btn" title="機櫃正面維修淨距檢查">淨距</button>
+            <span id="status-tool" class="text-[11px] text-acc-400 font-mono font-bold ml-2"></span>
+            <span id="status-lock" class="status-lock hidden"></span>
+          </div>
+        </div>
+
+
+
+        <!-- Mini Map：點擊可跳到該位置 -->
+        <div class="minimap-wrap glass-panel">
+          <canvas id="minimap-canvas" width="200" height="130" title="點擊跳到該位置"></canvas>
+        </div>
+      </main>
+
+      <!-- 右側屬性面板 -->
+      <aside class="sidebar-right" id="sidebar-right">
+        <div class="panel-header" style="justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <i class="ph-fill ph-sliders text-acc-400"></i>
+            <span id="panel-title">屬性</span>
+          </div>
+          <div style="display:flex;gap:4px;">
+            <button id="panel-tab-prop" class="panel-tab-btn active" onclick="App.switchPanelTab('prop')" title="屬性">
+              <i class="ph ph-sliders"></i>
+            </button>
+            <button id="panel-tab-layers" class="panel-tab-btn" onclick="App.switchPanelTab('layers')" title="圖層">
+              <i class="ph ph-stack"></i>
+            </button>
+          </div>
+        </div>
+        <div id="panel-content" class="panel-body">
+          <p class="empty-hint">點選設備查看屬性</p>
+        </div>
+      </aside>
+    </div>
+
+    <!-- ── 視圖 2: 剖面（V1.2 Phase 5）── -->
+    <div id="view-t2" class="flex flex-1 relative w-full h-full hidden">
+      <aside class="sidebar-right sec-side">
+        <div class="panel-header"><i class="ph ph-scissors"></i><span>剖面</span></div>
+        <div id="sec-panel" class="panel-body"></div>
+        <!-- 給 3D 讀「目前樓層」高度的隱藏欄位（section.js 同步） -->
+        <input id="h_upper" type="hidden" value="2400">
+        <input id="h_room" type="hidden" value="3000">
+      </aside>
+      <main class="sec-main">
+        <div class="sec-toolbar">
+          <button class="sec-mode-btn" onclick="Section.fit()" title="最適大小（雙擊畫面也可以）"><i class="ph ph-frame-corners"></i> 最適大小</button>
+          <button class="sec-mode-btn" onclick="Section.zoomIn()" title="放大"><i class="ph ph-magnifying-glass-plus"></i></button>
+          <button class="sec-mode-btn" onclick="Section.zoomOut()" title="縮小"><i class="ph ph-magnifying-glass-minus"></i></button>
+          <span class="sec-sep"></span>
+          <span class="sec-label">垂直比例</span>
+          <button class="sec-mode-btn" data-sec-ve="1" onclick="Section.setVE(1)" title="水平垂直同比例">1:1</button>
+          <button class="sec-mode-btn" data-sec-ve="2" onclick="Section.setVE(2)" title="垂直放大 2 倍（圖上會標示）">×2</button>
+          <button class="sec-mode-btn" data-sec-ve="3" onclick="Section.setVE(3)" title="垂直放大 3 倍（圖上會標示）">×3</button>
+          <span class="sec-sep"></span>
+          <button class="sec-mode-btn" id="sec-btn-dims" onclick="Section.toggleDims()" title="尺寸鏈與設備頂淨空"><i class="ph ph-ruler"></i> 尺寸</button>
+          <button class="sec-mode-btn" id="sec-btn-measure" onclick="Section.toggleMeasure()" title="量測距離（M 或按此鈕）"><i class="ph ph-ruler"></i> 量測</button>
+          <button class="sec-mode-btn" id="sec-btn-clear-measures" onclick="Section.clearAllMeasures()" title="清除所有量測標註"><i class="ph ph-trash"></i> 清除標註</button>
+          <button class="sec-mode-btn" onclick="Section.exportPNG()" title="匯出含圖框的 PNG"><i class="ph ph-download-simple"></i> 匯出 PNG</button>
+          <span class="flex-1"></span>
+          <span id="sec-clearance-status" class="sec-chip hidden"></span>
+        </div>
+        <div class="sec-canvas-wrap">
+          <canvas id="c_sec"></canvas>
+          <div id="sec-hover-card" class="sec-card hidden"></div>
+          <div id="sec-empty" class="sec-empty hidden">
+            <div class="sec-empty-title">還沒有剖面</div>
+            <div class="sec-empty-hint">在平面圖選取貨櫃，按右鍵「建立剖面」；或用左側按鈕建立橫向、縱向剖面，也可以用剖線工具（C）自己畫。</div>
+          </div>
+        </div>
+        <div class="canvas-statusbar" id="sec-statusbar">左鍵拖曳平移 · 滾輪縮放 · 雙擊最適大小 · 量測（M）· 點設備可在平面圖選取</div>
+      </main>
+    </div>
+
+    <!-- ── 視圖 3: 3D 檢視 ── -->
+    <div id="view-t3" class="flex flex-1 relative w-full h-full hidden bg-slate-950 overflow-hidden">
+      <!-- Three.js 視埠 -->
+      <div id="three_target" class="w-full h-full outline-none cursor-move"></div>
+            <!-- 3D 設備懸停檢驗資訊卡 (Zero-overhead Hover HUD) -->
+      <div id="three-hover-card" class="pointer-events-none hidden absolute z-40 bg-slate-900/95 border border-sky-400/60 rounded-xl p-3 shadow-2xl backdrop-blur-md text-xs text-slate-100 min-w-[230px] max-w-[320px] leading-relaxed transition-opacity duration-75"></div>
+
+      <!-- 3D 檢視控制（V1.2：CFD 與工程指標已移除，只留檢視功能） -->
+      <div id="view3d-panel" class="view3d-panel">
+        <div class="view3d-group">
+          <div class="view3d-title">視角</div>
+          <div class="view3d-row">
+            <button onclick="Render3D.setCamera('overview')" class="cam-btn active" id="cam_overview">全景</button>
+            <button onclick="Render3D.setCamera('front')" class="cam-btn" id="cam_front">正視</button>
+            <button onclick="Render3D.setCamera('top')" class="cam-btn" id="cam_top">俯視</button>
+          </div>
+          <div class="view3d-row">
+            <button onclick="Render3D.recallCameraBookmark(1)" oncontextmenu="event.preventDefault(); Render3D.saveCameraBookmark(1);" class="cam-btn" title="左鍵套用，右鍵儲存目前視角">書籤 1</button>
+            <button onclick="Render3D.recallCameraBookmark(2)" oncontextmenu="event.preventDefault(); Render3D.saveCameraBookmark(2);" class="cam-btn" title="左鍵套用，右鍵儲存目前視角">書籤 2</button>
+            <button onclick="Render3D.recallCameraBookmark(3)" oncontextmenu="event.preventDefault(); Render3D.saveCameraBookmark(3);" class="cam-btn" title="左鍵套用，右鍵儲存目前視角">書籤 3</button>
+          </div>
+        </div>
+        <div class="view3d-group">
+          <div class="view3d-title">顯示</div>
+          <select id="floor3d-select" onchange="Render3D.setSelectedFloor(this.value)" class="view3d-select">
+            <option value="all">顯示所有樓層</option>
+          </select>
+          <div class="view3d-row">
+            <button onclick="Render3D.toggleCeilingLayer()" id="btn_ceiling_layer" class="cam-btn active">天花板層</button>
+            <button onclick="Render3D.cycleLabelMode()" id="btn_toggle_labels" class="cam-btn"><span id="label_mode_text">標籤：全部顯示</span></button>
+          </div>
+          <button onclick="Render3D.screenshot()" class="cam-btn" style="width:100%">匯出 3D 截圖</button>
+        </div>
+      </div>
+
+      <!-- 3D 狀態列 -->
+      <div id="statusbar-3d" class="canvas-statusbar absolute bottom-0 left-0 right-0 z-30">
+        <span class="text-[11px] text-slate-400 font-mono">左鍵旋轉 · 滾輪縮放 · 右鍵平移 · 點擊機櫃開關前門</span>
+      </div>
+    </div>
+
+  </div><!-- /workspace -->
+
+  <!-- 底部工具列 -->
+  <footer class="bottombar" id="bottombar">
+    <!-- 由 app.js / pipes.js 依狀態填入 -->
+  </footer>
+
+</div><!-- /app-shell -->
+
+<!-- 全部是 classic script（刻意不用 type="module"），依相依順序載入，
+     直接雙擊 index.html（file://）或透過伺服器開都能正常運作。 -->
+<script src="./js/toast.js"></script>
+<script src="./js/dialog.js"></script>
+<script src="./js/icons.js"></script>
+<script src="./js/i18n.js"></script>
+<script src="./js/schema.js"></script>
+<script src="./js/geom.js"></script>
+<script src="./js/presets.js"></script>
+<script src="./js/assumptions.js"></script>
+<script src="./js/scenes.js"></script>
+<script src="./js/objects.js"></script>
+<script src="./js/symbols.js"></script>
+<script src="./js/library.js"></script>
+<script src="./js/models3d.js"></script>
+<script src="./js/metrics.js"></script>
+<script src="./js/validation.js"></script>
+<script src="./js/render3d.js"></script>
+<script src="./js/sim.js"></script>
+<script src="./js/state.js"></script>
+<script src="./js/history.js"></script>
+<script src="./js/section.js"></script>
+<script src="./js/layout2d.js"></script>
+<script src="./js/templates.js"></script>
+<script src="./js/ailayout.js"></script>
+<script src="./js/export.js"></script>
+<script src="./js/dxf.js"></script>
+<script src="./js/dxf_import.js"></script>
+<script src="./js/ifc_import.js"></script>
+<script src="./js/ifc_export.js"></script>
+<script src="./js/project.js"></script>
+<script src="./js/commands.js"></script>
+<script src="./js/main.js"></script>
+
+</body>
+</html>
