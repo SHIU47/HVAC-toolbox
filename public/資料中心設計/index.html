@@ -365,6 +365,20 @@ tailwind.config = {
           </div>
           <button onclick="Render3D.screenshot()" class="cam-btn" style="width:100%">匯出 3D 截圖</button>
         </div>
+        <div class="view3d-group">
+          <div class="view3d-title">量測 (Revit)</div>
+          <div class="view3d-row">
+            <button onclick="Render3D.toggleMeasure('two_point')" id="btn_3d_measure" class="cam-btn" title="點擊兩個設備／牆面量測面到面淨距（快捷鍵 M）">兩面量測</button>
+            <button onclick="Render3D.toggleMeasure('to_floor')" id="btn_3d_measure_floor" class="cam-btn" title="點擊管路／設備直接量測對地淨高">對地淨高</button>
+            <button onclick="Render3D.clearMeasures()" class="cam-btn" title="清除所有 3D 量測標註">清除</button>
+          </div>
+          <div class="view3d-row" style="margin-top:4px;display:grid;grid-template-columns:repeat(4,1fr);gap:3px;">
+            <button onclick="Render3D.setMeasureRef('surface')" id="mref_surface" class="cam-btn active" style="padding:4px 2px;font-size:11px;" title="吸附模型表面">表面</button>
+            <button onclick="Render3D.setMeasureRef('top')" id="mref_top" class="cam-btn" style="padding:4px 2px;font-size:11px;" title="吸附管頂／頂面 (TOP)">上</button>
+            <button onclick="Render3D.setMeasureRef('center')" id="mref_center" class="cam-btn" style="padding:4px 2px;font-size:11px;" title="吸附管中心 (CL)">中</button>
+            <button onclick="Render3D.setMeasureRef('bottom')" id="mref_bottom" class="cam-btn" style="padding:4px 2px;font-size:11px;" title="吸附管底／底面 (BOP)">下</button>
+          </div>
+        </div>
       </div>
 
       <!-- 3D 狀態列 -->

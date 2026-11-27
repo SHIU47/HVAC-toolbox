@@ -35,6 +35,17 @@ const Render3D = (() => {
   let _floorYOffset = {}; // { floorId: cumulativeHeightM } — 樓層累積 Y 偏移表
   let _selectedFloor = 'all'; // 'all' 或 樓層 id (如 0, 1, 2)
 
+  // 3D 量測狀態（Revit 風格：兩點量測 / 對地淨高 + 表面/上/中/下參考點）
+  let _measure3DActive = false;
+  let _measureMode = 'two_point'; // 'two_point' | 'to_floor'
+  let _measureRefMode = 'surface'; // 'surface' | 'top' | 'center' | 'bottom'
+  let _measure3DPts = [];       // 目前已點擊的第一點 [Vector3]
+  let _measure3DGroup = null;   // 已完成的 3D 量測標註群組
+  let _measure3DPreview = null; // 滑鼠移動中的預覽線與即時標籤
+  let _measureSnapMarker = null; // 滑鼠懸停時的 3D 面鎖點預覽標記
+  let _measureDownPos = null;   // 區分 OrbitControls 拖曳與點擊量測
+  let _measureHL = { hover: null, pick1: null }; // 被量測設備變色高亮紀錄
+
   // FPS 計數（P5-1 驗收：1,000 rack 場景 ≥ 30 FPS）
   let _fpsFrames = 0, _fpsLastT = 0, _fpsValue = 0;
 
@@ -279,7 +290,7 @@ const Render3D = (() => {
 
     // 1. Renderer（建立一次重複利用，避免重複建立導致 WebGL 上下文遺失崩潰）
     if (!_renderer) {
-      _renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true });
+      _renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: false });
       _renderer.setSize(W, H);
       _renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       _renderer.shadowMap.enabled = true;
@@ -306,12 +317,16 @@ const Render3D = (() => {
     // 3. Camera & Controls
     const fit = _calcCameraFit();
 
+    const camNear = Math.max(0.35, fit.diagM * 0.002);
+    const camFar  = Math.max(1500, fit.diagM * 5);
     if (!_camera) {
-      _camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 500);
+      _camera = new THREE.PerspectiveCamera(50, W / H, camNear, camFar);
       _camera.position.set(fit.overviewPos[0], fit.overviewPos[1], fit.overviewPos[2]);
       _camera.lookAt(fit.overviewTarget[0], fit.overviewTarget[1], fit.overviewTarget[2]);
     } else {
       _camera.aspect = W / H;
+      _camera.near = camNear;
+      _camera.far = camFar;
       _camera.updateProjectionMatrix();
     }
 
@@ -397,13 +412,17 @@ const Render3D = (() => {
 
 
     // 監聽 3D 滑鼠點擊與懸停 (移除舊監聽防重複)
+    _renderer.domElement.removeEventListener('pointerdown', _on3DPointerDown);
     _renderer.domElement.removeEventListener('click', _on3DClick);
     _renderer.domElement.removeEventListener('pointermove', _on3DPointerMove);
     _renderer.domElement.removeEventListener('pointerleave', _on3DPointerLeave);
+    window.removeEventListener('keydown', _on3DKeyDown);
 
+    _renderer.domElement.addEventListener('pointerdown', _on3DPointerDown);
     _renderer.domElement.addEventListener('click', _on3DClick);
     _renderer.domElement.addEventListener('pointermove', _on3DPointerMove);
     _renderer.domElement.addEventListener('pointerleave', _on3DPointerLeave);
+    window.addEventListener('keydown', _on3DKeyDown);
 
     // 監聽 Resize
     window.removeEventListener('resize', _onResize);
@@ -452,6 +471,8 @@ const Render3D = (() => {
     sun.castShadow = true;
     sun.shadow.mapSize.width  = shadowRes;
     sun.shadow.mapSize.height = shadowRes;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.02;
     _scene3.add(sun);
 
     const fill = new THREE.DirectionalLight(0xd4d8dc, 0.5); // 補光適度，保留設備色調
@@ -512,7 +533,7 @@ const Render3D = (() => {
     const mat = new THREE.MeshStandardMaterial({ map: _concreteFloorTex(), color: 0x303234, roughness: 0.95, metalness: 0.05 });
     const padMesh = new THREE.Mesh(geo, mat);
     padMesh.rotation.x = -Math.PI / 2;
-    padMesh.position.set(lenM / 2, -0.01, widM / 2);
+    padMesh.position.set(lenM / 2, -0.08, widM / 2);
     padMesh.receiveShadow = true;
     _scene3.add(padMesh);
 
@@ -568,7 +589,7 @@ const Render3D = (() => {
     }
     const floor = new THREE.Mesh(geo, mat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(lenM / 2, -0.002, widM / 2);
+    floor.position.set(lenM / 2, 0, widM / 2);
     floor.receiveShadow = true;
     _scene3.add(floor);
 
@@ -578,7 +599,7 @@ const Render3D = (() => {
       Math.max(lenM, widM) * 1.5, Math.ceil(Math.max(lenM, widM) * 1.5 / tileM),
       0x3a3b3c, 0x2a2b2c  // 中性灰格線
     );
-    gridHelper.position.set(lenM / 2, 0.001, widM / 2);
+    gridHelper.position.set(lenM / 2, 0.008, widM / 2);
     _scene3.add(gridHelper);
   }
 
@@ -683,10 +704,10 @@ const Render3D = (() => {
       const box = effAABB(room);
       const wM = (box.x2 - box.x1) / 1000, dM = (box.y2 - box.y1) / 1000;
       const floorGeo = new THREE.PlaneGeometry(wM, dM);
-      const floorMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.12, side: THREE.DoubleSide });
+      const floorMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
       const floorMesh = new THREE.Mesh(floorGeo, floorMat);
       floorMesh.rotation.x = -Math.PI / 2;
-      floorMesh.position.set((box.x1 + box.x2) / 2 / 1000, floorOffsetM + 0.003, (box.y1 + box.y2) / 2 / 1000);
+      floorMesh.position.set((box.x1 + box.x2) / 2 / 1000, floorOffsetM + 0.015, (box.y1 + box.y2) / 2 / 1000);
       _scene3.add(floorMesh);
       _meshes.push(floorMesh);
     });
@@ -785,7 +806,29 @@ const Render3D = (() => {
     }
 
     let yM = floorOffsetM + ctnElevM + elevM + hM / 2;
-    if (obj.type === 'row_manifold' || obj.type === 'valve') yM = floorOffsetM + ctnElevM + elevM; // elevation＝管中心
+    if (obj.type === 'row_manifold') yM = floorOffsetM + ctnElevM + elevM; // elevation＝管中心
+    if (obj.type === 'valve') {
+      // 若閥件位於管線上，強制對齊該管線的 3D 中心高程，避免脫離管線
+      let pipeElevM = elevM;
+      const onPipe = (_state.objects || []).find(p => {
+        if (p.type !== 'pipe' || !Array.isArray(p.points) || p.points.length < 2) return false;
+        if (p.floor != null && obj.floor != null && String(p.floor) !== String(obj.floor)) return false;
+        for (let s = 0; s < p.points.length - 1; s++) {
+          const a = p.points[s], b = p.points[s + 1];
+          const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+          if (l2 < 1) continue;
+          const u = Math.max(0, Math.min(1, ((obj.x - a.x) * dx + (obj.y - a.y) * dy) / l2));
+          if (Math.hypot(obj.x - (a.x + u * dx), obj.y - (a.y + u * dy)) < 350) return true;
+        }
+        return false;
+      });
+      if (onPipe) {
+        pipeElevM = (onPipe.elevation != null && isFinite(onPipe.elevation))
+          ? (onPipe.elevation / 1000)
+          : ((onPipe.pipeType === 'chws' || onPipe.pipeType === 'cdws') ? (H_room * 0.85) : (H_room * 0.78));
+      }
+      yM = floorOffsetM + ctnElevM + pipeElevM;
+    }
 
     // 1. 特殊：通道隔間
     if (obj.type === 'hot_contain') {
@@ -808,6 +851,18 @@ const Render3D = (() => {
     // 4. 特殊：電力 Cable Tray 電纜橋架（依 points[] 建立 U 型槽架／梯架）
     if (obj.type === 'cable_tray') {
       _addCableTray3D(obj, floorOffsetM, H_room);
+      return;
+    }
+
+    // 5. 特殊：電力 Busway 匯流排（依 points[] 建立封閉金屬母線槽 + 直角轉彎接頭）
+    if (obj.type === 'busway') {
+      _addBusway3D(obj, floorOffsetM, H_room);
+      return;
+    }
+
+    // 6. 特殊：Busway 插接箱 (Tap-off Box)
+    if (obj.type === 'busway_tap') {
+      _addBuswayTap3D(obj, xM, zM, wM, dM, hM, yM, obj.rot || 0);
       return;
     }
 
@@ -951,9 +1006,9 @@ const Render3D = (() => {
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         dummy.updateMatrixWorld(true);
-        const stripWorld = dummy.localToWorld(new THREE.Vector3(0, hM * 0.35, -(dM / 2 - 0.01))); // 正面＝-z
+        const stripWorld = dummy.localToWorld(new THREE.Vector3(0, hM * 0.35, -(dM / 2 + 0.008))); // 正面＝-z（略凸出主箱體 8mm 避免 Z-fighting 閃爍）
         dummy.position.copy(stripWorld);
-        dummy.scale.set(wM * 0.85, hM * 0.06, 0.02);
+        dummy.scale.set(wM * 0.85, hM * 0.06, 0.016);
         dummy.updateMatrix();
         stripMesh.setMatrixAt(i, dummy.matrix);
 
@@ -1343,6 +1398,137 @@ const Render3D = (() => {
     _pipes3.push(trayGroup);
   }
 
+  // ── 電力 Busway 匯流排／母線槽 3D 實體（金屬外殼＋色條＋轉彎接頭） ──
+  function _addBusway3D(obj, floorOffsetM, H_room) {
+    if (!obj.points || obj.points.length < 2) return;
+
+    const BUS_COLORS = { feed_a: 0xeab308, feed_b: 0x3b82f6, power: 0xf97316 };
+    const stripeColor = BUS_COLORS[obj.busSystem] || 0xeab308;
+    const wM = Math.max(0.1, (obj.widthMm || 200) / 1000);
+    const hM = Math.max(0.08, (obj.h || 150) / 1000);
+    const elevM = (obj.elevation != null && isFinite(obj.elevation)) ? (obj.elevation / 1000) : 2.8;
+    const yM = floorOffsetM + elevM + hM / 2;
+
+    const busGroup = new THREE.Group();
+    busGroup.userData = { layer: 'ceiling', originY: yM, objId: obj.id, isPipe: true };
+
+    const bodyMat   = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.78 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: stripeColor, roughness: 0.3, metalness: 0.4, emissive: stripeColor, emissiveIntensity: 0.15 });
+    const jointMat  = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.85 });
+
+    const pts3 = obj.points.map(p => new THREE.Vector3(p.x / 1000, yM, p.y / 1000));
+    const nPts = pts3.length;
+    const trimStart = new Array(nPts - 1).fill(0);
+    const trimEnd   = new Array(nPts - 1).fill(0);
+
+    // 1. 轉彎節點生成直角轉彎接頭箱（不使用圓弧彎頭）
+    for (let i = 1; i < nPts - 1; i++) {
+      const pPrev = pts3[i - 1], pCurr = pts3[i], pNext = pts3[i + 1];
+      const vIn  = new THREE.Vector3().subVectors(pCurr, pPrev);
+      const vOut = new THREE.Vector3().subVectors(pNext, pCurr);
+      const lIn = vIn.length(), lOut = vOut.length();
+      if (lIn < 0.05 || lOut < 0.05) continue;
+      vIn.normalize(); vOut.normalize();
+      if (vIn.dot(vOut) > 0.98) continue;
+
+      const trim = Math.min(Math.min(lIn, lOut) * 0.42, wM * 0.6);
+      trimEnd[i - 1] = trim;
+      trimStart[i] = trim;
+
+      const elbowBox = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.03, hM + 0.02, wM + 0.03), bodyMat);
+      elbowBox.position.copy(pCurr);
+      elbowBox.castShadow = true; elbowBox.receiveShadow = true;
+      const elbowCap = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.55, 0.016, wM * 0.55), stripeMat);
+      elbowCap.position.set(pCurr.x, pCurr.y + hM / 2 + 0.006, pCurr.z);
+      busGroup.add(elbowBox, elbowCap);
+
+      [{ pos: pCurr.clone().addScaledVector(vIn, -trim), dir: vIn }, { pos: pCurr.clone().addScaledVector(vOut, trim), dir: vOut }].forEach(end => {
+        const coupler = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.04, hM + 0.03, 0.05), jointMat);
+        coupler.position.copy(end.pos);
+        coupler.rotation.y = Math.atan2(end.dir.x, end.dir.z);
+        busGroup.add(coupler);
+      });
+    }
+
+    // 2. 直線母線槽段
+    for (let i = 0; i < nPts - 1; i++) {
+      const p1 = pts3[i], p2 = pts3[i + 1];
+      const dir = new THREE.Vector3().subVectors(p2, p1);
+      if (dir.length() < 0.01) continue;
+      dir.normalize();
+      const sPt = p1.clone().addScaledVector(dir, trimStart[i]);
+      const ePt = p2.clone().addScaledVector(dir, -trimEnd[i]);
+      const len = sPt.distanceTo(ePt);
+      if (len < 0.01) continue;
+
+      const segGroup = new THREE.Group();
+      segGroup.position.copy(sPt).lerp(ePt, 0.5);
+      segGroup.rotation.y = Math.atan2(dir.x, dir.z);
+
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(wM, hM, len), bodyMat);
+      housing.castShadow = true; housing.receiveShadow = true;
+      const topStripe = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.45, 0.014, len), stripeMat);
+      topStripe.position.y = hM / 2 + 0.005;
+      segGroup.add(housing, topStripe);
+
+      // 每 3m 一個母線接頭盒 (Joint Pack)
+      const jointStep = 3.0;
+      const jCount = Math.floor(len / jointStep);
+      for (let k = 1; k < jCount; k++) {
+        const jz = -len / 2 + (k / jCount) * len;
+        const jp = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.025, hM + 0.025, 0.06), jointMat);
+        jp.position.z = jz;
+        segGroup.add(jp);
+      }
+      busGroup.add(segGroup);
+    }
+
+    _scene3.add(busGroup);
+    _meshes.push(busGroup);
+    _pipes3.push(busGroup);
+  }
+
+  // ── Busway 插接箱 (Tap-off Box) 3D 實體 ──
+  function _addBuswayTap3D(obj, xM, zM, wM, dM, hM, yM, rotDeg) {
+    const BUS_COLORS = { feed_a: 0xeab308, feed_b: 0x3b82f6, power: 0xf97316 };
+    const sysColor = BUS_COLORS[obj.busSystem] || 0xf59e0b;
+
+    const grp = new THREE.Group();
+    grp.position.set(xM, yM, zM);
+    grp.rotation.y = -(rotDeg || 0) * Math.PI / 180;
+    grp.userData = { layer: 'ceiling', originY: yM, objId: obj.id, isPipe: true };
+
+    const boxMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.4, metalness: 0.75 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(wM, hM, dM), boxMat);
+    body.castShadow = true; body.receiveShadow = true;
+    grp.add(body);
+
+    // 頂部夾緊母線槽的插接頸部 (Plug-in Collar)
+    const collar = new THREE.Mesh(
+      new THREE.BoxGeometry(wM * 0.65, 0.08, dM * 0.65),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.8 })
+    );
+    collar.position.y = hM / 2 + 0.04;
+    grp.add(collar);
+
+    // 前面迴路色條與斷路器旋鈕
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(wM * 0.85, 0.03, 0.015),
+      new THREE.MeshStandardMaterial({ color: sysColor, emissive: sysColor, emissiveIntensity: 0.2 })
+    );
+    stripe.position.set(0, hM * 0.28, -dM / 2 - 0.006);
+    const handle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.09, 0.04),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 })
+    );
+    handle.position.set(0, -hM * 0.05, -dM / 2 - 0.02);
+    grp.add(stripe, handle);
+
+    _scene3.add(grp);
+    _meshes.push(grp);
+    _pipes3.push(grp);
+  }
+
 
 
   // ── 標籤 3D 浮動銘牌 (Crisp High-DPI Billboard Badges) ──
@@ -1452,8 +1638,451 @@ const Render3D = (() => {
     }
   }
 
-  // ── 3D 滑鼠點擊事件 (Raycaster 開門) ──
+  // ── 3D 量測輔助函式與事件處理（Revit 風格：表面/上/中/下參考點 + 對地淨高） ──
+  function _ensureMeasureGroup() {
+    if (!_scene3) return null;
+    if (!_measure3DGroup) {
+      _measure3DGroup = new THREE.Group();
+      _measure3DGroup.name = '__measure3d_group';
+      _scene3.add(_measure3DGroup);
+    } else if (_measure3DGroup.parent !== _scene3) {
+      _scene3.add(_measure3DGroup);
+    }
+    return _measure3DGroup;
+  }
+
+  function _makeMeasureSprite(text, bgColor = 'rgba(15, 23, 42, 0.92)', borderColor = '#38bdf8') {
+    const c = document.createElement('canvas');
+    const ctx = c.getContext('2d');
+    const font = 'bold 26px "JetBrains Mono", Consolas, monospace';
+    ctx.font = font;
+    const tw = Math.ceil(ctx.measureText(text).width);
+    c.width = tw + 36;
+    c.height = 52;
+    ctx.font = font;
+    ctx.fillStyle = bgColor;
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(2, 2, c.width - 4, c.height - 4, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, c.width / 2, c.height / 2 + 1);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.minFilter = THREE.LinearFilter;
+    const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true });
+    const sp = new THREE.Sprite(mat);
+    const scaleH = 0.28;
+    sp.scale.set(scaleH * (c.width / c.height), scaleH, 1);
+    sp.renderOrder = 999;
+    return sp;
+  }
+
+  function _formatMeasureLabel(p1, p2, customPrefix = '') {
+    const dist = p1.distanceTo(p2);
+    const horiz = Math.hypot(p2.x - p1.x, p2.z - p1.z);
+    const dy = Math.abs(p2.y - p1.y);
+    if (customPrefix) return `${customPrefix} ${dy.toFixed(2)} m`;
+    return `${dist.toFixed(2)} m (水平 ${horiz.toFixed(2)} · ΔH ${dy.toFixed(2)})`;
+  }
+
+  function _createMeasureVisual(p1, p2, isPreview = false, customPrefix = '') {
+    const g = new THREE.Group();
+    const color = isPreview ? 0xfbbf24 : (customPrefix ? 0x34d399 : 0x38bdf8);
+    const dotGeo = new THREE.SphereGeometry(0.055, 12, 12);
+    const dotMat = new THREE.MeshBasicMaterial({ color, depthTest: false });
+    const d1 = new THREE.Mesh(dotGeo, dotMat); d1.position.copy(p1); d1.renderOrder = 998;
+    const d2 = new THREE.Mesh(dotGeo, dotMat); d2.position.copy(p2); d2.renderOrder = 998;
+    g.add(d1, d2);
+
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+    const lineMat = new THREE.LineBasicMaterial({ color, depthTest: false });
+    const line = new THREE.Line(lineGeo, lineMat);
+    line.renderOrder = 998;
+    g.add(line);
+
+    // Revit 式直角參考投影線（水平＋垂直ΔH輔助虛線）
+    const dy = Math.abs(p2.y - p1.y);
+    const horiz = Math.hypot(p2.x - p1.x, p2.z - p1.z);
+    if (!customPrefix && dy > 0.03 && horiz > 0.03) {
+      const corner = new THREE.Vector3(p2.x, p1.y, p2.z);
+      const auxGeo = new THREE.BufferGeometry().setFromPoints([p1, corner, p2]);
+      const auxMat = new THREE.LineDashedMaterial({ color: 0x94a3b8, dashSize: 0.25, gapSize: 0.15, depthTest: false });
+      const auxLine = new THREE.Line(auxGeo, auxMat);
+      auxLine.computeLineDistances();
+      auxLine.renderOrder = 997;
+      g.add(auxLine);
+    }
+
+    const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+    mid.y += 0.22;
+    const border = isPreview ? '#fbbf24' : (customPrefix ? '#34d399' : '#38bdf8');
+    const sp = _makeMeasureSprite(_formatMeasureLabel(p1, p2, customPrefix), 'rgba(15, 23, 42, 0.92)', border);
+    if (_camera) {
+      const camDist = _camera.position.distanceTo(mid);
+      const sH = Math.max(0.22, Math.min(1.1, camDist * 0.032));
+      sp.scale.set(sH * (sp.scale.x / sp.scale.y), sH, 1);
+    }
+    sp.position.copy(mid);
+    g.add(sp);
+    return g;
+  }
+
+  function _getHitObjectYRange(hit) {
+    const obj = hit.object;
+    if (obj.isInstancedMesh && hit.instanceId != null) {
+      obj.geometry.computeBoundingBox();
+      const b = obj.geometry.boundingBox.clone();
+      const m = new THREE.Matrix4();
+      obj.getMatrixAt(hit.instanceId, m);
+      b.applyMatrix4(m);
+      b.applyMatrix4(obj.matrixWorld);
+      return { minY: b.min.y, maxY: b.max.y, centerY: (b.min.y + b.max.y) / 2 };
+    }
+    // 對於多段管線/Busway/Tray，取單段 segGroup 或該 Mesh 自身 Box3
+    let target = obj;
+    if (obj.parent && obj.parent.isGroup && obj.parent !== _scene3 && !obj.parent.userData?.objId) {
+      target = obj.parent;
+    }
+    const box = new THREE.Box3().setFromObject(target);
+    return { minY: box.min.y, maxY: box.max.y, centerY: (box.min.y + box.max.y) / 2, box };
+  }
+
+  function _findHighlightRoot(hitObj) {
+    let cur = hitObj;
+    while (cur && cur.parent && cur.parent !== _scene3 && !cur.userData?.objId) {
+      cur = cur.parent;
+    }
+    return cur || hitObj;
+  }
+
+  function _clearHighlightSlot(slot) {
+    const rec = _measureHL[slot];
+    if (!rec) return;
+    if (rec.overlay && _scene3) {
+      _scene3.remove(rec.overlay);
+      _clearSceneRecursively(rec.overlay);
+    }
+    if (rec.swapped) {
+      rec.swapped.forEach(({ mesh, origMat, tempMat }) => {
+        mesh.material = origMat;
+        if (tempMat && tempMat.dispose) tempMat.dispose();
+      });
+    }
+    _measureHL[slot] = null;
+  }
+
+  function _highlightHitTarget(hit, colorHex, slot) {
+    if (!hit || !hit.object || !_scene3) { _clearHighlightSlot(slot); return; }
+    const obj = hit.object;
+
+    // InstancedMesh：直接套用該實例的完整旋轉／縮放／位移矩陣，不影響其他實例也不遮蓋鄰近設備
+    if (obj.isInstancedMesh && hit.instanceId != null) {
+      const key = `inst:${obj.uuid}:${hit.instanceId}`;
+      if (_measureHL[slot]?.key === key) return;
+      _clearHighlightSlot(slot);
+      const m = new THREE.Matrix4();
+      obj.getMatrixAt(hit.instanceId, m);
+      const worldMat = obj.matrixWorld.clone().multiply(m);
+      const overlay = new THREE.Mesh(
+        new THREE.BoxGeometry(1.03, 1.03, 1.03),
+        new THREE.MeshBasicMaterial({
+          color: colorHex, transparent: true, opacity: 0.42,
+          depthTest: true, depthWrite: false,
+          polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+        })
+      );
+      overlay.applyMatrix4(worldMat);
+      overlay.renderOrder = 995;
+      _scene3.add(overlay);
+      _measureHL[slot] = { key, overlay };
+      return;
+    }
+
+    const root = _findHighlightRoot(obj);
+    // 地板／基地墊面不做整片變色，僅一般設備／牆體／管線變色
+    if (!root || (!root.userData?.objId && !root.userData?.isRoomWall)) {
+      _clearHighlightSlot(slot);
+      return;
+    }
+    if (slot === 'hover' && _measureHL.pick1?.root === root) {
+      _clearHighlightSlot('hover');
+      return;
+    }
+    const key = `obj:${root.uuid}`;
+    if (_measureHL[slot]?.key === key) return;
+    _clearHighlightSlot(slot);
+
+    const swapped = [];
+    root.traverse(ch => {
+      if (!ch.isMesh || !ch.material || ch.isLine) return;
+      const origMat = ch.material;
+      const tempMat = origMat.clone();
+      if (tempMat.emissive) {
+        tempMat.emissive.setHex(colorHex);
+        tempMat.emissiveIntensity = 0.55;
+      } else if (tempMat.color) {
+        tempMat.color.setHex(colorHex);
+      }
+      ch.material = tempMat;
+      swapped.push({ mesh: ch, origMat, tempMat });
+    });
+    _measureHL[slot] = { key, root, swapped };
+  }
+
+  function _raycastMeasureRef(e, p1Ref = null) {
+    if (!_renderer || !_camera || !_scene3) return null;
+    const rect = _renderer.domElement.getBoundingClientRect();
+    mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(mouse, _camera);
+    const targets = _scene3.children.filter(ch =>
+      ch !== _measure3DGroup && ch !== _measure3DPreview && ch !== _measureSnapMarker &&
+      ch !== _hoverBoxHelper && ch !== _measureHL.hover?.overlay && ch !== _measureHL.pick1?.overlay && !ch.isSprite
+    );
+    const hits = raycaster.intersectObjects(targets, true).filter(h =>
+      h.object && h.object.visible && !h.object.isSprite && !h.object.isLine
+    );
+    if (hits.length === 0) return null;
+
+    // 若第一個擊中的是半透明外罩（如熱通道 containment），優先穿過它取內部實體設備，避免量測跳動
+    const solidHit = hits.find(h => !(h.object.material && h.object.material.transparent && h.object.material.opacity < 0.45));
+    const hit = solidHit || hits[0];
+    const pt = hit.point.clone();
+    const range = _getHitObjectYRange(hit);
+    if (_measureRefMode !== 'surface' && isFinite(range.minY) && isFinite(range.maxY)) {
+      if (_measureRefMode === 'top') pt.y = range.maxY;
+      else if (_measureRefMode === 'center') pt.y = range.centerY;
+      else if (_measureRefMode === 'bottom') pt.y = range.minY;
+    }
+
+    // 計算擊中面在世界座標中的單位法向量（InstancedMesh 需乘上該實例的旋轉縮放矩陣）
+    let normal = new THREE.Vector3(0, 1, 0);
+    if (hit.face && hit.face.normal) {
+      normal = hit.face.normal.clone();
+      let worldMat = hit.object.matrixWorld;
+      if (hit.object.isInstancedMesh && hit.instanceId != null) {
+        const instM = new THREE.Matrix4();
+        hit.object.getMatrixAt(hit.instanceId, instM);
+        worldMat = hit.object.matrixWorld.clone().multiply(instM);
+      }
+      const normMat = new THREE.Matrix3().getNormalMatrix(worldMat);
+      normal.applyMatrix3(normMat).normalize();
+    }
+
+    if (p1Ref && e.shiftKey) {
+      const horiz = Math.hypot(pt.x - p1Ref.point.x, pt.z - p1Ref.point.z);
+      const dy = Math.abs(pt.y - p1Ref.point.y);
+      if (dy > horiz) { pt.x = p1Ref.point.x; pt.z = p1Ref.point.z; }
+      else { pt.y = p1Ref.point.y; }
+    }
+    return { point: pt, normal, hit, box: range.box };
+  }
+
+  // 兩面量測核心：若兩面法向量平行，將第 2 點垂直投影到第 1 面上取得真正的「面到面垂距」
+  function _computeFaceToFaceEndpoints(ref1, ref2, useOrthoShift = false) {
+    const p1 = ref1.point.clone();
+    const p2 = ref2.point.clone();
+    if (!useOrthoShift && ref1.normal && ref2.normal && _measureRefMode === 'surface') {
+      const dot = Math.abs(ref1.normal.dot(ref2.normal));
+      if (dot > 0.85) {
+        const signedDist = p2.clone().sub(p1).dot(ref1.normal);
+        // 僅當兩平行面真正存在法向間距（>= 2cm）時才做面到面垂直投影；同一平面（如地板上兩點）維持直線量測
+        if (Math.abs(signedDist) >= 0.02) {
+          const p1Proj = p2.clone().addScaledVector(ref1.normal, -signedDist);
+          return { a: p1Proj, b: p2, isPerp: true };
+        }
+      }
+    }
+    return { a: p1, b: p2, isPerp: false };
+  }
+
+  function _getFloorElevationBelow(yVal) {
+    const offsets = Object.values(_floorYOffset || {}).filter(v => isFinite(v)).sort((a, b) => b - a);
+    for (const fy of offsets) {
+      if (fy <= yVal + 0.05) return fy;
+    }
+    return 0;
+  }
+
+  function _updateSnapMarker(ref) {
+    if (!ref || !ref.point || !_scene3) {
+      if (_measureSnapMarker) _measureSnapMarker.visible = false;
+      return;
+    }
+    if (!_measureSnapMarker) {
+      _measureSnapMarker = new THREE.Group();
+      const dot = new THREE.Mesh(
+        new THREE.SphereGeometry(0.06, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0x4ade80, depthTest: false })
+      );
+      dot.renderOrder = 1000;
+      const facePlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.45, 0.45),
+        new THREE.MeshBasicMaterial({
+          color: 0x22d3ee, transparent: true, opacity: 0.55,
+          side: THREE.DoubleSide, depthTest: true, depthWrite: false,
+          polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
+        })
+      );
+      facePlane.renderOrder = 999;
+      facePlane.name = 'facePlane';
+      _measureSnapMarker.add(dot, facePlane);
+      _scene3.add(_measureSnapMarker);
+    } else if (_measureSnapMarker.parent !== _scene3) {
+      _scene3.add(_measureSnapMarker);
+    }
+    _measureSnapMarker.position.copy(ref.point);
+    const fp = _measureSnapMarker.getObjectByName('facePlane');
+    if (fp && ref.normal) {
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), ref.normal);
+      fp.quaternion.copy(q);
+      fp.position.copy(ref.normal).multiplyScalar(0.012);
+    }
+    _measureSnapMarker.visible = true;
+  }
+
+  function _clearPreviewMeasure() {
+    if (_measure3DPreview && _scene3) {
+      _scene3.remove(_measure3DPreview);
+      _clearSceneRecursively(_measure3DPreview);
+      _measure3DPreview = null;
+    }
+  }
+
+  function _update3DMeasureUI() {
+    const b2 = document.getElementById('btn_3d_measure');
+    const bf = document.getElementById('btn_3d_measure_floor');
+    if (b2) b2.classList.toggle('active', _measure3DActive && _measureMode === 'two_point');
+    if (bf) bf.classList.toggle('active', _measure3DActive && _measureMode === 'to_floor');
+    ['surface', 'top', 'center', 'bottom'].forEach(r => {
+      document.getElementById(`mref_${r}`)?.classList.toggle('active', _measureRefMode === r);
+    });
+    if (_renderer && _renderer.domElement) {
+      _renderer.domElement.style.cursor = _measure3DActive ? 'crosshair' : 'grab';
+    }
+    const refLabel = { surface: '表面', top: '管頂 TOP', center: '管中心 CL', bottom: '管底 BOP' }[_measureRefMode] || '表面';
+    const bar = document.getElementById('statusbar-3d');
+    if (bar) {
+      const span = bar.querySelector('span');
+      if (span) {
+        if (!_measure3DActive) {
+          span.textContent = '左鍵旋轉 · 滾輪縮放 · 右鍵平移 · 點擊機櫃開關前門';
+        } else if (_measureMode === 'to_floor') {
+          span.textContent = `3D 對地淨高模式 [${refLabel}]：點擊管路／Busway／設備直接量測對地高度（Esc 結束）`;
+        } else {
+          span.textContent = _measure3DPts.length === 1
+            ? `3D 兩面量測 [${refLabel}]：請點擊第 2 個設備面（被量測設備會變色 · Esc 取消）`
+            : `3D 兩面量測 [${refLabel}]：請點擊第 1 個設備面（懸停即變色標示 · Esc 結束）`;
+        }
+      }
+    }
+  }
+
+  function setMeasureRef(ref) {
+    if (['surface', 'top', 'center', 'bottom'].includes(ref)) {
+      _measureRefMode = ref;
+      _update3DMeasureUI();
+    }
+  }
+
+  function toggleMeasure(arg) {
+    if (arg === 'two_point' || arg === 'to_floor') {
+      if (_measure3DActive && _measureMode === arg) {
+        _measure3DActive = false;
+      } else {
+        _measure3DActive = true;
+        _measureMode = arg;
+        // 切到對地淨高時，若原本在「表面」自動幫切換成「管底 (BOP)」，最符合管路淨高審查
+        if (arg === 'to_floor' && _measureRefMode === 'surface') _measureRefMode = 'bottom';
+      }
+    } else {
+      _measure3DActive = (arg !== undefined) ? !!arg : !_measure3DActive;
+    }
+    _measure3DPts = [];
+    _clearPreviewMeasure();
+    if (!_measure3DActive) {
+      _updateSnapMarker(null);
+      _clearHighlightSlot('hover');
+      _clearHighlightSlot('pick1');
+    }
+    _update3DMeasureUI();
+  }
+
+  function clearMeasures() {
+    _measure3DPts = [];
+    _clearPreviewMeasure();
+    _clearHighlightSlot('hover');
+    _clearHighlightSlot('pick1');
+    if (_measure3DGroup && _scene3) {
+      _scene3.remove(_measure3DGroup);
+      _clearSceneRecursively(_measure3DGroup);
+      _measure3DGroup = null;
+    }
+    _update3DMeasureUI();
+  }
+
+  function _on3DPointerDown(e) {
+    _measureDownPos = { x: e.clientX, y: e.clientY };
+  }
+
+  function _on3DKeyDown(e) {
+    const view3d = document.getElementById('view-3d');
+    if (!view3d || view3d.classList.contains('hidden')) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+    if (e.key === 'm' || e.key === 'M') {
+      toggleMeasure('two_point');
+    } else if (e.key === 'Escape' && _measure3DActive) {
+      if (_measure3DPts.length > 0) {
+        _measure3DPts = [];
+        _clearPreviewMeasure();
+        _clearHighlightSlot('pick1');
+        _update3DMeasureUI();
+      } else {
+        toggleMeasure(false);
+      }
+    }
+  }
+
+  // ── 3D 滑鼠點擊事件 (兩面量測 / 對地淨高 / Raycaster 開門) ──
   function _on3DClick(e) {
+    if (_measure3DActive) {
+      if (_measureDownPos && Math.hypot(e.clientX - _measureDownPos.x, e.clientY - _measureDownPos.y) > 5) return;
+      const ref = _raycastMeasureRef(e, _measure3DPts[0] || null);
+      if (!ref) return;
+
+      if (_measureMode === 'to_floor') {
+        const pt = ref.point;
+        const floorY = _getFloorElevationBelow(pt.y);
+        const pFloor = new THREE.Vector3(pt.x, floorY, pt.z);
+        const refTag = { surface: '表面對地', top: 'TOP', center: 'CL', bottom: 'BOP' }[_measureRefMode] || '對地';
+        const grp = _ensureMeasureGroup();
+        if (grp) grp.add(_createMeasureVisual(pt, pFloor, false, refTag));
+        _update3DMeasureUI();
+        return;
+      }
+
+      if (_measure3DPts.length === 0) {
+        _measure3DPts = [ref];
+        _highlightHitTarget(ref.hit, 0x22d3ee, 'pick1');
+        _clearHighlightSlot('hover');
+      } else {
+        const { a, b } = _computeFaceToFaceEndpoints(_measure3DPts[0], ref, e.shiftKey);
+        const grp = _ensureMeasureGroup();
+        if (grp) grp.add(_createMeasureVisual(a, b, false));
+        _measure3DPts = [];
+        _clearPreviewMeasure();
+        _clearHighlightSlot('pick1');
+        _clearHighlightSlot('hover');
+      }
+      _update3DMeasureUI();
+      return;
+    }
+
     const rect = _renderer.domElement.getBoundingClientRect();
     mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -1475,13 +2104,43 @@ const Render3D = (() => {
     }
   }
 
-  // ── 3D 滑鼠懸停即時檢驗 HUD 與高亮框 (Zero-Overhead Throttled Raycaster) ──
+  // ── 3D 滑鼠懸停即時檢驗 HUD 與高亮框 (Throttled by rAF，避免高頻率重建 WebGL 貼圖導致閃爍) ──
+  let _lastMoveEvent = null;
   function _on3DPointerMove(e) {
+    _lastMoveEvent = e;
     if (_hoverThrottled) return;
     _hoverThrottled = true;
     requestAnimationFrame(() => {
       _hoverThrottled = false;
-      _handleHover(e);
+      const ev = _lastMoveEvent;
+      if (!ev) return;
+      if (_measure3DActive) {
+        if (_hoverBoxHelper) _hoverBoxHelper.visible = false;
+        const card = document.getElementById('three-hover-card');
+        if (card) card.style.display = 'none';
+        const ref = _raycastMeasureRef(ev, _measure3DPts[0] || null);
+        _updateSnapMarker(ref);
+        if (ref) {
+          _highlightHitTarget(ref.hit, _measure3DPts.length === 1 ? 0xf59e0b : 0x22d3ee, 'hover');
+        } else {
+          _clearHighlightSlot('hover');
+        }
+        if (_measureMode === 'to_floor' && ref && _scene3) {
+          _clearPreviewMeasure();
+          const pt = ref.point;
+          const floorY = _getFloorElevationBelow(pt.y);
+          const refTag = { surface: '表面對地', top: 'TOP', center: 'CL', bottom: 'BOP' }[_measureRefMode] || '對地';
+          _measure3DPreview = _createMeasureVisual(pt, new THREE.Vector3(pt.x, floorY, pt.z), true, refTag);
+          _scene3.add(_measure3DPreview);
+        } else if (_measureMode === 'two_point' && _measure3DPts.length === 1 && ref && _scene3) {
+          _clearPreviewMeasure();
+          const { a, b } = _computeFaceToFaceEndpoints(_measure3DPts[0], ref, ev.shiftKey);
+          _measure3DPreview = _createMeasureVisual(a, b, true);
+          _scene3.add(_measure3DPreview);
+        }
+        return;
+      }
+      _handleHover(ev);
     });
   }
 
@@ -1921,6 +2580,8 @@ const Render3D = (() => {
   return {
     init, build, setCamera, resetCamera: () => setCamera('overview'), focusObjects, stopSim, screenshot,
     toggleCeilingLayer, cycleLabelMode, saveCameraBookmark, recallCameraBookmark, setSelectedFloor,
+    toggleMeasure, clearMeasures, setMeasureRef, isMeasureActive: () => _measure3DActive,
+    getMeasureMode: () => _measureMode, getMeasureRef: () => _measureRefMode,
     setClipping, setVisualMode, dispose,
     pauseAnimation, resumeAnimation,
     getCamera: () => _camera, getControls: () => _controls,

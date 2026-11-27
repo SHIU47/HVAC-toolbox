@@ -128,16 +128,18 @@ const Dxf = (() => {
         return;
       }
 
-      if ((o.type === 'pipe' || o.type === 'cable_tray') && Array.isArray(o.points) && o.points.length >= 2) {
-        const layerName = o.type === 'cable_tray' ? 'E-TRAY' : 'M-PIPE';
+      if ((o.type === 'pipe' || o.type === 'cable_tray' || o.type === 'busway') && Array.isArray(o.points) && o.points.length >= 2) {
+        const layerName = o.type === 'busway' ? 'E-BUSWAY' : o.type === 'cable_tray' ? 'E-TRAY' : 'M-PIPE';
         for (let i = 0; i < o.points.length - 1; i++) {
           ent += _line(layerName, toDxf(o.points[i]), toDxf(o.points[i + 1]));
         }
         const midIdx = Math.floor(o.points.length / 2);
         const pMid = toDxf(o.points[midIdx]);
-        const tag = o.type === 'cable_tray'
-          ? `${o.label || 'TRAY'} W${o.widthMm || 600}mm`
-          : `PIPE Ø${o.diamMm || 50}mm`;
+        const tag = o.type === 'busway'
+          ? `${o.label || 'BUS'} ${o.ratedAmps || 3200}A W${o.widthMm || 200}mm`
+          : o.type === 'cable_tray'
+            ? `${o.label || 'TRAY'} W${o.widthMm || 600}mm`
+            : `PIPE Ø${o.diamMm || 50}mm`;
         ent += _text('G-ANNO-TEXT', pMid.x, pMid.y, 100, tag, 0);
         return;
       }

@@ -783,6 +783,95 @@ const OBJ_TYPES = {
     draw2d(ctx, o, scale, isSel, isHov) {}
   },
 
+  // ── Busway 匯流排／母線槽（多節點折線，points[] 存路徑） ──────
+  busway: {
+    label: 'Busway 匯流排',
+    icon: 'ph-lightning',
+    color: '#eab308',
+    category: 'electrical',
+    defaultW: 1,
+    defaultD: 1,
+    defaultH: 150,
+    props: [
+      { key: 'label',      label: '標籤',            type: 'text',   default: 'BUS-01' },
+      { key: 'busSystem',  label: '電源迴路',        type: 'select', default: 'feed_a',
+        options: [
+          { v: 'feed_a', l: 'A 路主電源 (Feed A)' },
+          { v: 'feed_b', l: 'B 路備援電源 (Feed B)' },
+          { v: 'power',  l: '一般動力 (Power)' },
+        ]
+      },
+      { key: 'ratedAmps',  label: '額定電流 (A)',    type: 'select', default: 3200,
+        options: [
+          { v: 1600, l: '1600 A' },
+          { v: 2500, l: '2500 A' },
+          { v: 3200, l: '3200 A' },
+          { v: 4000, l: '4000 A' },
+          { v: 5000, l: '5000 A' },
+        ]
+      },
+      { key: 'widthMm',    label: '母線寬度 (mm)',   type: 'number', default: 200,  min: 100, max: 600,  step: 50 },
+      { key: 'h',          label: '母線高度 (mm)',   type: 'number', default: 150,  min: 80,  max: 400,  step: 25 },
+      { key: 'elevation',  label: '離地高程 (mm)',   type: 'number', default: 2800, min: 0,   max: 8000, step: 100 },
+    ],
+    draw2d(ctx, o, scale, isSel, isHov) {}
+  },
+
+  // ── Busway 插接箱 (Tap-off Box) ─────────────────────────────────────
+  busway_tap: {
+    label: 'Busway 插接箱',
+    icon: 'ph-plug',
+    color: '#f59e0b',
+    category: 'electrical',
+    defaultW: 400,
+    defaultD: 300,
+    defaultH: 350,
+    props: [
+      { key: 'label',       label: '標籤',          type: 'text',   default: 'TAP-01' },
+      { key: 'ratedAmps',   label: '斷路器額定 (A)', type: 'select', default: 400,
+        options: [
+          { v: 160, l: '160 A' },
+          { v: 250, l: '250 A' },
+          { v: 400, l: '400 A' },
+          { v: 630, l: '630 A' },
+          { v: 800, l: '800 A' },
+        ]
+      },
+      { key: 'breakerType', label: '開關型式',      type: 'select', default: 'MCCB',
+        options: [
+          { v: 'MCCB', l: '塑殼斷路器 (MCCB)' },
+          { v: 'ACB',  l: '空氣斷路器 (ACB)' },
+          { v: 'FUSE', l: '熔絲開關 (Fuse)' },
+        ]
+      },
+      { key: 'busSystem',   label: '電源迴路',      type: 'select', default: 'feed_a',
+        options: [
+          { v: 'feed_a', l: 'A 路主電源 (Feed A)' },
+          { v: 'feed_b', l: 'B 路備援電源 (Feed B)' },
+          { v: 'power',  l: '一般動力 (Power)' },
+        ]
+      },
+      { key: 'kw',          label: '負載容量 (kW)', type: 'number', default: 0,    min: 0, max: 1000, step: 10 },
+      { key: 'elevation',   label: '離地高程 (mm)', type: 'number', default: 2450, min: 0, max: 8000, step: 50 },
+    ],
+    draw2d(ctx, o, scale, isSel, isHov) {
+      const w = o.w * scale, d = o.d * scale;
+      const sysColor = o.busSystem === 'feed_b' ? '#3b82f6' : o.busSystem === 'power' ? '#f97316' : '#f59e0b';
+      ctx.fillStyle = isSel ? '#451a03' : '#1e293b';
+      ctx.strokeStyle = isSel ? '#ffffff' : isHov ? '#fde047' : sysColor;
+      ctx.lineWidth = isSel ? 2.2 : 1.5;
+      ctx.fillRect(-w / 2, -d / 2, w, d);
+      ctx.strokeRect(-w / 2, -d / 2, w, d);
+      // 內部插接箱斷路器符號（對角線＋小方塊）
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.3, -d * 0.3);
+      ctx.lineTo(w * 0.3, d * 0.3);
+      ctx.stroke();
+      ctx.fillStyle = sysColor;
+      ctx.fillRect(-w * 0.14, -d * 0.14, w * 0.28, d * 0.28);
+    }
+  },
+
   // ── 20ft 貨櫃（可放置物件） ───────────────────────
   container20: {
     label: '20ft 貨櫃',
@@ -1793,7 +1882,7 @@ function getToolPalette(sceneType) {
     'rack', 'netrack', 'crac', 'cdu', 'inrow', 'fanwall', 'sidecar',
     'l2a_cdu', 'row_manifold', 'valve',
     'chiller', 'cooling_tower', 'drycooler', 'pump_station', 'plate_hex', 'buffer_tank',
-    'ups', 'battery', 'pdu', 'genset', 'transformer', 'cable_tray',
+    'ups', 'battery', 'pdu', 'genset', 'transformer', 'cable_tray', 'busway', 'busway_tap',
     'hot_contain', 'container20', 'container40', 'pillar', 'wall', 'door', 'room', 'tank', 'firecab',
     'dim', 'note', 'zone',
   ];

@@ -255,15 +255,15 @@ const App = (() => {
     state.tool = (state.tool === t) ? null : t;
     if (state.tool !== 'measure') _measure = null;
     if (state.tool !== 'dim') _dimDraft = null;
-    // 離開管路/橋架工具時清掉未完成的草稿
-    if (state.tool !== 'pipe' && state.tool !== 'cable_tray') { _pipeDraft = null; _pipeHoverPt = null; }
+    // 離開管路/橋架/Busway 工具時清掉未完成的草稿
+    if (state.tool !== 'pipe' && state.tool !== 'cable_tray' && state.tool !== 'busway') { _pipeDraft = null; _pipeHoverPt = null; }
     document.querySelectorAll('.tool-btn[data-tool-action]').forEach(btn =>
       btn.classList.toggle('active', btn.dataset.toolAction === (state.tool || 'select')));
     Library.syncActive(state.tool);
 
     canvas2d.style.cursor = state.tool ? 'crosshair' : 'default';
 
-    const toolLabel = state.tool === 'cut' ? '剖面線' : state.tool === 'measure' ? '量測' : state.tool === 'pipe' ? '管路' : state.tool === 'cable_tray' ? 'Cable Tray 電纜橋架' : (getObjDef(state.tool)?.label || state.tool);
+    const toolLabel = state.tool === 'cut' ? '剖面線' : state.tool === 'measure' ? '量測' : state.tool === 'pipe' ? '管路' : state.tool === 'cable_tray' ? 'Cable Tray 電纜橋架' : state.tool === 'busway' ? 'Busway 匯流排' : (getObjDef(state.tool)?.label || state.tool);
     document.getElementById('status-tool').textContent = state.tool ? `工具：${toolLabel}` : '';
     _selectObj(null);
   }
@@ -537,6 +537,43 @@ const App = (() => {
   // 退回一般的 snapCenter 格線吸附。
   const DOOR_WALL_SNAP_DIST = 800;
   const DOOR_WALL_SPAN_MARGIN = 1000;
+  function _defaultPipeElevation(pipeType) {
+    const fl = state.floors?.find(f => String(f.id) === String(state.currentFloor));
+    const hRoom = fl?.roomHeightMm || parseInt(document.getElementById('h_room')?.value) || 3000;
+    return (pipeType === 'chws' || pipeType === 'cdws') ? Math.round(hRoom * 0.85) : Math.round(hRoom * 0.78);
+  }
+
+  // 管線／母線附件（閥件 → 管線、插接箱 → Busway）最近線段吸附共用函式
+  function _snapInlineAccessory(type, wx, wy, maxDistMm = 1500) {
+    const targetType = type === 'valve' ? 'pipe' : type === 'busway_tap' ? 'busway' : null;
+    if (!targetType) return null;
+    let bestDist = maxDistMm, best = null;
+    const curFl = String(state.currentFloor ?? state.floors[0]?.id ?? 0);
+    state.objects.forEach(t => {
+      if (t.type !== targetType || !Array.isArray(t.points) || t.points.length < 2) return;
+      const tFl = t.floor != null ? String(t.floor) : String(state.floors[0]?.id ?? 0);
+      if (tFl !== curFl) return;
+      for (let s = 0; s < t.points.length - 1; s++) {
+        const p1 = t.points[s], p2 = t.points[s + 1];
+        const dx = p2.x - p1.x, dy = p2.y - p1.y, len2 = dx * dx + dy * dy;
+        if (len2 < 1) continue;
+        const u = Math.max(0, Math.min(1, ((wx - p1.x) * dx + (wy - p1.y) * dy) / len2));
+        const nx = p1.x + u * dx, ny = p1.y + u * dy;
+        const dist = Math.hypot(wx - nx, wy - ny);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = {
+            x: Math.round(nx),
+            y: Math.round(ny),
+            rot: ((Math.round(Math.atan2(dy, dx) * 180 / Math.PI) % 360) + 360) % 360,
+            target: t
+          };
+        }
+      }
+    });
+    return best;
+  }
+
   function _snapDoorToWall(xMm, yMm) {
     const rooms = state.objects.filter(o => o.type === 'room');
     let best = null;
@@ -602,8 +639,8 @@ const App = (() => {
 
   function _doRedraw() {
     if (!ctx2d || !scene) return;
-    // 管路/橋架繪製模式跳過排序 + 碰撞計算，大幅降低 mousemove 延遲
-    const inPipeDraw = (state.tool === 'pipe' || state.tool === 'cable_tray');
+    // 管路/橋架/Busway 繪製模式跳過排序 + 碰撞計算，大幅降低 mousemove 延遲
+    const inPipeDraw = (state.tool === 'pipe' || state.tool === 'cable_tray' || state.tool === 'busway');
     if (!inPipeDraw) _sortObjects();
     // 用 style.display 直接切換，而不是 class：這個元素本身就帶了 inline display，
     // inline style 的優先權永遠贏過 class（包含 Tailwind 的 .hidden），toggle class 沒有效果。
@@ -650,7 +687,7 @@ const App = (() => {
       if (!_isLayerVisible(o.type)) return;
       const onCurrentFloor = (o.floor == null) || (String(o.floor) === String(state.currentFloor));
       if (!onCurrentFloor) return;
-      if (o.type === 'pipe' || o.type === 'cable_tray') return; // 折線管路與電纜橋架由下方的特殊繪製處理
+      if (o.type === 'pipe' || o.type === 'cable_tray' || o.type === 'busway') return; // 折線管路、電纜橋架與 Busway 由下方的特殊繪製處理
 
       const isSel   = isSelected(o.id);
       const isHover = (sameId(o.id, hoverObjId) && !isSel);
@@ -715,19 +752,21 @@ const App = (() => {
       ctx2d.restore();
     });
 
-    // ── Cable Tray 電纜橋架繪製（實寬雙邊線 + 梯型橫檔） ───
+    // ── Cable Tray / Busway 繪製（實寬雙邊線 + 轉彎斜接 + 梯檔／母線中線） ───
     const TRAY_COLORS = { power: '#f97316', elv: '#06b6d4', fiber: '#eab308' };
+    const BUS_COLORS  = { feed_a: '#eab308', feed_b: '#3b82f6', power: '#f97316' };
     state.objects.forEach(o => {
-      if (o.type !== 'cable_tray') return;
+      if (o.type !== 'cable_tray' && o.type !== 'busway') return;
       if (!_isLayerVisible(o.type)) return;
       const onCurrentFloor = (o.floor == null) || (String(o.floor) === String(state.currentFloor));
       if (!onCurrentFloor) return;
       if (!Array.isArray(o.points) || o.points.length < 2) return;
 
+      const isBus = o.type === 'busway';
       const isSel = isSelected(o.id);
       const isHov = sameId(o.id, hoverObjId) && !isSel;
-      const color = TRAY_COLORS[o.traySystem] || '#f97316';
-      const halfW = ((o.widthMm || 600) / 2) * zoom;
+      const color = isBus ? (BUS_COLORS[o.busSystem] || '#eab308') : (TRAY_COLORS[o.traySystem] || '#f97316');
+      const halfW = ((o.widthMm || (isBus ? 200 : 600)) / 2) * zoom;
 
       ctx2d.save();
       // 1. 計算含轉彎斜接 (Miter Elbow) 的左右邊界點群
@@ -795,8 +834,20 @@ const App = (() => {
       }
       ctx2d.stroke();
 
-      // 梯型/網格橫檔 (每 300mm 一根)
-      if (o.trayType !== 'solid') {
+      // 梯型/網格橫檔 (每 300mm 一根) 或 Busway 中心導電母線標示
+      if (isBus) {
+        ctx2d.save();
+        ctx2d.globalAlpha = isSel ? 0.95 : 0.75;
+        ctx2d.strokeStyle = '#fef08a';
+        ctx2d.lineWidth = Math.max(1, halfW * 0.25);
+        ctx2d.beginPath();
+        o.points.forEach((p, idx) => {
+          if (idx === 0) ctx2d.moveTo(p.x * zoom, p.y * zoom);
+          else ctx2d.lineTo(p.x * zoom, p.y * zoom);
+        });
+        ctx2d.stroke();
+        ctx2d.restore();
+      } else if (o.trayType !== 'solid') {
         ctx2d.save();
         ctx2d.globalAlpha = isSel ? 0.85 : 0.55;
         ctx2d.lineWidth = 1;
@@ -829,7 +880,9 @@ const App = (() => {
         const mx = (o.points[0].x + o.points[1].x) / 2 * zoom;
         const my = (o.points[0].y + o.points[1].y) / 2 * zoom;
         const elevTxt = o.elevation != null ? ` +${(o.elevation / 1000).toFixed(1)}m` : '';
-        const tag = `${o.label || 'TRAY'} W${o.widthMm || 600}${elevTxt}`;
+        const tag = isBus
+          ? `${o.label || 'BUS'} ${o.ratedAmps || 3200}A W${o.widthMm || 200}${elevTxt}`
+          : `${o.label || 'TRAY'} W${o.widthMm || 600}${elevTxt}`;
         ctx2d.save();
         ctx2d.font = `bold ${Math.max(10, Math.round(11 / zoom))}px sans-serif`;
         ctx2d.textAlign = 'center'; ctx2d.textBaseline = 'middle';
@@ -868,24 +921,31 @@ const App = (() => {
     // 因為各類型 draw2d() 內部自己會設定 globalAlpha，蓋掉這裡想要的「幽靈」效果）
     if (_hoverWorldPos && getObjDef(state.tool)) {
       const def = getObjDef(state.tool);
-      const snapped = snapCenter(_hoverWorldPos.x, _hoverWorldPos.y, def.defaultW, def.defaultD, null, state.tool);
+      const inlineSnap = _snapInlineAccessory(state.tool, _hoverWorldPos.x, _hoverWorldPos.y);
+      const snapped = inlineSnap || snapCenter(_hoverWorldPos.x, _hoverWorldPos.y, def.defaultW, def.defaultD, null, state.tool);
       const inBounds = !scene.bounded ||
         (snapped.x >= 0 && snapped.x <= scene.lengthMm && snapped.y >= 0 && snapped.y <= scene.widthMm);
       if (inBounds) {
         const gw = def.defaultW * zoom, gd = def.defaultD * zoom;
         ctx2d.save();
         ctx2d.translate(snapped.x * zoom, snapped.y * zoom);
-        ctx2d.globalAlpha = 0.18;
+        if (inlineSnap) ctx2d.rotate(inlineSnap.rot * Math.PI / 180);
+        ctx2d.globalAlpha = inlineSnap ? 0.35 : 0.18;
         ctx2d.fillStyle = def.color || '#4fa3cb';
         ctx2d.fillRect(-gw/2, -gd/2, gw, gd);
-        ctx2d.globalAlpha = 0.7;
-        ctx2d.strokeStyle = def.color || '#4fa3cb';
-        ctx2d.lineWidth = 1.5;
+        ctx2d.globalAlpha = inlineSnap ? 0.95 : 0.7;
+        ctx2d.strokeStyle = inlineSnap ? '#4ade80' : (def.color || '#4fa3cb');
+        ctx2d.lineWidth = inlineSnap ? 2 : 1.5;
         ctx2d.setLineDash([5, 4]);
         ctx2d.strokeRect(-gw/2, -gd/2, gw, gd);
         ctx2d.setLineDash([]);
+        if (inlineSnap) {
+          ctx2d.beginPath();
+          ctx2d.arc(0, 0, Math.max(6, Math.min(gw, gd) * 0.45), 0, Math.PI * 2);
+          ctx2d.stroke();
+        }
         if (gw > 24) {
-          ctx2d.fillStyle = '#d6d6d6';
+          ctx2d.fillStyle = inlineSnap ? '#4ade80' : '#d6d6d6';
           ctx2d.font = 'bold 10px sans-serif';
           ctx2d.textAlign = 'center'; ctx2d.textBaseline = 'middle';
           ctx2d.fillText(def.label.split(' ')[0], 0, 0);
@@ -992,7 +1052,7 @@ const App = (() => {
         chws: '#4fa3cb', chwr: '#ef8773', cdws: '#34d399', cdwr: '#e0b97f',
         cable: '#a78bfa', power: '#e0b97f', gas: '#86efac', other: '#cccccc',
       };
-      const draftColor = PIPE_COLORS2[_pipeDraft.pipeType] || '#22d3ee';
+      const draftColor = _pipeDraft.toolType === 'busway' ? '#eab308' : _pipeDraft.toolType === 'cable_tray' ? '#f97316' : (PIPE_COLORS2[_pipeDraft.pipeType] || '#22d3ee');
       ctx2d.save();
       ctx2d.strokeStyle = draftColor;
       ctx2d.lineWidth = _pipeDraft.lineWidth || 3;
@@ -1988,8 +2048,8 @@ const App = (() => {
         return;
       }
 
-      // ── 管路 / 電纜橋架工具：點擊加節點，雙擊完成 ─────────────
-      if (state.tool === 'pipe' || state.tool === 'cable_tray') {
+      // ── 管路 / 電纜橋架 / Busway 工具：點擊加節點，雙擊完成 ─────────────
+      if (state.tool === 'pipe' || state.tool === 'cable_tray' || state.tool === 'busway') {
         let pt = { x: w.x, y: w.y };
         if (_pipeDraft && _pipeDraft.points.length >= 1 && (e.shiftKey || (state.cad && state.cad.ortho))) {
           const prev = _pipeDraft.points.at(-1);
@@ -2007,7 +2067,7 @@ const App = (() => {
             points: [pt],
             pipeType: 'chws',
             diamMm: 100,
-            lineWidth: state.tool === 'cable_tray' ? 5 : 3,
+            lineWidth: (state.tool === 'cable_tray' || state.tool === 'busway') ? 5 : 3,
             _lastClick: now,
           };
         } else if (isDoubleClick && _pipeDraft.points.length >= 2) {
@@ -2038,6 +2098,24 @@ const App = (() => {
       const obj = createObject(state.tool, snapped.x, snapped.y);
       if (obj && def.props.find(p => p.key === 'label')) {
         obj.label = `${state.tool.toUpperCase().substring(0,4)}-${String(sameType+1).padStart(2,'0')}`;
+      }
+      // 閥件自動吸附管線、插接箱自動吸附 Busway（對齊座標、角度、系統別與高程）
+      const bestSnap = obj ? _snapInlineAccessory(state.tool, w.x, w.y) : null;
+      if (bestSnap) {
+        obj.x = bestSnap.x;
+        obj.y = bestSnap.y;
+        obj.rot = bestSnap.rot;
+        if (state.tool === 'valve') {
+          obj.pipeType = bestSnap.target.pipeType || obj.pipeType;
+          obj.diamMm = bestSnap.target.diamMm || obj.diamMm;
+          obj.elevation = bestSnap.target.elevation != null ? bestSnap.target.elevation : _defaultPipeElevation(obj.pipeType);
+          Toast.show(`已吸附至管線 ${bestSnap.target.label || ''}`, 'success');
+        } else {
+          obj.busSystem = bestSnap.target.busSystem || 'feed_a';
+          obj.elevation = Math.max(0, (bestSnap.target.elevation ?? 2800) - (obj.h || 350));
+          obj.label = `TAP-${String(sameType + 1).padStart(2, '0')}`;
+          Toast.show(`已吸附至 ${bestSnap.target.label || 'Busway'}`, 'success');
+        }
       }
       state.objects.push(obj);
       Library.pushRecent(state.tool);
@@ -2221,7 +2299,7 @@ const App = (() => {
 
     // Ghost Preview：放置設備工具啟用時，滑鼠移動就重繪一次半透明預覽
     if (state.tool && state.tool !== 'cut' && state.tool !== 'measure' && state.tool !== 'hot_contain'
-        && state.tool !== 'zone' && state.tool !== 'dim' && state.tool !== 'pipe' && state.tool !== 'cable_tray'
+        && state.tool !== 'zone' && state.tool !== 'dim' && state.tool !== 'pipe' && state.tool !== 'cable_tray' && state.tool !== 'busway'
         && state.tool !== 'room' && state.tool !== 'wall'
         && !isDragObj && getObjDef(state.tool)) {
       _hoverWorldPos = w;
@@ -2230,8 +2308,8 @@ const App = (() => {
       _hoverWorldPos = null;
     }
 
-    // 管路/橋架工具：即時更新落點預覽（支援 Shift 正交）
-    if (state.tool === 'pipe' || state.tool === 'cable_tray') {
+    // 管路/橋架/Busway 工具：即時更新落點預覽（支援 Shift 正交）
+    if (state.tool === 'pipe' || state.tool === 'cable_tray' || state.tool === 'busway') {
       let pt = { x: w.x, y: w.y };
       if (_pipeDraft && _pipeDraft.points.length >= 1 && (e.shiftKey || (state.cad && state.cad.ortho))) {
         const prev = _pipeDraft.points.at(-1);
@@ -2395,9 +2473,10 @@ const App = (() => {
       if (obj && !isObjectLocked(obj)) {
         const newX = w.x - dragOffX;
         const newY = w.y - dragOffY;
-        // R2-2：door 優先試牆線吸附，找不到夠近的牆才退回一般格線吸附
+        // R2-2：door 優先試牆線吸附；valve/busway_tap 優先試管線/Busway 吸附
         const wallSnap = obj.type === 'door' ? _snapDoorToWall(newX, newY) : null;
-        const snapped = wallSnap || snapCenter(newX, newY, obj.w, obj.d, obj.id, obj.type);
+        const inlineDragSnap = _snapInlineAccessory(obj.type, newX, newY);
+        const snapped = wallSnap || inlineDragSnap || snapCenter(newX, newY, obj.w, obj.d, obj.id, obj.type);
         if (scene.bounded) {
           snapped.x = Math.max(obj.w/2, Math.min(scene.lengthMm - obj.w/2, snapped.x));
           snapped.y = Math.max(obj.d/2, Math.min(scene.widthMm  - obj.d/2, snapped.y));
@@ -2414,9 +2493,19 @@ const App = (() => {
         obj.x = snapped.x;
         obj.y = snapped.y;
         if (wallSnap) obj.rot = wallSnap.rot;
+        if (inlineDragSnap) {
+          obj.rot = inlineDragSnap.rot;
+          if (obj.type === 'valve') {
+            obj.pipeType = inlineDragSnap.target.pipeType || obj.pipeType;
+            obj.diamMm = inlineDragSnap.target.diamMm || obj.diamMm;
+            obj.elevation = inlineDragSnap.target.elevation != null ? inlineDragSnap.target.elevation : _defaultPipeElevation(obj.pipeType);
+          } else if (obj.type === 'busway_tap') {
+            obj.elevation = Math.max(0, (inlineDragSnap.target.elevation ?? 2800) - (obj.h || 350));
+          }
+        }
 
-        // 若拖曳物件為管路或電纜橋架，同步平移所有節點點位
-        if ((obj.type === 'pipe' || obj.type === 'cable_tray') && Array.isArray(obj.points)) {
+        // 若拖曳物件為管路、電纜橋架或 Busway，同步平移所有節點點位
+        if ((obj.type === 'pipe' || obj.type === 'cable_tray' || obj.type === 'busway') && Array.isArray(obj.points)) {
           obj.points.forEach(p => { p.x += dx; p.y += dy; });
         }
 
@@ -2425,7 +2514,7 @@ const App = (() => {
           linkedObjects.forEach(link => {
             link.obj.x += dx;
             link.obj.y += dy;
-            if ((link.obj.type === 'pipe' || link.obj.type === 'cable_tray') && Array.isArray(link.obj.points)) {
+            if ((link.obj.type === 'pipe' || link.obj.type === 'cable_tray' || link.obj.type === 'busway') && Array.isArray(link.obj.points)) {
               link.obj.points.forEach(p => { p.x += dx; p.y += dy; });
             }
           });
@@ -2435,7 +2524,7 @@ const App = (() => {
         multiMoveLinks.forEach(o => {
           o.x += dx;
           o.y += dy;
-          if ((o.type === 'pipe' || o.type === 'cable_tray') && Array.isArray(o.points)) {
+          if ((o.type === 'pipe' || o.type === 'cable_tray' || o.type === 'busway') && Array.isArray(o.points)) {
             o.points.forEach(p => { p.x += dx; p.y += dy; });
           }
         });
@@ -2831,8 +2920,8 @@ const App = (() => {
       }
     }
 
-    // 管路/橋架動態長度鍵盤輸入（數字與小數點）
-    if ((state.tool === 'pipe' || state.tool === 'cable_tray') && _pipeDraft && _pipeDraft.points.length >= 1) {
+    // 管路/橋架/Busway 動態長度鍵盤輸入（數字與小數點）
+    if ((state.tool === 'pipe' || state.tool === 'cable_tray' || state.tool === 'busway') && _pipeDraft && _pipeDraft.points.length >= 1) {
       if (/^[0-9.]$/.test(e.key)) {
         if (e.key === '.' && _pipeLenInput.includes('.')) return;
         _pipeLenInput += e.key;
@@ -2861,7 +2950,7 @@ const App = (() => {
     if (e.key === 'F9') { e.preventDefault(); toggleSnap(); return; }
     if (e.key === 'F10') { e.preventDefault(); togglePolar(); return; }
     if (e.key === 'Enter') {
-      if ((state.tool === 'pipe' || state.tool === 'cable_tray') && _pipeDraft && _pipeDraft.points.length >= 1) {
+      if ((state.tool === 'pipe' || state.tool === 'cable_tray' || state.tool === 'busway') && _pipeDraft && _pipeDraft.points.length >= 1) {
         const val = parseFloat(_pipeLenInput);
         if (_pipeLenInput && val > 0) {
           const last = _pipeDraft.points.at(-1);
@@ -2917,18 +3006,36 @@ const App = (() => {
     }
   }
 
-  // ── 完成管路／電纜橋架草稿，建立物件 ───────────────────
+  // ── 完成管路／電纜橋架／Busway 草稿，建立物件 ───────────────────
   function _commitPipe() {
     if (!_pipeDraft || _pipeDraft.points.length < 2) { _pipeDraft = null; return; }
     const isTray = _pipeDraft.toolType === 'cable_tray';
-    History.pushSnapshot(isTray ? 'create-cable-tray' : 'create-pipe');
+    const isBus  = _pipeDraft.toolType === 'busway';
+    History.pushSnapshot(isBus ? 'create-busway' : isTray ? 'create-cable-tray' : 'create-pipe');
 
     const newId = (typeof crypto !== 'undefined' && crypto.randomUUID)
       ? crypto.randomUUID()
       : `o-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
     let obj;
-    if (isTray) {
+    if (isBus) {
+      const busN = state.objects.filter(o => o.type === 'busway').length + 1;
+      obj = {
+        id: newId,
+        type: 'busway',
+        points: _pipeDraft.points.map(p => ({ x: p.x, y: p.y })),
+        busSystem: 'feed_a',
+        ratedAmps: 3200,
+        widthMm: 200,
+        h: 150,
+        elevation: 2800,
+        label: `BUS-${String(busN).padStart(2, '0')}`,
+        x: _pipeDraft.points[0].x,
+        y: _pipeDraft.points[0].y,
+        w: 1, d: 1, rot: 0,
+        floor: (typeof state !== 'undefined') ? (state.currentFloor ?? 0) : 0,
+      };
+    } else if (isTray) {
       const trayN = state.objects.filter(o => o.type === 'cable_tray').length + 1;
       obj = {
         id: newId,
@@ -2947,12 +3054,14 @@ const App = (() => {
       };
     } else {
       const pipeN = state.objects.filter(o => o.type === 'pipe').length + 1;
+      const pType = _pipeDraft.pipeType || 'chws';
       obj = {
         id: newId,
         type: 'pipe',
         points: _pipeDraft.points.map(p => ({ x: p.x, y: p.y })),
-        pipeType: _pipeDraft.pipeType || 'chws',
+        pipeType: pType,
         diamMm:   _pipeDraft.diamMm   || 100,
+        elevation: _defaultPipeElevation(pType),
         lineWidth: _pipeDraft.lineWidth || 3,
         label: `P-${String(pipeN).padStart(2,'0')}`,
         x: _pipeDraft.points[0].x,
@@ -2981,10 +3090,10 @@ const App = (() => {
       const objFloor = o.floor != null ? String(o.floor) : String(state.floors[0]?.id ?? 0);
       if (objFloor !== String(state.currentFloor)) continue;
 
-      // 管路／電纜橋架：對折線每一段做點到線段距離判斷
-      if ((o.type === 'pipe' || o.type === 'cable_tray') && Array.isArray(o.points) && o.points.length >= 2) {
-        const clickR = o.type === 'cable_tray'
-          ? Math.max((o.widthMm || 600) / 2, 10 / zoom)
+      // 管路／電纜橋架／Busway：對折線每一段做點到線段距離判斷
+      if ((o.type === 'pipe' || o.type === 'cable_tray' || o.type === 'busway') && Array.isArray(o.points) && o.points.length >= 2) {
+        const clickR = (o.type === 'cable_tray' || o.type === 'busway')
+          ? Math.max((o.widthMm || (o.type === 'busway' ? 200 : 600)) / 2, 10 / zoom)
           : Math.max(8, (o.lineWidth || 3) * 2) / zoom;
         for (let s = 0; s < o.points.length - 1; s++) {
           const a = o.points[s], b = o.points[s + 1];

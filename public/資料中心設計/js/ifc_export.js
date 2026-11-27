@@ -39,10 +39,10 @@ const IfcExport = (() => {
     if (type === 'wall') return 'IFCWALL';
     if (type === 'pillar') return 'IFCCOLUMN';
     if (type === 'door') return 'IFCDOOR';
-    if (type === 'cable_tray') return 'IFCCABLECARRIERSEGMENT';
+    if (type === 'cable_tray' || type === 'busway') return 'IFCCABLECARRIERSEGMENT';
     if (type === 'pipe') return 'IFCFLOWSEGMENT';
     if (type === 'rack' || type === 'netrack') return 'IFCFURNISHINGELEMENT';
-    if (['chiller', 'cooling_tower', 'drycooler', 'crac', 'cdu', 'inrow', 'fanwall', 'sidecar', 'l2a_cdu', 'pump_station', 'plate_hex', 'buffer_tank'].includes(type)) {
+    if (['chiller', 'cooling_tower', 'drycooler', 'crac', 'cdu', 'inrow', 'fanwall', 'sidecar', 'l2a_cdu', 'pump_station', 'plate_hex', 'buffer_tank', 'busway_tap'].includes(type)) {
       return 'IFCFLOWTERMINAL';
     }
     return 'IFCBUILDINGELEMENTPROXY'; // UPS / Battery / PDU / Genset / Transformer / Container / 通用設備
@@ -73,7 +73,7 @@ const IfcExport = (() => {
     };
     (st.objects || []).forEach(o => {
       if (o.type === 'dim' || o.type === 'note' || o.type === 'zone') return;
-      if ((o.type === 'pipe' || o.type === 'cable_tray') && Array.isArray(o.points)) {
+      if ((o.type === 'pipe' || o.type === 'cable_tray' || o.type === 'busway') && Array.isArray(o.points)) {
         o.points.forEach(p => trackPt(p.x, p.y));
       } else if (o.type === 'room' && typeof roomWallSegments === 'function') {
         roomWallSegments(o).forEach(seg => {
@@ -246,13 +246,15 @@ const IfcExport = (() => {
         return;
       }
 
-      if ((o.type === 'pipe' || o.type === 'cable_tray') && Array.isArray(o.points) && o.points.length >= 2) {
+      if ((o.type === 'pipe' || o.type === 'cable_tray' || o.type === 'busway') && Array.isArray(o.points) && o.points.length >= 2) {
+        const isBus = o.type === 'busway';
         const isTray = o.type === 'cable_tray';
-        const ifcClass = isTray ? 'IFCCABLECARRIERSEGMENT' : 'IFCFLOWSEGMENT';
-        const wSeg = isTray ? (o.widthMm || 600) : (o.diamMm || 100);
-        const hSeg = isTray ? (o.h || 100) : (o.diamMm || 100);
-        const elev = o.elevation != null ? o.elevation : (isTray ? 2600 : 2400);
-        const segColor = isTray ? '#f97316' : '#0284c7';
+        const isCarrier = isTray || isBus;
+        const ifcClass = isCarrier ? 'IFCCABLECARRIERSEGMENT' : 'IFCFLOWSEGMENT';
+        const wSeg = isBus ? (o.widthMm || 200) : isTray ? (o.widthMm || 600) : (o.diamMm || 100);
+        const hSeg = isBus ? (o.h || 150) : isTray ? (o.h || 100) : (o.diamMm || 100);
+        const elev = o.elevation != null ? o.elevation : (isBus ? 2800 : isTray ? 2600 : 2400);
+        const segColor = isBus ? '#eab308' : isTray ? '#f97316' : '#0284c7';
 
         for (let i = 0; i < o.points.length - 1; i++) {
           const p1 = o.points[i], p2 = o.points[i + 1];
@@ -263,8 +265,9 @@ const IfcExport = (() => {
           addBoxElem(ifcClass, `${o.label || o.type}_${i + 1}`, storeyInfo, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2, elev, len, wSeg, hSeg, rotDeg, segColor, {
             DeviceType: o.type,
             Label: o.label || '',
-            System: isTray ? (o.traySystem || 'power') : (o.pipeType || 'chws'),
+            System: isBus ? (o.busSystem || 'feed_a') : isTray ? (o.traySystem || 'power') : (o.pipeType || 'chws'),
             TrayType: isTray ? (o.trayType || 'ladder') : '',
+            RatedAmps: isBus ? (o.ratedAmps || 3200) : '',
             Width_mm: wSeg, Height_mm: hSeg, Length_mm: Math.round(len), Elevation_mm: elev
           });
         }
