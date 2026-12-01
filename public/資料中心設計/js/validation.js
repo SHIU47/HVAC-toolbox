@@ -84,9 +84,14 @@ const Validation = (() => {
     const segZ = i => {
       const za = typeof m.points[i].z === 'number' ? m.points[i].z : baseElev;
       const zb = typeof m.points[i + 1].z === 'number' ? m.points[i + 1].z : baseElev;
+      if (isRoundDuct) {
+        const r = halfW;
+        return [Math.min(za, zb) - r, Math.max(za, zb) + r, (za + zb) / 2];
+      }
       return [Math.min(za, zb), Math.max(za, zb) + h, (za + zb) / 2 + h / 2];
     };
-    return { kindLabel: isDuct ? '風管' : isTray ? '橋架' : '母線', halfW, halfH: h / 2, zc: baseElev + h / 2, segZ };
+    const zcCenter = isRoundDuct ? Math.max(baseElev, halfW) : (baseElev + h / 2);
+    return { kindLabel: isDuct ? '風管' : isTray ? '橋架' : '母線', halfW, halfH: h / 2, zc: zcCenter, segZ };
   }
   const _zOverlap = (a0, a1, b0, b1) => a0 < b1 && b0 < a1;
 

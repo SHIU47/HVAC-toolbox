@@ -666,12 +666,13 @@ const Section = (() => {
           ? (typeof assume === 'function' ? assume('buswayElevMm') : 2800)
           : isTray ? (typeof assume === 'function' ? assume('trayElevMm') : 2600) : 0;
       const elev = o.elevation != null ? o.elevation : defElev;
-      const baseZc = fl.bottom + ((isTray || isBus || isDuct) ? (elev + r) : Math.max(elev, r));
+      const isCenterElev = !isTray && !isBus && (!isDuct || isRoundDuct);
+      const baseZc = fl.bottom + (isCenterElev ? Math.max(elev, r) : (elev + r));
       const defaultElev = o.elevation == null;
       for (let i = 0; i < o.points.length - 1; i++) {
         const ptA = o.points[i], ptB = o.points[i + 1];
-        const zA = typeof ptA.z === 'number' ? (fl.bottom + ptA.z + ((isTray || isBus || isDuct) ? r : 0)) : baseZc;
-        const zB = typeof ptB.z === 'number' ? (fl.bottom + ptB.z + ((isTray || isBus || isDuct) ? r : 0)) : baseZc;
+        const zA = typeof ptA.z === 'number' ? (fl.bottom + ptA.z + (isCenterElev ? 0 : r)) : baseZc;
+        const zB = typeof ptB.z === 'number' ? (fl.bottom + ptB.z + (isCenterElev ? 0 : r)) : baseZc;
         const a = fr.proj(ptA), b = fr.proj(ptB);
         // 穿越剖線 → 斷面
         if ((a.s <= 0 && b.s >= 0) || (a.s >= 0 && b.s <= 0)) {

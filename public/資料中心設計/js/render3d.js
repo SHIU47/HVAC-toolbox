@@ -1709,7 +1709,7 @@ const Render3D = (() => {
     const hM = isRound ? wM : Math.max(0.15, (obj.h || 400) / 1000);
     const defDuctM = (typeof assume === 'function' ? assume('ductElevMm') : 2700) / 1000;
     const elevM = (obj.elevation != null && isFinite(obj.elevation)) ? (obj.elevation / 1000) : defDuctM;
-    const yM = floorOffsetM + elevM + hM / 2;
+    const yM = isRound ? (floorOffsetM + elevM) : (floorOffsetM + elevM + hM / 2);
 
     const ductGroup = new THREE.Group();
     ductGroup.userData = { layer: 'ceiling', originY: yM, objId: obj.id, isPipe: true };
@@ -1718,7 +1718,7 @@ const Render3D = (() => {
     const stripeMat = new THREE.MeshStandardMaterial({ color: sysColor, roughness: 0.35, metalness: 0.4, emissive: sysColor, emissiveIntensity: 0.12 });
     const flangeMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.8 });
 
-    const pts3 = _expandMepPts3(obj, floorOffsetM, yM, hM / 2);
+    const pts3 = _expandMepPts3(obj, floorOffsetM, yM, isRound ? 0 : hM / 2);
     const nPts = pts3.length;
     const trimStart = new Array(nPts - 1).fill(0);
     const trimEnd = new Array(nPts - 1).fill(0);
@@ -1861,7 +1861,7 @@ const Render3D = (() => {
         if (d.length() > lenM + 0.02) {
           d.normalize();
           const rS = ductRed.start.sizeSmall / 2000;
-          const dyM = (ductRed.start.elevSmall / 1000 + rS) - (ductRed.start.elevLarge / 1000 + radiusM);
+          const dyM = (ductRed.start.elevSmall - ductRed.start.elevLarge) / 1000;
           _addRoundDuctReducer(pts3[0], pts3[0].clone().addScaledVector(d, -lenM), rS, dyM, d);
         }
       }
@@ -1871,7 +1871,7 @@ const Render3D = (() => {
         if (d.length() > lenM + 0.02) {
           d.normalize();
           const rS = ductRed.end.sizeSmall / 2000;
-          const dyM = (ductRed.end.elevSmall / 1000 + rS) - (ductRed.end.elevLarge / 1000 + radiusM);
+          const dyM = (ductRed.end.elevSmall - ductRed.end.elevLarge) / 1000;
           _addRoundDuctReducer(pts3[nPts - 1], pts3[nPts - 1].clone().addScaledVector(d, -lenM), rS, dyM, d);
         }
       }
