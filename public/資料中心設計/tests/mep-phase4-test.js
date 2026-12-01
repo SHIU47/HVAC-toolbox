@@ -114,6 +114,9 @@ assert(reds.some(r => r.type === 'cable_tray' && r.sizeLarge === 600 && r.sizeSm
 const bomWithRed = Export.buildMepBom([pBig, pSmall, tBig, tSmall]);
 assert(bomWithRed.some(g => g.type === 'reducer' && g.lines === 1 && g.spec.includes('250')), 'BOM 應統計管線大小頭');
 assert(bomWithRed.some(g => g.type === 'reducer' && g.lines === 1 && g.spec.includes('600')), 'BOM 應統計橋架大小頭');
+const dH1 = { id: 'dh1', type: 'duct', ductSystem: 'supply', shape: 'rect', widthMm: 800, h: 500, elevation: 2700, points: [{ x: 1000, y: 8000 }, { x: 5000, y: 8000 }] };
+const dH2 = { id: 'dh2', type: 'duct', ductSystem: 'supply', shape: 'rect', widthMm: 800, h: 300, elevation: 2700, points: [{ x: 5000, y: 8000 }, { x: 9000, y: 8000 }] };
+assert(findReds([dH1, dH2]).length === 1, '同寬不同高的矩形風管也應偵測出大小頭');
 console.log('  ✓ MEP Reducer 偵測與 BOM 驗證通過');
 
 console.log('\nALL MEP PHASE 4 TESTS PASSED!');

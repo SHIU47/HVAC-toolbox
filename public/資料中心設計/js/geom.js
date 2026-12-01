@@ -455,11 +455,14 @@ function findMepReducers(objects) {
         if (Math.abs(ea.elev - eb.elev) > 50) continue;
         const dot = ea.dir.x * eb.dir.x + ea.dir.y * eb.dir.y;
         if (dot > -0.95) continue; // 需為順接對向
-        if (Math.abs(ea.size - eb.size) < 10) continue;
+        const dSize = Math.abs(ea.size - eb.size);
+        const dH = Math.abs(ea.h - eb.h);
+        if (dSize < 10 && dH < 10) continue;
 
-        const large = ea.size >= eb.size ? ea : eb;
-        const small = ea.size >= eb.size ? eb : ea;
-        const lenMm = Math.min(large.segLen * 0.35, Math.max(250, Math.abs(large.size - small.size) * 1.5));
+        const isALarger = (ea.size * ea.h) >= (eb.size * eb.h);
+        const large = isALarger ? ea : eb;
+        const small = isALarger ? eb : ea;
+        const lenMm = Math.min(large.segLen * 0.35, Math.max(250, Math.max(dSize, dH) * 1.5));
         if (lenMm < 80) continue;
 
         usedEnds.add(ka);

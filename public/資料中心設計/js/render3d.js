@@ -1823,23 +1823,57 @@ const Render3D = (() => {
         cyl.castShadow = true; cyl.receiveShadow = true;
         ductGroup.add(cyl);
       }
-      const _addRoundDuctReducer = (pJoin, pLarge, rSmall, dirToSmall) => {
+      const _addRoundDuctReducer = (pJoin, pLarge, rSmall, dyM, dirToSmall) => {
         const lenM = pJoin.distanceTo(pLarge);
         if (lenM < 0.02) return;
-        const cone = new THREE.Mesh(new THREE.CylinderGeometry(rSmall, radiusM, lenM, 18), metalMat);
-        cone.position.copy(pLarge).lerp(pJoin, 0.5);
-        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirToSmall);
-        ductGroup.add(cone);
+        const rg = new THREE.Group();
+        rg.position.copy(pLarge).lerp(pJoin, 0.5);
+        _orientGroup3D(rg, dirToSmall, new THREE.Vector3(0, 0, 1));
+        const segs = 20, z0 = -lenM / 2, z1 = lenM / 2;
+        const verts = [];
+        for (let k = 0; k < segs; k++) {
+          const a0 = (k / segs) * Math.PI * 2;
+          const a1 = ((k + 1) / segs) * Math.PI * 2;
+          const xL0 = Math.cos(a0) * radiusM, yL0 = Math.sin(a0) * radiusM;
+          const xL1 = Math.cos(a1) * radiusM, yL1 = Math.sin(a1) * radiusM;
+          const xS0 = Math.cos(a0) * rSmall,  yS0 = Math.sin(a0) * rSmall + dyM;
+          const xS1 = Math.cos(a1) * rSmall,  yS1 = Math.sin(a1) * rSmall + dyM;
+          verts.push(xL0, yL0, z0,  xL1, yL1, z0,  xS1, yS1, z1);
+          verts.push(xL0, yL0, z0,  xS1, yS1, z1,  xS0, yS0, z1);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        geo.computeVertexNormals();
+        const rMat = metalMat.clone(); rMat.side = THREE.DoubleSide;
+        const cone = new THREE.Mesh(geo, rMat);
+        cone.castShadow = true; cone.receiveShadow = true;
+        rg.add(cone);
+        const fL = new THREE.Mesh(new THREE.CylinderGeometry(radiusM + 0.015, radiusM + 0.015, 0.025, 18), flangeMat);
+        fL.rotation.x = Math.PI / 2; fL.position.set(0, 0, z0);
+        const fS = new THREE.Mesh(new THREE.CylinderGeometry(rSmall + 0.015, rSmall + 0.015, 0.025, 18), flangeMat);
+        fS.rotation.x = Math.PI / 2; fS.position.set(0, dyM, z1);
+        rg.add(fL, fS);
+        ductGroup.add(rg);
       };
       if (ductRed?.start && nPts >= 2) {
         const lenM = ductRed.start.lenMm / 1000;
         const d = new THREE.Vector3().subVectors(pts3[0], pts3[1]);
-        if (d.length() > lenM + 0.02) { d.normalize(); _addRoundDuctReducer(pts3[0], pts3[0].clone().addScaledVector(d, -lenM), ductRed.start.sizeSmall / 2000, d); }
+        if (d.length() > lenM + 0.02) {
+          d.normalize();
+          const rS = ductRed.start.sizeSmall / 2000;
+          const dyM = (ductRed.start.elevSmall / 1000 + rS) - (ductRed.start.elevLarge / 1000 + radiusM);
+          _addRoundDuctReducer(pts3[0], pts3[0].clone().addScaledVector(d, -lenM), rS, dyM, d);
+        }
       }
       if (ductRed?.end && nPts >= 2) {
         const lenM = ductRed.end.lenMm / 1000;
         const d = new THREE.Vector3().subVectors(pts3[nPts - 1], pts3[nPts - 2]);
-        if (d.length() > lenM + 0.02) { d.normalize(); _addRoundDuctReducer(pts3[nPts - 1], pts3[nPts - 1].clone().addScaledVector(d, -lenM), ductRed.end.sizeSmall / 2000, d); }
+        if (d.length() > lenM + 0.02) {
+          d.normalize();
+          const rS = ductRed.end.sizeSmall / 2000;
+          const dyM = (ductRed.end.elevSmall / 1000 + rS) - (ductRed.end.elevLarge / 1000 + radiusM);
+          _addRoundDuctReducer(pts3[nPts - 1], pts3[nPts - 1].clone().addScaledVector(d, -lenM), rS, dyM, d);
+        }
       }
     } else {
       for (let i = 1; i < nPts - 1; i++) {
