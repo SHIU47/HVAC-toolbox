@@ -83,7 +83,7 @@ const Library = (() => {
 
     const sceneType = (typeof App !== 'undefined' && App.getScene()) ? App.getScene().type : null;
     const currentTool = (typeof App !== 'undefined' && App.getState()) ? App.getState().tool : null;
-    const paletteTypes = getToolPalette(sceneType);
+    const paletteTypes = getToolPalette(sceneType).filter(t => !getObjDef(t)?.hiddenFromLibrary);
 
     if (_search) {
       const matched = paletteTypes.filter(t => _matches(t, getObjDef(t)));

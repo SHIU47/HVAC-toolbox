@@ -127,7 +127,34 @@ const Export = (() => {
           <th style="border:1px solid #ccc;padding:5px 7px;text-align:right;">密度 (kW/m²)</th>
         </tr></thead>
         <tbody>${rows}</tbody>
-      </table>`;
+      </table>
+      ${(() => {
+        const mepGroups = buildMepBom();
+        if (!mepGroups.length) return '';
+        const mRows = mepGroups.map(g => `
+          <tr>
+            <td style="border:1px solid #ccc;padding:5px 7px;">${escapeHtml(g.kindLabel)}</td>
+            <td style="border:1px solid #ccc;padding:5px 7px;">${escapeHtml(g.sysLabel)}</td>
+            <td style="border:1px solid #ccc;padding:5px 7px;">${escapeHtml(g.spec)}</td>
+            <td style="border:1px solid #ccc;padding:5px 7px;text-align:right;">${g.lines}</td>
+            <td style="border:1px solid #ccc;padding:5px 7px;text-align:right;">${g.lengthM.toFixed(2)}</td>
+            <td style="border:1px solid #ccc;padding:5px 7px;text-align:right;">${g.bends}</td>
+            <td style="border:1px solid #ccc;padding:5px 7px;text-align:right;">${g.connectedDevices}</td>
+          </tr>`).join('');
+        return `<h3 style="margin:14px 0 6px;font-size:12px;">MEP 管線／橋架／母線統計</h3>
+          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+            <thead><tr style="background:#eee;">
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:left;">類別</th>
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:left;">系統</th>
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:left;">規格尺寸</th>
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:right;">條數</th>
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:right;">總長度 (m)</th>
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:right;">彎頭數</th>
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:right;">連接設備數</th>
+            </tr></thead>
+            <tbody>${mRows}</tbody>
+          </table>`;
+      })()}`;
   }
 
   function showSummary() {
@@ -186,6 +213,107 @@ const Export = (() => {
     return '';
   }
 
+  // ── MEP 管線／橋架／母線 BOM 統計（D5：依系統與尺寸加總長度、彎頭數與連接設備數） ──
+  function _mepLengthAndBends(o) {
+    const pts = o.points || [];
+    if (pts.length < 2) return { lenMm: 0, bends: 0 };
+    let lenMm = 0, bends = 0;
+    const baseZ = o.elevation ?? 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const za = typeof a.z === 'number' ? a.z : baseZ;
+      const zb = typeof b.z === 'number' ? b.z : baseZ;
+      const dz = Math.abs(zb - za);
+      const horiz = Math.hypot(dx, dy);
+      lenMm += horiz + dz;
+      if (horiz > 1 && dz > 1) bends += 2; // 垂直升降含上下兩個 90° 彎頭
+    }
+    for (let i = 1; i < pts.length - 1; i++) {
+      const v1x = pts[i].x - pts[i - 1].x, v1y = pts[i].y - pts[i - 1].y;
+      const v2x = pts[i + 1].x - pts[i].x, v2y = pts[i + 1].y - pts[i].y;
+      const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+      if (l1 > 1 && l2 > 1) {
+        const dot = (v1x * v2x + v1y * v2y) / (l1 * l2);
+        if (dot < 0.98) bends += 1;
+      }
+    }
+    return { lenMm, bends };
+  }
+
+  function buildMepBom(objectsOpt) {
+    const objects = Array.isArray(objectsOpt) ? objectsOpt : App.getState().objects;
+    const taps = objects.filter(o => o.type === 'busway_tap');
+    const groups = {};
+    const order = [];
+    objects.filter(o => (o.type === 'pipe' || o.type === 'cable_tray' || o.type === 'busway' || o.type === 'duct') && Array.isArray(o.points) && o.points.length >= 2).forEach(o => {
+      let kindLabel, sysLabel, spec;
+      if (o.type === 'pipe') {
+        kindLabel = '管線';
+        sysLabel = String(o.pipeType || 'other').toUpperCase();
+        spec = `Ø${o.diamMm || 100} mm`;
+      } else if (o.type === 'cable_tray') {
+        kindLabel = '電纜橋架';
+        sysLabel = String(o.traySystem || 'power').toUpperCase();
+        spec = `${o.widthMm || 600}×${o.h || 100} mm (${o.trayType || 'ladder'})`;
+      } else if (o.type === 'duct') {
+        kindLabel = '風管';
+        sysLabel = String(o.ductSystem || 'supply').toUpperCase();
+        spec = o.shape === 'round' ? `Ø${o.diamMm || 400} mm (圓形)` : `${o.widthMm || 800}×${o.h || 400} mm (矩形)`;
+      } else {
+        kindLabel = 'Busway 母線';
+        sysLabel = String(o.busSystem || 'feed_a').toUpperCase();
+        spec = `${o.widthMm || 200}×${o.h || 150} mm ${o.ratedAmps || 800}A`;
+      }
+      const { lenMm, bends } = _mepLengthAndBends(o);
+      let devCount = 0;
+      if (o.type === 'pipe') {
+        const ids = new Set([o.startRef?.objId, o.endRef?.objId].filter(Boolean).map(String));
+        devCount = ids.size;
+      } else if (o.type === 'busway' && typeof distPointSeg === 'function') {
+        const tol = (o.widthMm || 200) / 2 + 250;
+        taps.forEach(t => {
+          if ((t.floor ?? 0) !== (o.floor ?? 0)) return;
+          for (let i = 0; i < o.points.length - 1; i++) {
+            if (distPointSeg(t, o.points[i], o.points[i + 1]) <= tol) { devCount++; break; }
+          }
+        });
+      }
+      const key = `${o.type}|${sysLabel}|${spec}`;
+      if (!groups[key]) {
+        groups[key] = { type: o.type, kindLabel, sysLabel, spec, lines: 0, lengthMm: 0, bends: 0, connectedDevices: 0 };
+        order.push(key);
+      }
+      groups[key].lines += 1;
+      groups[key].lengthMm += lenMm;
+      groups[key].bends += bends;
+      groups[key].connectedDevices += devCount;
+    });
+    if (typeof findMepReducers === 'function') {
+      findMepReducers(objects).forEach(r => {
+        const isPipe = r.type === 'pipe';
+        const isDuct = r.type === 'duct';
+        const kindLabel = isPipe ? '異徑大小頭 (管線)' : isDuct ? '異徑大小頭 (風管)' : '異徑大小頭 (橋架)';
+        const sysLabel = isPipe
+          ? String(r.largeObj.pipeType || 'other').toUpperCase()
+          : isDuct
+            ? String(r.largeObj.ductSystem || 'supply').toUpperCase()
+            : String(r.largeObj.traySystem || 'power').toUpperCase();
+        const spec = (isPipe || (isDuct && r.largeObj.shape === 'round')) ? `Ø${r.sizeLarge}→Ø${r.sizeSmall} mm` : `${r.sizeLarge}→${r.sizeSmall} mm`;
+        const key = `reducer|${r.type}|${sysLabel}|${spec}`;
+        if (!groups[key]) {
+          groups[key] = { type: 'reducer', kindLabel, sysLabel, spec, lines: 0, lengthMm: 0, bends: 0, connectedDevices: 0 };
+          order.push(key);
+        }
+        groups[key].lines += 1;
+      });
+    }
+    return order.map(k => {
+      const g = groups[k];
+      return { ...g, lengthM: +(g.lengthMm / 1000).toFixed(2) };
+    });
+  }
+
   // 純標註/區域劃分/房間，不是可採購設備，BOM 不列（P2-2 起新增）
   const NON_BOM_TYPES = ['dim', 'note', 'zone', 'room', 'pillar'];
 
@@ -239,11 +367,16 @@ const Export = (() => {
     ];
 
     const groups = _buildBomGroups();
+    const mepGroups = buildMepBom();
     const rows = [
       ...summaryRows,
       ['分類', '類型', '廠牌', '型號', '尺寸 (W×D×H mm)', '規格', '數量', '單台功率(kW)', '小計(kW)', '備註'],
       ...groups.map(g => [g.categoryLabel, g.typeLabel, g.manufacturer, g.model, g.dimensions, g.spec, g.qty, g.unitKw ?? '', g.subtotalKw ?? '', g.remark]),
     ];
+    if (mepGroups.length) {
+      rows.push([], ['MEP 管線／橋架／母線統計'], ['類別', '系統', '規格尺寸', '段數', '總長度 (m)', '彎頭數', '連接設備數']);
+      mepGroups.forEach(g => rows.push([g.kindLabel, g.sysLabel, g.spec, g.lines, g.lengthM, g.bends, g.connectedDevices]));
+    }
     const csv = rows.map(r => r.map(_csvEscape).join(',')).join('\r\n');
     // 開頭加 BOM，Excel 開啟中文才不會亂碼
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
@@ -284,7 +417,34 @@ const Export = (() => {
           <th style="border:1px solid #ccc;padding:5px 7px;text-align:left;">備註</th>
         </tr></thead>
         <tbody>${rows}</tbody>
-      </table>`;
+      </table>
+      ${(() => {
+        const mepGroups = buildMepBom();
+        if (!mepGroups.length) return '';
+        const mRows = mepGroups.map(g => `
+          <tr>
+            <td style="border:1px solid #ccc;padding:5px 7px;">${escapeHtml(g.kindLabel)}</td>
+            <td style="border:1px solid #ccc;padding:5px 7px;">${escapeHtml(g.sysLabel)}</td>
+            <td style="border:1px solid #ccc;padding:5px 7px;">${escapeHtml(g.spec)}</td>
+            <td style="border:1px solid #ccc;padding:5px 7px;text-align:right;">${g.lines}</td>
+            <td style="border:1px solid #ccc;padding:5px 7px;text-align:right;">${g.lengthM.toFixed(2)}</td>
+            <td style="border:1px solid #ccc;padding:5px 7px;text-align:right;">${g.bends}</td>
+            <td style="border:1px solid #ccc;padding:5px 7px;text-align:right;">${g.connectedDevices}</td>
+          </tr>`).join('');
+        return `<h3 style="margin:14px 0 6px;font-size:12px;">MEP 管線／橋架／母線統計</h3>
+          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+            <thead><tr style="background:#eee;">
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:left;">類別</th>
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:left;">系統</th>
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:left;">規格尺寸</th>
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:right;">條數</th>
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:right;">總長度 (m)</th>
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:right;">彎頭數</th>
+              <th style="border:1px solid #ccc;padding:5px 7px;text-align:right;">連接設備數</th>
+            </tr></thead>
+            <tbody>${mRows}</tbody>
+          </table>`;
+      })()}`;
   }
 
   function _summaryRowsHtmlPrint() {
@@ -438,6 +598,6 @@ const Export = (() => {
     I18n.applyToDom();
   }
 
-  return { open, exportPNG, exportPDF, exportBOM, showSummary };
+  return { open, exportPNG, exportPDF, exportBOM, showSummary, buildMepBom };
 
 })();

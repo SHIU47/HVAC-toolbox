@@ -718,6 +718,7 @@ const OBJ_TYPES = {
     icon: 'ph-minus-square',
     color: '#a78bfa',
     category: 'electrical',
+    hiddenFromLibrary: true,
     defaultW: 1800,
     defaultD: 200,
     defaultH: 200,
@@ -779,6 +780,39 @@ const OBJ_TYPES = {
       { key: 'widthMm',    label: '橋架寬度 (mm)',   type: 'number', default: 600,  min: 100, max: 1200, step: 50 },
       { key: 'h',          label: '橋架高度 (mm)',   type: 'number', default: 100,  min: 50,  max: 300,  step: 25 },
       { key: 'elevation',  label: '離地高程 (mm)',   type: 'number', default: 2600, min: 0,   max: 8000, step: 100 },
+    ],
+    draw2d(ctx, o, scale, isSel, isHov) {}
+  },
+
+  // ── 風管 Duct（多節點折線，預設矩形可選圓形，points[] 存路徑） ──
+  duct: {
+    label: '風管 Duct',
+    icon: 'ph-wind',
+    color: '#38bdf8',
+    category: 'cooling',
+    defaultW: 1,
+    defaultD: 1,
+    defaultH: 400,
+    props: [
+      { key: 'label',      label: '標籤',          type: 'text',   default: 'SA-01' },
+      { key: 'ductSystem', label: '風管系統',      type: 'select', default: 'supply',
+        options: [
+          { v: 'supply',  l: '送風 (Supply Air)' },
+          { v: 'return',  l: '回風 (Return Air)' },
+          { v: 'exhaust', l: '排風 (Exhaust Air)' },
+          { v: 'fresh',   l: '外氣 (Fresh Air)' },
+        ]
+      },
+      { key: 'shape',      label: '斷面形狀',      type: 'select', default: 'rect',
+        options: [
+          { v: 'rect',  l: '矩形' },
+          { v: 'round', l: '圓形' },
+        ]
+      },
+      { key: 'widthMm',    label: '風管寬度 (mm)', type: 'number', default: 800,  min: 150, max: 3000, step: 50 },
+      { key: 'h',          label: '風管高度 (mm)', type: 'number', default: 400,  min: 150, max: 2000, step: 50 },
+      { key: 'diamMm',     label: '圓管直徑 (mm)', type: 'number', default: 400,  min: 100, max: 2000, step: 50 },
+      { key: 'elevation',  label: '離地高程 (mm)', type: 'number', default: 2700, min: 0,   max: 8000, step: 100 },
     ],
     draw2d(ctx, o, scale, isSel, isHov) {}
   },
@@ -1677,8 +1711,8 @@ const OBJ_TYPES = {
           { v: 'chwr',   l: '冷水回水 (CHWR)' },
           { v: 'cdws',   l: '冷卻水供水 (CDWS)' },
           { v: 'cdwr',   l: '冷卻水回水 (CDWR)' },
-          { v: 'cable',  l: '電纜橋架' },
-          { v: 'power',  l: '電力幹管' },
+          { v: 'cable',  l: '電纜橋架', deprecated: true },
+          { v: 'power',  l: '電力幹管', deprecated: true },
           { v: 'gas',    l: '氣體管路' },
           { v: 'other',  l: '其他' },
         ]
@@ -1881,7 +1915,7 @@ function getToolPalette(sceneType) {
   return [
     'rack', 'netrack', 'crac', 'cdu', 'inrow', 'fanwall', 'sidecar',
     'l2a_cdu', 'row_manifold', 'valve',
-    'chiller', 'cooling_tower', 'drycooler', 'pump_station', 'plate_hex', 'buffer_tank',
+    'chiller', 'cooling_tower', 'drycooler', 'pump_station', 'plate_hex', 'buffer_tank', 'duct',
     'ups', 'battery', 'pdu', 'genset', 'transformer', 'cable_tray', 'busway', 'busway_tap',
     'hot_contain', 'container20', 'container40', 'pillar', 'wall', 'door', 'room', 'tank', 'firecab',
     'dim', 'note', 'zone',

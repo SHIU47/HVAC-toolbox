@@ -46,7 +46,8 @@ function validateDesign(data) {
 //   - ok === false 時 data 不存在，只看 errors
 // v4：新增 floors 多樓層支援
 // v5（V1.2）：scene 新增 floorLoadLimitKnM2 / whitespacePowerDensityLimitKwM2（場地設計上限）
-const CURRENT_FORMAT_VERSION = 5;
+// v6（V1.7）：pipe/cable_tray/busway 的 points[i] 支援選填 z (mm) 表升降高程；缺省等於整條 elevation
+const CURRENT_FORMAT_VERSION = 6;
 const DEFAULT_FLOOR_LOAD_LIMIT_KN_M2 = 12;   // 與 scenes.js buildScene() 預設一致
 const DEFAULT_POWER_DENSITY_LIMIT_KW_M2 = 30; // 與 scenes.js buildScene() 預設一致
 

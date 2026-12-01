@@ -13,6 +13,7 @@ const Render3D = (() => {
   let _racks3d = []; 
   let _fans3d  = [];  
   let _labels3d = [];
+  let _mepReducerMap = null;
 
   let _showPipes = true;
   let _isExploded = false;
@@ -260,6 +261,16 @@ const Render3D = (() => {
     _fans3d  = [];
     _labels3d = [];
     _fpsFrames = 0; _fpsLastT = 0; _fpsValue = 0;
+
+    // 偵測管線與橋架異徑大小頭 (Reducer)
+    _mepReducerMap = new Map();
+    if (typeof findMepReducers === 'function' && typeof App !== 'undefined' && App.getState) {
+      findMepReducers(App.getState().objects).forEach(r => {
+        const e = _mepReducerMap.get(r.largeId) || {};
+        e[r.largeEnd] = r;
+        _mepReducerMap.set(r.largeId, e);
+      });
+    }
 
     // 建立單一高效率懸停高亮邊框 (Box3Helper)
     if (_hoverBoxHelper) {
@@ -879,6 +890,12 @@ const Render3D = (() => {
       return;
     }
 
+    // 5b. 特殊：空調風管 Duct（依 points[] 建立矩形或圓形風管實體 + 法蘭 + 異徑大小頭）
+    if (obj.type === 'duct') {
+      _addDuct3D(obj, floorOffsetM, H_room);
+      return;
+    }
+
     // 6. 特殊：Busway 插接箱 (Tap-off Box)
     if (obj.type === 'busway_tap') {
       _addBuswayTap3D(obj, xM, zM, wM, dM, hM, yM, obj.rot || 0);
@@ -1179,6 +1196,60 @@ const Render3D = (() => {
     _meshes.push(edges);
   }
 
+  // ── MEP 折線 3D 點展開（高程變化處插入垂直立管節點）與 3D 姿態對齊 ──
+  function _expandMepPts3(obj, floorOffsetM, fallbackYM, offsetYM = 0) {
+    const out = [];
+    for (let i = 0; i < obj.points.length; i++) {
+      const pt = obj.points[i];
+      const px = pt.x / 1000;
+      const pz = pt.y / 1000;
+      const py = typeof pt.z === 'number' ? (floorOffsetM + pt.z / 1000 + offsetYM) : fallbackYM;
+      if (out.length > 0) {
+        const prev = out[out.length - 1];
+        const dxz = Math.hypot(px - prev.x, pz - prev.z);
+        const dy = Math.abs(py - prev.y);
+        if (dxz > 0.005 && dy > 0.005) {
+          out.push(new THREE.Vector3(px, prev.y, pz));
+        }
+        if (Math.hypot(px - out[out.length - 1].x, py - out[out.length - 1].y, pz - out[out.length - 1].z) < 0.002) {
+          continue;
+        }
+      }
+      out.push(new THREE.Vector3(px, py, pz));
+    }
+    return out;
+  }
+
+  function _orientGroup3D(obj3, fwd, horizHint) {
+    const f = fwd.clone().normalize();
+    let right, up;
+    if (Math.abs(f.y) < 0.99) {
+      const worldUp = new THREE.Vector3(0, 1, 0);
+      right = new THREE.Vector3().crossVectors(worldUp, f).normalize();
+      up = new THREE.Vector3().crossVectors(f, right).normalize();
+    } else {
+      const h = (horizHint && Math.hypot(horizHint.x, horizHint.z) > 0.01)
+        ? new THREE.Vector3(horizHint.x, 0, horizHint.z).normalize()
+        : new THREE.Vector3(0, 0, 1);
+      right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), h).normalize();
+      up = new THREE.Vector3().crossVectors(f, right).normalize();
+    }
+    const m = new THREE.Matrix4().makeBasis(right, up, f);
+    obj3.quaternion.setFromRotationMatrix(m);
+  }
+
+  function _horizHintForSeg(pts3, i) {
+    for (let k = i - 1; k >= 0; k--) {
+      const d = new THREE.Vector3().subVectors(pts3[k + 1], pts3[k]);
+      if (Math.hypot(d.x, d.z) > 0.01) return d;
+    }
+    for (let k = i + 1; k < pts3.length - 1; k++) {
+      const d = new THREE.Vector3().subVectors(pts3[k + 1], pts3[k]);
+      if (Math.hypot(d.x, d.z) > 0.01) return d;
+    }
+    return new THREE.Vector3(0, 0, 1);
+  }
+
   // ── 建立 3D 工程管路模型（圓柱與彎頭系統） ──
   function _addPipe3D(obj, floorOffsetM, H_room) {
     if (!obj.points || obj.points.length < 2) return;
@@ -1202,7 +1273,9 @@ const Render3D = (() => {
     if (obj.elevation != null && isFinite(obj.elevation)) {
       elevM = obj.elevation / 1000;
     } else {
-      elevM = (obj.pipeType === 'chws' || obj.pipeType === 'cdws') ? (H_room * 0.85) : (H_room * 0.78);
+      const chwsR = typeof assume === 'function' ? assume('pipeElevChwsRatio') : 0.85;
+      const otherR = typeof assume === 'function' ? assume('pipeElevOtherRatio') : 0.78;
+      elevM = (obj.pipeType === 'chws' || obj.pipeType === 'cdws') ? (H_room * chwsR) : (H_room * otherR);
     }
     const yM = floorOffsetM + elevM;
 
@@ -1220,11 +1293,48 @@ const Render3D = (() => {
       metalness: 0.85,
     });
 
-    const pts3 = obj.points.map(pt => new THREE.Vector3(pt.x / 1000, yM, pt.y / 1000));
+    const pts3 = _expandMepPts3(obj, floorOffsetM, yM, 0);
     const nPts = pts3.length;
     // 計算每個轉彎節點的退縮距離與彎頭切點（1.5D 弧形彎頭）
     const trimStart = new Array(nPts - 1).fill(0);
     const trimEnd = new Array(nPts - 1).fill(0);
+
+    // 異徑大小頭 (Reducer) 退縮與圓台幾何
+    const redInfo = _mepReducerMap ? _mepReducerMap.get(String(obj.id)) : null;
+    const _addPipeReducer = (pJoin, pLarge, rSmall, dirToSmall) => {
+      const lenM = pJoin.distanceTo(pLarge);
+      if (lenM < 0.02) return;
+      const coneGeo = new THREE.CylinderGeometry(rSmall, radiusM, lenM, 16);
+      const cone = new THREE.Mesh(coneGeo, mat);
+      cone.position.copy(pLarge).lerp(pJoin, 0.5);
+      cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirToSmall);
+      cone.castShadow = true; cone.receiveShadow = true;
+      pipeGroup.add(cone);
+      [ { pos: pLarge, r: radiusM }, { pos: pJoin, r: rSmall } ].forEach(end => {
+        const ring = new THREE.Mesh(new THREE.CylinderGeometry(end.r * 1.18, end.r * 1.18, Math.max(0.025, end.r * 0.45), 14), fittingMat);
+        ring.position.copy(end.pos);
+        ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirToSmall);
+        pipeGroup.add(ring);
+      });
+    };
+    if (redInfo?.start && nPts >= 2) {
+      const lenM = redInfo.start.lenMm / 1000;
+      const d = new THREE.Vector3().subVectors(pts3[0], pts3[1]);
+      if (d.length() > lenM + 0.02) {
+        d.normalize();
+        trimStart[0] = Math.max(trimStart[0], lenM);
+        _addPipeReducer(pts3[0], pts3[0].clone().addScaledVector(d, -lenM), redInfo.start.sizeSmall / 2000, d);
+      }
+    }
+    if (redInfo?.end && nPts >= 2) {
+      const lenM = redInfo.end.lenMm / 1000;
+      const d = new THREE.Vector3().subVectors(pts3[nPts - 1], pts3[nPts - 2]);
+      if (d.length() > lenM + 0.02) {
+        d.normalize();
+        trimEnd[nPts - 2] = Math.max(trimEnd[nPts - 2], lenM);
+        _addPipeReducer(pts3[nPts - 1], pts3[nPts - 1].clone().addScaledVector(d, -lenM), redInfo.end.sizeSmall / 2000, d);
+      }
+    }
 
     for (let i = 1; i < nPts - 1; i++) {
       const pPrev = pts3[i - 1], pCurr = pts3[i], pNext = pts3[i + 1];
@@ -1302,7 +1412,8 @@ const Render3D = (() => {
     const wM = Math.max(0.1, (obj.widthMm || 600) / 1000);
     const hM = Math.max(0.05, (obj.h || 100) / 1000);
     const wallT = 0.015;
-    const elevM = (obj.elevation != null && isFinite(obj.elevation)) ? (obj.elevation / 1000) : 2.6;
+    const defTrayM = (typeof assume === 'function' ? assume('trayElevMm') : 2600) / 1000;
+    const elevM = (obj.elevation != null && isFinite(obj.elevation)) ? (obj.elevation / 1000) : defTrayM;
     const yM = floorOffsetM + elevM + hM / 2;
 
     const trayGroup = new THREE.Group();
@@ -1312,12 +1423,12 @@ const Render3D = (() => {
     const fittingMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3, metalness: 0.8 });
     const baseMat = new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.5, metalness: 0.6 });
 
-    const pts3 = obj.points.map(p => new THREE.Vector3(p.x / 1000, yM, p.y / 1000));
+    const pts3 = _expandMepPts3(obj, floorOffsetM, yM, hM / 2);
     const nPts = pts3.length;
     const trimStart = new Array(nPts - 1).fill(0);
     const trimEnd = new Array(nPts - 1).fill(0);
 
-    // 1. 轉彎節點自動生成水平斜接彎頭組件 (Horizontal Mitred Elbow Fitting)
+    // 1. 轉彎節點自動生成斜接彎頭組件（含水平轉彎與垂直升降彎頭）
     for (let i = 1; i < nPts - 1; i++) {
       const pPrev = pts3[i - 1], pCurr = pts3[i], pNext = pts3[i + 1];
       const vIn = new THREE.Vector3().subVectors(pCurr, pPrev);
@@ -1333,11 +1444,10 @@ const Render3D = (() => {
 
       const pIn = pCurr.clone().addScaledVector(vIn, -trim);
       const pOut = pCurr.clone().addScaledVector(vOut, trim);
-      const nIn = new THREE.Vector3(-vIn.z, 0, vIn.x);
-      const nOut = new THREE.Vector3(-vOut.z, 0, vOut.x);
       const halfW = wM / 2;
+      const hint = _horizHintForSeg(pts3, i);
 
-      // 彎頭斜切段（以二次貝茲曲線等分為 4 段細分形成滑順水平彎頭）
+      // 彎頭斜切段（以二次貝茲曲線等分為 4 段細分形成滑順 3D 彎頭）
       const curve = new THREE.QuadraticBezierCurve3(pIn, pCurr, pOut);
       const subN = 4;
       for (let s = 0; s < subN; s++) {
@@ -1348,9 +1458,9 @@ const Render3D = (() => {
         if (segL < 0.01) continue;
         const sg = new THREE.Group();
         sg.position.copy(a).lerp(b, 0.5);
-        sg.rotation.y = Math.atan2(segD.x, segD.z);
+        _orientGroup3D(sg, segD, hint);
 
-        const sGeo = new THREE.BoxGeometry(wallT * 1.2, hM, segL + 0.04);
+        const sGeo = new THREE.BoxGeometry(wallT * 1.2, hM, segL + 0.03);
         const lRail = new THREE.Mesh(sGeo, railMat);
         lRail.position.set(-halfW + wallT / 2, 0, 0);
         const rRail = new THREE.Mesh(sGeo, railMat);
@@ -1365,12 +1475,23 @@ const Render3D = (() => {
       [ { pos: pIn, dir: vIn }, { pos: pOut, dir: vOut } ].forEach(end => {
         const coupler = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.02, hM + 0.01, 0.035), fittingMat);
         coupler.position.copy(end.pos);
-        coupler.rotation.y = Math.atan2(end.dir.x, end.dir.z);
+        _orientGroup3D(coupler, end.dir, hint);
         trayGroup.add(coupler);
       });
     }
 
-    // 2. 退縮後的直線橋架段
+    // 預先套用橋架異徑大小頭退縮距離
+    const trayRed = _mepReducerMap ? _mepReducerMap.get(String(obj.id)) : null;
+    if (trayRed?.start && nPts >= 2) {
+      const lenM = trayRed.start.lenMm / 1000;
+      if (pts3[0].distanceTo(pts3[1]) > lenM + 0.02) trimStart[0] = Math.max(trimStart[0], lenM);
+    }
+    if (trayRed?.end && nPts >= 2) {
+      const lenM = trayRed.end.lenMm / 1000;
+      if (pts3[nPts - 1].distanceTo(pts3[nPts - 2]) > lenM + 0.02) trimEnd[nPts - 2] = Math.max(trimEnd[nPts - 2], lenM);
+    }
+
+    // 2. 退縮後的直線橋架段（支援水平與垂直立管段）
     for (let i = 0; i < nPts - 1; i++) {
       const p1 = pts3[i], p2 = pts3[i + 1];
       const dir = new THREE.Vector3().subVectors(p2, p1);
@@ -1385,7 +1506,7 @@ const Render3D = (() => {
 
       const segGroup = new THREE.Group();
       segGroup.position.copy(sPt).lerp(ePt, 0.5);
-      segGroup.rotation.y = Math.atan2(dir.x, dir.z);
+      _orientGroup3D(segGroup, dir, _horizHintForSeg(pts3, i));
 
       const sideGeo = new THREE.BoxGeometry(wallT, hM, len);
       const leftRail = new THREE.Mesh(sideGeo, railMat);
@@ -1418,6 +1539,65 @@ const Render3D = (() => {
       trayGroup.add(segGroup);
     }
 
+    // 3. 橋架異徑大小頭 (Tray Reducer)
+    const _addTrayReducer = (pJoin, pLarge, wSmallM, dirToSmall) => {
+      const lenM = pJoin.distanceTo(pLarge);
+      if (lenM < 0.02) return;
+      const hwL = wM / 2, hwS = wSmallM / 2;
+      const rg = new THREE.Group();
+      rg.position.copy(pLarge).lerp(pJoin, 0.5);
+      _orientGroup3D(rg, dirToSmall, new THREE.Vector3(0, 0, 1));
+
+      const dw = hwL - hwS;
+      const slantLen = Math.hypot(lenM, dw);
+      const ang = Math.atan2(dw, lenM);
+      [-1, 1].forEach(side => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(wallT, hM, slantLen), railMat);
+        rail.position.set(side * (hwL + hwS) / 2, 0, 0);
+        rail.rotation.y = -side * ang;
+        rail.castShadow = true;
+        rg.add(rail);
+      });
+      // 梯形底板
+      const botGeo = new THREE.BufferGeometry();
+      const yB = -hM / 2 + wallT / 2;
+      const verts = new Float32Array([
+        -hwL, yB, -lenM / 2,  hwL, yB, -lenM / 2,  hwS, yB, lenM / 2,
+        -hwL, yB, -lenM / 2,  hwS, yB, lenM / 2,  -hwS, yB, lenM / 2,
+      ]);
+      botGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+      botGeo.computeVertexNormals();
+      const botMat = baseMat.clone();
+      botMat.side = THREE.DoubleSide;
+      rg.add(new THREE.Mesh(botGeo, botMat));
+
+      const cLarge = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.02, hM + 0.01, 0.035), fittingMat);
+      cLarge.position.set(0, 0, -lenM / 2);
+      const cSmall = new THREE.Mesh(new THREE.BoxGeometry(wSmallM + 0.02, hM + 0.01, 0.035), fittingMat);
+      cSmall.position.set(0, 0, lenM / 2);
+      rg.add(cLarge, cSmall);
+      trayGroup.add(rg);
+    };
+    if (trayRed?.start && nPts >= 2) {
+      const lenM = trayRed.start.lenMm / 1000;
+      const d = new THREE.Vector3().subVectors(pts3[0], pts3[1]);
+      if (d.length() > lenM + 0.02) {
+        d.normalize();
+        const pL = pts3[0].clone().addScaledVector(d, -lenM);
+        // 重新以 pL 裁切首段顯示長度（在上面已畫過直線段，為避免重疊於上面處理較佳，改在建直線段前設定 trimStart/trimEnd）
+        _addTrayReducer(pts3[0], pL, Math.max(0.08, trayRed.start.sizeSmall / 1000), d);
+      }
+    }
+    if (trayRed?.end && nPts >= 2) {
+      const lenM = trayRed.end.lenMm / 1000;
+      const d = new THREE.Vector3().subVectors(pts3[nPts - 1], pts3[nPts - 2]);
+      if (d.length() > lenM + 0.02) {
+        d.normalize();
+        const pL = pts3[nPts - 1].clone().addScaledVector(d, -lenM);
+        _addTrayReducer(pts3[nPts - 1], pL, Math.max(0.08, trayRed.end.sizeSmall / 1000), d);
+      }
+    }
+
     _scene3.add(trayGroup);
     _meshes.push(trayGroup);
     _pipes3.push(trayGroup);
@@ -1431,7 +1611,8 @@ const Render3D = (() => {
     const stripeColor = BUS_COLORS[obj.busSystem] || 0xeab308;
     const wM = Math.max(0.1, (obj.widthMm || 200) / 1000);
     const hM = Math.max(0.08, (obj.h || 150) / 1000);
-    const elevM = (obj.elevation != null && isFinite(obj.elevation)) ? (obj.elevation / 1000) : 2.8;
+    const defBusM = (typeof assume === 'function' ? assume('buswayElevMm') : 2800) / 1000;
+    const elevM = (obj.elevation != null && isFinite(obj.elevation)) ? (obj.elevation / 1000) : defBusM;
     const yM = floorOffsetM + elevM + hM / 2;
 
     const busGroup = new THREE.Group();
@@ -1441,12 +1622,12 @@ const Render3D = (() => {
     const stripeMat = new THREE.MeshStandardMaterial({ color: stripeColor, roughness: 0.3, metalness: 0.4, emissive: stripeColor, emissiveIntensity: 0.15 });
     const jointMat  = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.85 });
 
-    const pts3 = obj.points.map(p => new THREE.Vector3(p.x / 1000, yM, p.y / 1000));
+    const pts3 = _expandMepPts3(obj, floorOffsetM, yM, hM / 2);
     const nPts = pts3.length;
     const trimStart = new Array(nPts - 1).fill(0);
     const trimEnd   = new Array(nPts - 1).fill(0);
 
-    // 1. 轉彎節點生成直角轉彎接頭箱（不使用圓弧彎頭）
+    // 1. 轉彎節點生成直角轉彎接頭箱（含水平與垂直升降轉角）
     for (let i = 1; i < nPts - 1; i++) {
       const pPrev = pts3[i - 1], pCurr = pts3[i], pNext = pts3[i + 1];
       const vIn  = new THREE.Vector3().subVectors(pCurr, pPrev);
@@ -1460,22 +1641,26 @@ const Render3D = (() => {
       trimEnd[i - 1] = trim;
       trimStart[i] = trim;
 
+      const hint = _horizHintForSeg(pts3, i);
+      const elbowGroup = new THREE.Group();
+      elbowGroup.position.copy(pCurr);
+      _orientGroup3D(elbowGroup, Math.abs(vIn.y) < 0.9 ? vIn : vOut, hint);
       const elbowBox = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.03, hM + 0.02, wM + 0.03), bodyMat);
-      elbowBox.position.copy(pCurr);
       elbowBox.castShadow = true; elbowBox.receiveShadow = true;
       const elbowCap = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.55, 0.016, wM * 0.55), stripeMat);
-      elbowCap.position.set(pCurr.x, pCurr.y + hM / 2 + 0.006, pCurr.z);
-      busGroup.add(elbowBox, elbowCap);
+      elbowCap.position.set(0, hM / 2 + 0.006, 0);
+      elbowGroup.add(elbowBox, elbowCap);
+      busGroup.add(elbowGroup);
 
       [{ pos: pCurr.clone().addScaledVector(vIn, -trim), dir: vIn }, { pos: pCurr.clone().addScaledVector(vOut, trim), dir: vOut }].forEach(end => {
         const coupler = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.04, hM + 0.03, 0.05), jointMat);
         coupler.position.copy(end.pos);
-        coupler.rotation.y = Math.atan2(end.dir.x, end.dir.z);
+        _orientGroup3D(coupler, end.dir, hint);
         busGroup.add(coupler);
       });
     }
 
-    // 2. 直線母線槽段
+    // 2. 直線母線槽段（支援水平與垂直立管段）
     for (let i = 0; i < nPts - 1; i++) {
       const p1 = pts3[i], p2 = pts3[i + 1];
       const dir = new THREE.Vector3().subVectors(p2, p1);
@@ -1488,7 +1673,7 @@ const Render3D = (() => {
 
       const segGroup = new THREE.Group();
       segGroup.position.copy(sPt).lerp(ePt, 0.5);
-      segGroup.rotation.y = Math.atan2(dir.x, dir.z);
+      _orientGroup3D(segGroup, dir, _horizHintForSeg(pts3, i));
 
       const housing = new THREE.Mesh(new THREE.BoxGeometry(wM, hM, len), bodyMat);
       housing.castShadow = true; housing.receiveShadow = true;
@@ -1511,6 +1696,273 @@ const Render3D = (() => {
     _scene3.add(busGroup);
     _meshes.push(busGroup);
     _pipes3.push(busGroup);
+  }
+
+  // ── 空調風管 Duct 3D 實體（矩形預設／可選圓形 + 法蘭接頭 + 異徑大小頭） ──
+  function _addDuct3D(obj, floorOffsetM, H_room) {
+    if (!obj.points || obj.points.length < 2) return;
+
+    const DUCT_COLORS = { supply: 0x38bdf8, return: 0x818cf8, exhaust: 0xf472b6, fresh: 0x4ade80 };
+    const sysColor = DUCT_COLORS[obj.ductSystem] || 0x38bdf8;
+    const isRound = obj.shape === 'round';
+    const wM = isRound ? Math.max(0.1, (obj.diamMm || 400) / 1000) : Math.max(0.15, (obj.widthMm || 800) / 1000);
+    const hM = isRound ? wM : Math.max(0.15, (obj.h || 400) / 1000);
+    const defDuctM = (typeof assume === 'function' ? assume('ductElevMm') : 2700) / 1000;
+    const elevM = (obj.elevation != null && isFinite(obj.elevation)) ? (obj.elevation / 1000) : defDuctM;
+    const yM = floorOffsetM + elevM + hM / 2;
+
+    const ductGroup = new THREE.Group();
+    ductGroup.userData = { layer: 'ceiling', originY: yM, objId: obj.id, isPipe: true };
+
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.38, metalness: 0.72 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: sysColor, roughness: 0.35, metalness: 0.4, emissive: sysColor, emissiveIntensity: 0.12 });
+    const flangeMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.8 });
+
+    const pts3 = _expandMepPts3(obj, floorOffsetM, yM, hM / 2);
+    const nPts = pts3.length;
+    const trimStart = new Array(nPts - 1).fill(0);
+    const trimEnd = new Array(nPts - 1).fill(0);
+
+    const ductRed = _mepReducerMap ? _mepReducerMap.get(String(obj.id)) : null;
+    if (ductRed?.start && nPts >= 2) {
+      const lenM = ductRed.start.lenMm / 1000;
+      if (pts3[0].distanceTo(pts3[1]) > lenM + 0.02) trimStart[0] = Math.max(trimStart[0], lenM);
+    }
+    if (ductRed?.end && nPts >= 2) {
+      const lenM = ductRed.end.lenMm / 1000;
+      if (pts3[nPts - 1].distanceTo(pts3[nPts - 2]) > lenM + 0.02) trimEnd[nPts - 2] = Math.max(trimEnd[nPts - 2], lenM);
+    }
+
+    // 偵測分歧接點 (Branch Take-off)：端點落在同高程另一條風管中段且非共線順接 → 退縮至主管外緣並加領口法蘭
+    const _findBranchOffset = (ptIdx, adjIdx) => {
+      if (typeof App === 'undefined' || !App.getState || typeof distPointSeg !== 'function') return 0;
+      const pt = pts3[ptIdx], adj = pts3[adjIdx];
+      const bx = adj.x - pt.x, bz = adj.z - pt.z;
+      const bLen = Math.hypot(bx, bz);
+      if (bLen < 0.05) return 0;
+      const allObjs = App.getState().objects || [];
+      for (const m of allObjs) {
+        if (m.type !== 'duct' || String(m.id) === String(obj.id) || !Array.isArray(m.points) || m.points.length < 2) continue;
+        if (String(m.floor ?? 0) !== String(obj.floor ?? 0)) continue;
+        const mElev = (m.elevation != null ? m.elevation : 2700) / 1000;
+        const mHalfW = (m.shape === 'round' ? (m.diamMm || 400) : (m.widthMm || 800)) / 2000;
+        if (Math.abs(mElev - elevM) > 0.3) continue;
+        const p2d = { x: pt.x * 1000, y: pt.z * 1000 };
+        // 若端點剛好接在主管的端點上（距離 <= 60mm），屬於接續/異徑大小頭而非 T 型分歧
+        const mFirst = m.points[0], mLast = m.points[m.points.length - 1];
+        if (Math.hypot(p2d.x - mFirst.x, p2d.y - mFirst.y) <= 60 || Math.hypot(p2d.x - mLast.x, p2d.y - mLast.y) <= 60) continue;
+        for (let s = 0; s < m.points.length - 1; s++) {
+          if (distPointSeg(p2d, m.points[s], m.points[s + 1]) <= mHalfW * 1000 + 60) {
+            const mx = m.points[s + 1].x - m.points[s].x, my = m.points[s + 1].y - m.points[s].y;
+            const mLen = Math.hypot(mx, my);
+            if (mLen > 1 && Math.abs((bx / bLen) * (mx / mLen) + (bz / bLen) * (my / mLen)) > 0.85) continue; // 共線重疊不算 T 接
+            return mHalfW;
+          }
+        }
+      }
+      return 0;
+    };
+    const _makeCollar = (pos, dirVec, hint) => {
+      const collar = isRound
+        ? new THREE.Mesh(new THREE.CylinderGeometry(wM / 2 + 0.02, wM / 2 + 0.02, 0.04, 18), flangeMat)
+        : new THREE.Mesh(new THREE.BoxGeometry(wM + 0.04, hM + 0.04, 0.04), flangeMat);
+      collar.position.copy(pos);
+      if (isRound) collar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirVec);
+      else _orientGroup3D(collar, dirVec, hint);
+      ductGroup.add(collar);
+    };
+    if (!ductRed?.start && nPts >= 2) {
+      const bOff = _findBranchOffset(0, 1);
+      if (bOff > 0 && pts3[0].distanceTo(pts3[1]) > bOff + 0.05) {
+        trimStart[0] = Math.max(trimStart[0], bOff);
+        const dir0 = new THREE.Vector3().subVectors(pts3[1], pts3[0]).normalize();
+        _makeCollar(pts3[0].clone().addScaledVector(dir0, bOff), dir0, _horizHintForSeg(pts3, 0));
+      }
+    }
+    if (!ductRed?.end && nPts >= 2) {
+      const bOff = _findBranchOffset(nPts - 1, nPts - 2);
+      if (bOff > 0 && pts3[nPts - 1].distanceTo(pts3[nPts - 2]) > bOff + 0.05) {
+        trimEnd[nPts - 2] = Math.max(trimEnd[nPts - 2], bOff);
+        const dirLast = new THREE.Vector3().subVectors(pts3[nPts - 1], pts3[nPts - 2]).normalize();
+        _makeCollar(pts3[nPts - 1].clone().addScaledVector(dirLast, -bOff), dirLast, _horizHintForSeg(pts3, nPts - 2));
+      }
+    }
+
+    if (isRound) {
+      const radiusM = wM / 2;
+      for (let i = 1; i < nPts - 1; i++) {
+        const pPrev = pts3[i - 1], pCurr = pts3[i], pNext = pts3[i + 1];
+        const vIn = new THREE.Vector3().subVectors(pCurr, pPrev);
+        const vOut = new THREE.Vector3().subVectors(pNext, pCurr);
+        const lIn = vIn.length(), lOut = vOut.length();
+        if (lIn < 0.05 || lOut < 0.05) continue;
+        vIn.normalize(); vOut.normalize();
+        if (vIn.dot(vOut) > 0.98) continue;
+        const trim = Math.min(Math.min(lIn, lOut) * 0.42, Math.max(radiusM * 2.0, 0.12));
+        trimEnd[i - 1] = Math.max(trimEnd[i - 1], trim);
+        trimStart[i] = Math.max(trimStart[i], trim);
+        const pIn = pCurr.clone().addScaledVector(vIn, -trim);
+        const pOut = pCurr.clone().addScaledVector(vOut, trim);
+        const curve = new THREE.QuadraticBezierCurve3(pIn, pCurr, pOut);
+        const elbow = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, radiusM * 1.02, 16, false), metalMat);
+        elbow.castShadow = true; elbow.receiveShadow = true;
+        ductGroup.add(elbow);
+      }
+      for (let i = 0; i < nPts - 1; i++) {
+        const p1 = pts3[i], p2 = pts3[i + 1];
+        const dir = new THREE.Vector3().subVectors(p2, p1);
+        if (dir.length() < 0.01) continue;
+        dir.normalize();
+        const sPt = p1.clone().addScaledVector(dir, trimStart[i]);
+        const ePt = p2.clone().addScaledVector(dir, -trimEnd[i]);
+        const len = sPt.distanceTo(ePt);
+        if (len < 0.01) continue;
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(radiusM, radiusM, len, 18), metalMat);
+        cyl.position.copy(sPt).lerp(ePt, 0.5);
+        cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        cyl.castShadow = true; cyl.receiveShadow = true;
+        ductGroup.add(cyl);
+      }
+      const _addRoundDuctReducer = (pJoin, pLarge, rSmall, dirToSmall) => {
+        const lenM = pJoin.distanceTo(pLarge);
+        if (lenM < 0.02) return;
+        const cone = new THREE.Mesh(new THREE.CylinderGeometry(rSmall, radiusM, lenM, 18), metalMat);
+        cone.position.copy(pLarge).lerp(pJoin, 0.5);
+        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirToSmall);
+        ductGroup.add(cone);
+      };
+      if (ductRed?.start && nPts >= 2) {
+        const lenM = ductRed.start.lenMm / 1000;
+        const d = new THREE.Vector3().subVectors(pts3[0], pts3[1]);
+        if (d.length() > lenM + 0.02) { d.normalize(); _addRoundDuctReducer(pts3[0], pts3[0].clone().addScaledVector(d, -lenM), ductRed.start.sizeSmall / 2000, d); }
+      }
+      if (ductRed?.end && nPts >= 2) {
+        const lenM = ductRed.end.lenMm / 1000;
+        const d = new THREE.Vector3().subVectors(pts3[nPts - 1], pts3[nPts - 2]);
+        if (d.length() > lenM + 0.02) { d.normalize(); _addRoundDuctReducer(pts3[nPts - 1], pts3[nPts - 1].clone().addScaledVector(d, -lenM), ductRed.end.sizeSmall / 2000, d); }
+      }
+    } else {
+      for (let i = 1; i < nPts - 1; i++) {
+        const pPrev = pts3[i - 1], pCurr = pts3[i], pNext = pts3[i + 1];
+        const vIn = new THREE.Vector3().subVectors(pCurr, pPrev);
+        const vOut = new THREE.Vector3().subVectors(pNext, pCurr);
+        const lIn = vIn.length(), lOut = vOut.length();
+        if (lIn < 0.05 || lOut < 0.05) continue;
+        vIn.normalize(); vOut.normalize();
+        if (vIn.dot(vOut) > 0.98) continue;
+        const trim = Math.min(Math.min(lIn, lOut) * 0.42, Math.max(wM, hM) * 0.85);
+        trimEnd[i - 1] = Math.max(trimEnd[i - 1], trim);
+        trimStart[i] = Math.max(trimStart[i], trim);
+        const pIn = pCurr.clone().addScaledVector(vIn, -trim);
+        const pOut = pCurr.clone().addScaledVector(vOut, trim);
+        const hint = _horizHintForSeg(pts3, i);
+
+        // 平滑矩形弧形彎頭（6 段斜接細分，無縫隙）
+        const curve = new THREE.QuadraticBezierCurve3(pIn, pCurr, pOut);
+        const subN = 6;
+        for (let s = 0; s < subN; s++) {
+          const a = curve.getPoint(s / subN);
+          const b = curve.getPoint((s + 1) / subN);
+          const segD = new THREE.Vector3().subVectors(b, a);
+          const segL = segD.length();
+          if (segL < 0.01) continue;
+          const sg = new THREE.Group();
+          sg.position.copy(a).lerp(b, 0.5);
+          _orientGroup3D(sg, segD, hint);
+          const body = new THREE.Mesh(new THREE.BoxGeometry(wM, hM, segL + 0.06), metalMat);
+          body.castShadow = true; body.receiveShadow = true;
+          const stripe = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.35, 0.012, segL + 0.06), stripeMat);
+          stripe.position.y = hM / 2 + 0.006;
+          sg.add(body, stripe);
+          ductGroup.add(sg);
+        }
+        [ { pos: pIn, dir: vIn }, { pos: pOut, dir: vOut } ].forEach(end => {
+          const fl = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.03, hM + 0.03, 0.03), flangeMat);
+          fl.position.copy(end.pos);
+          _orientGroup3D(fl, end.dir, hint);
+          ductGroup.add(fl);
+        });
+      }
+      for (let i = 0; i < nPts - 1; i++) {
+        const p1 = pts3[i], p2 = pts3[i + 1];
+        const dir = new THREE.Vector3().subVectors(p2, p1);
+        if (dir.length() < 0.01) continue;
+        dir.normalize();
+        const sPt = p1.clone().addScaledVector(dir, trimStart[i]);
+        const ePt = p2.clone().addScaledVector(dir, -trimEnd[i]);
+        const len = sPt.distanceTo(ePt);
+        if (len < 0.01) continue;
+        const sg = new THREE.Group();
+        sg.position.copy(sPt).lerp(ePt, 0.5);
+        _orientGroup3D(sg, dir, _horizHintForSeg(pts3, i));
+        const body = new THREE.Mesh(new THREE.BoxGeometry(wM, hM, len), metalMat);
+        body.castShadow = true; body.receiveShadow = true;
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.35, 0.012, len), stripeMat);
+        stripe.position.y = hM / 2 + 0.006;
+        sg.add(body, stripe);
+        const fCount = Math.floor(len / 1.5);
+        for (let k = 1; k < fCount; k++) {
+          const fz = -len / 2 + (k / fCount) * len;
+          const fl = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.03, hM + 0.03, 0.03), flangeMat);
+          fl.position.z = fz;
+          sg.add(fl);
+        }
+        ductGroup.add(sg);
+      }
+      const _addRectDuctReducer = (pJoin, pLarge, wSmallM, hSmallM, dyM, dirToSmall) => {
+        const lenM = pJoin.distanceTo(pLarge);
+        if (lenM < 0.02) return;
+        const hwL = wM / 2, hwS = wSmallM / 2, hhL = hM / 2, hhS = hSmallM / 2;
+        const rg = new THREE.Group();
+        rg.position.copy(pLarge).lerp(pJoin, 0.5);
+        _orientGroup3D(rg, dirToSmall, new THREE.Vector3(0, 0, 1));
+        const z0 = -lenM / 2, z1 = lenM / 2;
+        const yB = -hhS + dyM, yT = hhS + dyM;
+        const pos = new Float32Array([
+          // 底面
+          -hwL,-hhL,z0,  hwL,-hhL,z0,  hwS,yB,z1,  -hwL,-hhL,z0,  hwS,yB,z1, -hwS,yB,z1,
+          // 頂面
+          -hwL, hhL,z0,  hwS, yT,z1,  hwL, hhL,z0,  -hwL, hhL,z0, -hwS, yT,z1,  hwS, yT,z1,
+          // 左側
+          -hwL,-hhL,z0, -hwS,yB,z1, -hwS, yT,z1,  -hwL,-hhL,z0, -hwS, yT,z1, -hwL, hhL,z0,
+          // 右側
+           hwL,-hhL,z0,  hwS, yT,z1,  hwS,yB,z1,   hwL,-hhL,z0,  hwL, hhL,z0,  hwS, yT,z1,
+        ]);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.computeVertexNormals();
+        const rMat = metalMat.clone(); rMat.side = THREE.DoubleSide;
+        rg.add(new THREE.Mesh(geo, rMat));
+        const flL = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.03, hM + 0.03, 0.03), flangeMat); flL.position.z = z0;
+        const flS = new THREE.Mesh(new THREE.BoxGeometry(wSmallM + 0.03, hSmallM + 0.03, 0.03), flangeMat); flS.position.set(0, dyM, z1);
+        rg.add(flL, flS);
+        ductGroup.add(rg);
+      };
+      if (ductRed?.start && nPts >= 2) {
+        const lenM = ductRed.start.lenMm / 1000;
+        const d = new THREE.Vector3().subVectors(pts3[0], pts3[1]);
+        if (d.length() > lenM + 0.02) {
+          d.normalize();
+          const hS = Math.max(0.1, (ductRed.start.hSmall || 400) / 1000);
+          const dyM = (ductRed.start.elevSmall / 1000 + hS / 2) - (ductRed.start.elevLarge / 1000 + hM / 2);
+          _addRectDuctReducer(pts3[0], pts3[0].clone().addScaledVector(d, -lenM), Math.max(0.1, ductRed.start.sizeSmall / 1000), hS, dyM, d);
+        }
+      }
+      if (ductRed?.end && nPts >= 2) {
+        const lenM = ductRed.end.lenMm / 1000;
+        const d = new THREE.Vector3().subVectors(pts3[nPts - 1], pts3[nPts - 2]);
+        if (d.length() > lenM + 0.02) {
+          d.normalize();
+          const hS = Math.max(0.1, (ductRed.end.hSmall || 400) / 1000);
+          const dyM = (ductRed.end.elevSmall / 1000 + hS / 2) - (ductRed.end.elevLarge / 1000 + hM / 2);
+          _addRectDuctReducer(pts3[nPts - 1], pts3[nPts - 1].clone().addScaledVector(d, -lenM), Math.max(0.1, ductRed.end.sizeSmall / 1000), hS, dyM, d);
+        }
+      }
+    }
+
+    _scene3.add(ductGroup);
+    _meshes.push(ductGroup);
+    _pipes3.push(ductGroup);
   }
 
   // ── Busway 插接箱 (Tap-off Box) 3D 實體 ──

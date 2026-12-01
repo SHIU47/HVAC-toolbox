@@ -26,7 +26,7 @@ const Section = (() => {
 
   const CTN_WALL_THICKNESS = 60; // 貨櫃壁厚與底板厚度 (mm)
 
-  const SKIP = new Set(['dim', 'note', 'zone', 'pipe', 'cable_tray', 'door']);
+  const SKIP = new Set(['dim', 'note', 'zone', 'pipe', 'cable_tray', 'busway', 'duct', 'door']);
   const HEADROOM_TYPES = new Set(['rack', 'netrack', 'crac', 'inrow', 'cdu', 'fanwall', 'sidecar', 'ups', 'pdu', 'battery']);
   const PIPE_COL = {
     chws: '#4FC1FF', chwr: '#F48771', cdws: '#4EC9B0', cdwr: '#D7BA7D',
@@ -34,6 +34,11 @@ const Section = (() => {
   };
   const TRAY_COL = { power: '#f97316', elv: '#06b6d4', fiber: '#eab308' };
   const TRAY_NAME = { power: '強電Tray', elv: '弱電Tray', fiber: '光纖Tray' };
+  const BUS_COL = { feed_a: '#eab308', feed_b: '#3b82f6', power: '#f97316' };
+  const BUS_NAME = { feed_a: 'Busway A', feed_b: 'Busway B', power: 'Busway' };
+  const DUCT_COL = { supply: '#38bdf8', return: '#818cf8', exhaust: '#f472b6', fresh: '#4ade80' };
+  const DUCT_NAME = { supply: 'SA送風', return: 'RA回風', exhaust: 'EA排風', fresh: 'OA外氣' };
+  const _mepColor = p => p.isDuct ? (DUCT_COL[p.o.ductSystem] || '#38bdf8') : p.isBus ? (BUS_COL[p.o.busSystem] || '#eab308') : p.isTray ? (TRAY_COL[p.o.traySystem] || '#f97316') : (PIPE_COL[p.o.pipeType] || PIPE_COL.other);
   const PIPE_NAME = { chws: 'CHWS', chwr: 'CHWR', cdws: 'CDWS', cdwr: 'CDWR', cable: '橋架', power: '電力', gas: '氣體', other: '管' };
   const C = { bg: '#121314', fg: '#D4D4D4', muted: '#8C8C8C', line: '#5A5B5C', slab: '#3C3D3E', cut: '#F48771', warn: '#E0B97F', err: '#EF8773', ok: '#86CF86' };
 
@@ -647,22 +652,34 @@ const Section = (() => {
     });
 
     state.objects.forEach(o => {
-      if ((o.type !== 'pipe' && o.type !== 'cable_tray') || !Array.isArray(o.points) || o.points.length < 2) return;
+      if ((o.type !== 'pipe' && o.type !== 'cable_tray' && o.type !== 'busway' && o.type !== 'duct') || !Array.isArray(o.points) || o.points.length < 2) return;
       const fl = floorOf(o);
       const isTray = o.type === 'cable_tray';
-      const r = isTray ? (o.h || 100) / 2 : (o.diamMm || 100) / 2;
-      const halfW = isTray ? (o.widthMm || 600) / 2 : r;
-      const elev = o.elevation != null ? o.elevation : (isTray ? 2600 : 0);
-      const zc = fl.bottom + Math.max(elev, r); // elevation＝中心／底部離地；未設則貼地
+      const isBus = o.type === 'busway';
+      const isDuct = o.type === 'duct';
+      const isRoundDuct = isDuct && o.shape === 'round';
+      const r = isDuct ? (isRoundDuct ? (o.diamMm || 400) / 2 : (o.h || 400) / 2) : isBus ? (o.h || 150) / 2 : isTray ? (o.h || 100) / 2 : (o.diamMm || 100) / 2;
+      const halfW = isDuct ? (isRoundDuct ? r : (o.widthMm || 800) / 2) : isBus ? (o.widthMm || 200) / 2 : isTray ? (o.widthMm || 600) / 2 : r;
+      const defElev = isDuct
+        ? (typeof assume === 'function' ? assume('ductElevMm') : 2700)
+        : isBus
+          ? (typeof assume === 'function' ? assume('buswayElevMm') : 2800)
+          : isTray ? (typeof assume === 'function' ? assume('trayElevMm') : 2600) : 0;
+      const elev = o.elevation != null ? o.elevation : defElev;
+      const baseZc = fl.bottom + ((isTray || isBus || isDuct) ? (elev + r) : Math.max(elev, r));
       const defaultElev = o.elevation == null;
       for (let i = 0; i < o.points.length - 1; i++) {
-        const a = fr.proj(o.points[i]), b = fr.proj(o.points[i + 1]);
+        const ptA = o.points[i], ptB = o.points[i + 1];
+        const zA = typeof ptA.z === 'number' ? (fl.bottom + ptA.z + ((isTray || isBus || isDuct) ? r : 0)) : baseZc;
+        const zB = typeof ptB.z === 'number' ? (fl.bottom + ptB.z + ((isTray || isBus || isDuct) ? r : 0)) : baseZc;
+        const a = fr.proj(ptA), b = fr.proj(ptB);
         // 穿越剖線 → 斷面
         if ((a.s <= 0 && b.s >= 0) || (a.s >= 0 && b.s <= 0)) {
           if (a.s !== b.s) {
             const k = a.s / (a.s - b.s);
             const t = a.t + (b.t - a.t) * k;
-            if (t >= 0 && t <= fr.L) out.pipesCut.push({ o, t, zc, r, halfW, isTray, fl, defaultElev });
+            const zc = zA + (zB - zA) * k;
+            if (t >= 0 && t <= fr.L) out.pipesCut.push({ o, t, zc, r, halfW, isTray, isBus, isDuct, isRoundDuct, fl, defaultElev });
           }
         }
         // 看深範圍內的部分 → 投影長條（參數裁切到 0 ≤ s ≤ depth）
@@ -681,7 +698,8 @@ const Section = (() => {
         const sMid = a.s + ds * (u0 + u1) / 2;
         const lo = Math.max(0, Math.min(ta, tb)), hi = Math.min(fr.L, Math.max(ta, tb));
         if (hi - lo < 1) continue; // 垂直於剖面的管段：投影只剩一點，由斷面表示
-        out.pipesBeyond.push({ o, t0: lo, t1: hi, zc, r, halfW, isTray, fl, depth: Math.max(0, sMid), defaultElev });
+        const zc = (zA + zB) / 2;
+        out.pipesBeyond.push({ o, t0: lo, t1: hi, zc, r, halfW, isTray, isBus, isDuct, isRoundDuct, fl, depth: Math.max(0, sMid), defaultElev });
       }
     });
     out.beyond.sort((p, q) => q.depth - p.depth);
@@ -790,11 +808,15 @@ const Section = (() => {
     });
     data.pipesBeyond.forEach(p => {
       const a = 0.75 - 0.4 * Math.min(1, p.depth / depthMax);
-      const col = p.isTray ? (TRAY_COL[p.o.traySystem] || '#f97316') : (PIPE_COL[p.o.pipeType] || PIPE_COL.other);
+      const col = _mepColor(p);
       const x = X(p.t0), w = X(p.t1) - x;
       const th = Math.max(2, p.r * 2 * v.k * _ve), y = Y(p.zc) - th / 2;
-      c.fillStyle = _alpha(col, a * 0.5); c.fillRect(x, y, w, th);
+      c.fillStyle = _alpha(p.isBus ? '#94a3b8' : col, a * 0.55); c.fillRect(x, y, w, th);
       c.strokeStyle = _alpha(col, a); c.lineWidth = 1; c.strokeRect(x, y, w, th);
+      if (p.isBus) {
+        c.fillStyle = _alpha(col, a);
+        c.fillRect(x, y, w, Math.max(1.5, th * 0.25));
+      }
       _items.push({ kind: 'pipe', p, x, y, w, h: th });
     });
 
@@ -829,11 +851,33 @@ const Section = (() => {
       _items.push({ kind: 'cut', it, x, y, w, h });
     });
 
-    // 5. 管線／電纜橋架斷面
+    // 5. 管線／電纜橋架／母線／風管斷面
     data.pipesCut.forEach(p => {
-      const col = p.isTray ? (TRAY_COL[p.o.traySystem] || '#f97316') : (PIPE_COL[p.o.pipeType] || PIPE_COL.other);
+      const col = _mepColor(p);
       const x = X(p.t), y = Y(p.zc);
-      if (p.isTray) {
+      if (p.isDuct && !p.isRoundDuct) {
+        const wpx = Math.max(8, (p.halfW * 2) * v.k);
+        const hpx = Math.max(6, (p.r * 2) * v.k * _ve);
+        c.fillStyle = _alpha(col, 0.25);
+        c.fillRect(x - wpx / 2, y - hpx / 2, wpx, hpx);
+        c.strokeStyle = col; c.lineWidth = 1.6;
+        c.strokeRect(x - wpx / 2, y - hpx / 2, wpx, hpx);
+        c.beginPath();
+        c.moveTo(x - wpx / 2, y - hpx / 2); c.lineTo(x + wpx / 2, y + hpx / 2);
+        c.moveTo(x + wpx / 2, y - hpx / 2); c.lineTo(x - wpx / 2, y + hpx / 2);
+        c.stroke();
+        _items.push({ kind: 'pipe', p, x: x - wpx / 2, y: y - hpx / 2, w: wpx, h: hpx });
+      } else if (p.isBus) {
+        const wpx = Math.max(6, (p.halfW * 2) * v.k);
+        const hpx = Math.max(5, (p.r * 2) * v.k * _ve);
+        c.fillStyle = _alpha('#94a3b8', 0.45);
+        c.fillRect(x - wpx / 2, y - hpx / 2, wpx, hpx);
+        c.strokeStyle = col; c.lineWidth = 1.6;
+        c.strokeRect(x - wpx / 2, y - hpx / 2, wpx, hpx);
+        c.fillStyle = col;
+        c.fillRect(x - wpx / 2 + 1, y - hpx / 2, Math.max(2, wpx - 2), Math.max(2, hpx * 0.25));
+        _items.push({ kind: 'pipe', p, x: x - wpx / 2, y: y - hpx / 2, w: wpx, h: hpx });
+      } else if (p.isTray) {
         const wpx = Math.max(6, (p.halfW * 2) * v.k);
         const hpx = Math.max(4, (p.r * 2) * v.k * _ve);
         c.fillStyle = _alpha(col, 0.3);
@@ -893,15 +937,19 @@ const Section = (() => {
     pipeLabels.forEach(L => {
       const p = L.p;
       const bop = p.zc - p.r - p.fl.bottom;
-      const txt = p.isTray
-        ? `${TRAY_NAME[p.o.traySystem] || 'Tray'} ${p.o.widthMm || 600}×${p.o.h || 100}  +${(bop / 1000).toFixed(2)}m`
-        : `${PIPE_NAME[p.o.pipeType] || '管'} Ø${p.o.diamMm || 100}  BOP ${(bop / 1000).toFixed(2)}${p.defaultElev ? '（未設高度）' : ''}`;
+      const txt = p.isDuct
+        ? `${DUCT_NAME[p.o.ductSystem] || '風管'} ${p.isRoundDuct ? `Ø${p.o.diamMm || 400}` : `${p.o.widthMm || 800}×${p.o.h || 400}`}  +${(bop / 1000).toFixed(2)}m`
+        : p.isBus
+          ? `${BUS_NAME[p.o.busSystem] || 'Busway'} ${p.o.ratedAmps || 800}A  +${(bop / 1000).toFixed(2)}m`
+          : p.isTray
+            ? `${TRAY_NAME[p.o.traySystem] || 'Tray'} ${p.o.widthMm || 600}×${p.o.h || 100}  +${(bop / 1000).toFixed(2)}m`
+            : `${PIPE_NAME[p.o.pipeType] || '管'} Ø${p.o.diamMm || 100}  BOP ${(bop / 1000).toFixed(2)}${p.defaultElev ? '（未設高度）' : ''}`;
       c.font = font(11); const tw = c.measureText(txt).width;
       let lx = L.x + 10, ly = L.y - 14 - Math.max(3, p.r * v.k);
       // 避免標註互相重疊：往上疊
       while (placed.some(q => Math.abs(q.y - ly) < 14 && lx < q.x + q.w && lx + tw > q.x)) ly -= 14;
       placed.push({ x: lx, y: ly, w: tw });
-      const col = p.isTray ? (TRAY_COL[p.o.traySystem] || '#f97316') : (PIPE_COL[p.o.pipeType] || PIPE_COL.other);
+      const col = _mepColor(p);
       c.strokeStyle = _alpha(col, 0.7); c.lineWidth = 1;
       c.beginPath(); c.moveTo(L.x, L.y); c.lineTo(lx - 2, ly + 5); c.lineTo(lx + tw, ly + 5); c.stroke();
       c.textAlign = 'left'; c.textBaseline = 'bottom';
@@ -1113,10 +1161,17 @@ const Section = (() => {
     let html;
     if (h.kind === 'pipe') {
       const p = h.p; const bop = p.zc - p.r - p.fl.bottom;
-      html = `<div class="sec-card-title">${_esc(p.o.label || '管路')}</div>
-        <div>系統：${_esc(PIPE_NAME[p.o.pipeType] || p.o.pipeType)}　管徑 Ø${p.o.diamMm || 100} mm</div>
-        <div>管中心 ${(p.zc - p.fl.bottom) / 1000} m　管底 BOP ${(bop / 1000).toFixed(2)} m（${_esc(p.fl.floor.name)} FL 起算）</div>
-        ${p.defaultElev ? '<div class="sec-card-warn">此管路未設定離地高度</div>' : ''}
+      const sysTxt = p.isDuct
+        ? `${_esc(DUCT_NAME[p.o.ductSystem] || '風管')}　${p.isRoundDuct ? `圓形 Ø${p.o.diamMm || 400} mm` : `矩形 ${p.o.widthMm || 800}×${p.o.h || 400} mm`}`
+        : p.isBus
+          ? `${_esc(BUS_NAME[p.o.busSystem] || 'Busway')}　${p.o.ratedAmps || 800}A（${p.o.widthMm || 200}×${p.o.h || 150} mm）`
+          : p.isTray
+            ? `${_esc(TRAY_NAME[p.o.traySystem] || 'Tray')}　${p.o.widthMm || 600}×${p.o.h || 100} mm`
+            : `${_esc(PIPE_NAME[p.o.pipeType] || p.o.pipeType)}　管徑 Ø${p.o.diamMm || 100} mm`;
+      html = `<div class="sec-card-title">${_esc(p.o.label || (p.isDuct ? '風管' : p.isBus ? '母線' : p.isTray ? '橋架' : '管路'))}</div>
+        <div>系統：${sysTxt}</div>
+        <div>中心 ${(p.zc - p.fl.bottom) / 1000} m　底部 BOP ${(bop / 1000).toFixed(2)} m（${_esc(p.fl.floor.name)} FL 起算）</div>
+        ${p.defaultElev ? '<div class="sec-card-warn">未設定離地高度（使用預設值）</div>' : ''}
         ${p.depth != null && h.p.t == null ? `<div>距剖線 ${(p.depth / 1000).toFixed(2)} m</div>` : ''}`;
     } else {
       const it = h.it, o = it.o;

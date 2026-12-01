@@ -23,7 +23,7 @@ console.log('案例 1：舊版 version:4 檔案（tools/fixtures/legacy-v4-sampl
 const legacy = JSON.parse(fs.readFileSync('tools/fixtures/legacy-v4-sample.json', 'utf8'));
 const r1 = validateProject(clone(legacy));
 ok(r1.ok && r1.migrated, '可載入且標示為已遷移');
-ok(r1.data.formatVersion === CUR && CUR === 5, `formatVersion = ${CUR}`);
+ok(r1.data.formatVersion === CUR && CUR === 6, `formatVersion = ${CUR}`);
 ok(r1.data.objects.length === legacy.objects.length, `物件數不變（${legacy.objects.length}）`);
 ok(r1.data.scene.floorLoadLimitKnM2 === 12 && r1.data.scene.whitespacePowerDensityLimitKwM2 === 30, '場地上限補預設 12 kN/m²、30 kW/m²（與 buildScene 相同）');
 ok(r1.data.scene.type === 'datacenter', '舊場景類型轉成 datacenter');
@@ -46,13 +46,19 @@ ok(r2.data.meta.name === '測試案', '專案名稱保留');
 ok(r2.data.extensions.layers.it.visible === false, '圖層狀態保留');
 ok(r2.data.extensions.floors[0].roomHeightMm === 3200 && r2.data.extensions.floors[0].plenumHeightMm === 1800, '樓層高度保留');
 
-console.log('案例 3：v5 檔案的場地上限要保留');
+console.log('案例 3：v5 檔案自動遷移至 v6 並保留場地上限與節點高程');
 const v5 = clone(r2.data);
+v5.formatVersion = 5;
 v5.scene.floorLoadLimitKnM2 = 15;
 v5.scene.whitespacePowerDensityLimitKwM2 = 45;
+v5.objects.push({ id: 'p1', type: 'pipe', x: 0, y: 0, elevation: 2400, points: [{ x: 0, y: 0 }, { x: 3000, y: 0 }] });
 const r3 = validateProject(clone(v5));
-ok(r3.ok && !r3.migrated, 'v5 不需遷移');
+ok(r3.ok && r3.migrated && r3.data.formatVersion === 6, 'v5 → v6 遷移');
 ok(r3.data.scene.floorLoadLimitKnM2 === 15 && r3.data.scene.whitespacePowerDensityLimitKwM2 === 45, '自訂上限 15 / 45 保留');
+const v6 = clone(r3.data);
+v6.objects.push({ id: 'p2', type: 'pipe', x: 0, y: 0, elevation: 2400, points: [{ x: 0, y: 0, z: 2400 }, { x: 0, y: 0, z: 3200 }] });
+const r3b = validateProject(clone(v6));
+ok(r3b.ok && !r3b.migrated && r3b.data.objects.find(o => o.id === 'p2').points[1].z === 3200, 'v6 節點 z 保留且不重複遷移');
 
 console.log('案例 4：重複載入結果一致（存 → 讀 → 存）');
 const once = validateProject(clone(r3.data)).data;

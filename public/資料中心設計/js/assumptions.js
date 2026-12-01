@@ -48,6 +48,16 @@ const ASSUMPTIONS = {
   rackFrontClearanceMm:  { value: 1200, unit: 'mm', label: '機櫃正面維運淨空', source: '⚠ 待確認（建議對照 TIA-942 / 機櫃廠商）' },
   sectionHeadroomMinMm:  { value: 450,  unit: 'mm', label: '剖面：設備頂到天花板最小淨空',
     source: '⚠ 待確認（沿用舊程式 450 mm；舊程式標 TIA-942 但未核對，數值接近 NFPA 13 撒水頭下方 18 in ≈ 457 mm，案場請依消防與機電規範）' },
+
+  // ── 管線／橋架／母線預設高程（V1.7 D3）──────────────
+  pipeElevChwsRatio:  { value: 0.85, unit: '×房高', label: 'CHWS／CDWS 預設中心高程比例', source: '⚠ 待確認（沿用舊程式房間淨高 × 0.85）' },
+  pipeElevOtherRatio: { value: 0.78, unit: '×房高', label: 'CHWR／CDWR／其他管線預設中心高程比例', source: '⚠ 待確認（沿用舊程式房間淨高 × 0.78）' },
+  trayElevMm:         { value: 2600, unit: 'mm',    label: 'Cable Tray 預設底面高程', source: '⚠ 待確認（沿用舊程式預設 2600 mm）' },
+  buswayElevMm:       { value: 2800, unit: 'mm',    label: 'Busway 預設底面高程', source: '⚠ 待確認（沿用舊程式預設 2800 mm）' },
+  ductElevMm:         { value: 2700, unit: 'mm',    label: '風管預設底面高程', source: '⚠ 待確認（暫取 2700 mm）' },
+  mepPairSpacingMm:   { value: 400,  unit: 'mm',    label: '成對管線／母線預設中心間距', source: '⚠ 待確認（暫取 400 mm，請依管徑保溫與支架規範於選項列調整）' },
+  rackRowMepOffsetMm: { value: 600,  unit: 'mm',    label: '沿機櫃排佈設預設垂直偏移距離', source: '⚠ 待確認（暫取 600 mm，對話框可依案場調整）' },
+  rackRowMepOverhangMm: { value: 500, unit: 'mm',   label: '沿機櫃排佈設兩端預設延伸長度', source: '⚠ 待確認（暫取 500 mm，對話框可依案場調整）' },
 };
 
 // 取值捷徑：assume('rackDefaultKw') → 10

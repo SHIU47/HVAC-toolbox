@@ -318,7 +318,17 @@ function getObjectSnapPoints(o, options = { endpoint: true, midpoint: true, cent
 // 之後設備移動、旋轉時，syncPipeRefs() 把管線端點拉回接管點（2D 重繪、3D 建模、剖面繪製前都會呼叫）。
 // 接管點順序由 objConnectors() 決定；若該位置的類型變了（例如機櫃改成氣冷、QDC 消失）就自動解除連接。
 // ══════════════════════════════════════════════════════════════════
-function findConnectorNear(pt, floor, tolMm, excludeId) {
+function pipeAllowedConnectors(pipeType) {
+  switch (pipeType) {
+    case 'chws': return ['mep-chw-s', 'mep-qdc-s', 'mep-pipe'];
+    case 'chwr': return ['mep-chw-r', 'mep-qdc-r', 'mep-pipe'];
+    case 'cdws': return ['mep-cw', 'mep-chw-s', 'mep-pipe'];
+    case 'cdwr': return ['mep-cw', 'mep-chw-r', 'mep-pipe'];
+    default:     return ['mep-pipe'];
+  }
+}
+
+function findConnectorNear(pt, floor, tolMm, excludeId, allowedTypes) {
   if (typeof state === 'undefined') return null;
   let best = null;
   state.objects.forEach(o => {
@@ -329,6 +339,7 @@ function findConnectorNear(pt, floor, tolMm, excludeId) {
     if (pt.x < b.x1 - tolMm || pt.x > b.x2 + tolMm || pt.y < b.y1 - tolMm || pt.y > b.y2 + tolMm) return;
     objConnectors(o).forEach((c, idx) => {
       if (c.type.startsWith('mep-bus')) return;
+      if (allowedTypes && !allowedTypes.includes(c.type)) return;
       const d = Math.hypot(c.x - pt.x, c.y - pt.y);
       if (d <= tolMm && (!best || d < best.d)) best = { d, objId: String(o.id), idx, type: c.type, label: c.label, x: c.x, y: c.y };
     });
@@ -338,8 +349,9 @@ function findConnectorNear(pt, floor, tolMm, excludeId) {
 
 function attachPipeEnds(p, tolMm) {
   if (!p || !Array.isArray(p.points) || p.points.length < 2) return;
+  const allowed = p.pipeType ? pipeAllowedConnectors(p.pipeType) : null;
   [['startRef', 0], ['endRef', p.points.length - 1]].forEach(([key, i]) => {
-    const hit = findConnectorNear(p.points[i], p.floor, tolMm);
+    const hit = findConnectorNear(p.points[i], p.floor, tolMm, null, allowed);
     if (hit) { p.points[i] = { x: hit.x, y: hit.y }; p[key] = { objId: hit.objId, idx: hit.idx, type: hit.type }; }
     else delete p[key];
   });
@@ -357,7 +369,21 @@ function syncPipeRefs() {
       const o = byId.get(String(ref.objId));
       const c = o ? objConnectors(o)[ref.idx] : null;
       if (!c || c.type !== ref.type) { delete p[key]; return; }
-      if (Math.abs(p.points[i].x - c.x) > 0.5 || Math.abs(p.points[i].y - c.y) > 0.5) p.points[i] = { x: c.x, y: c.y };
+      const oldPt = p.points[i];
+      if (Math.abs(oldPt.x - c.x) > 0.5 || Math.abs(oldPt.y - c.y) > 0.5) {
+        const adjIdx = (i === 0) ? 1 : p.points.length - 2;
+        const adj = p.points[adjIdx];
+        const wasH = adj ? Math.abs(oldPt.y - adj.y) < 1 : false;
+        const wasV = adj ? Math.abs(oldPt.x - adj.x) < 1 : false;
+        p.points[i] = { x: c.x, y: c.y };
+        if (p.points.length >= 3 && adj) {
+          if (wasH) adj.y = c.y;
+          else if (wasV) adj.x = c.x;
+        } else if (p.points.length === 2 && adj && (wasH || wasV) && Math.abs(c.x - adj.x) > 1 && Math.abs(c.y - adj.y) > 1) {
+          const elbow = wasH ? { x: adj.x, y: c.y } : { x: c.x, y: adj.y };
+          p.points.splice(1, 0, elbow);
+        }
+      }
     });
     p.x = p.points[0].x; p.y = p.points[0].y;
   });
@@ -386,4 +412,79 @@ function distSegObb(a, b, o) {
   const corners = [{ x: -hw, y: -hd }, { x: hw, y: -hd }, { x: hw, y: hd }, { x: -hw, y: hd }];
   const rectD = p => Math.hypot(Math.max(Math.abs(p.x) - hw, 0), Math.max(Math.abs(p.y) - hd, 0));
   return Math.min(rectD(A), rectD(B), ...corners.map(c => distPointSeg(c, A, B)));
+}
+
+// ── MEP 異徑大小頭 (Reducer) 偵測：管線與橋架同向端點相接且尺寸不同 ──
+function findMepReducers(objects) {
+  if (!Array.isArray(objects)) return [];
+  const reducers = [];
+  const usedEnds = new Set(); // "<id>:<start|end>"
+  ['pipe', 'cable_tray', 'duct'].forEach(kind => {
+    const items = objects.filter(o => o && o.type === kind && Array.isArray(o.points) && o.points.length >= 2);
+    const endsOf = o => {
+      const n = o.points.length;
+      const isRound = kind === 'pipe' || (kind === 'duct' && o.shape === 'round');
+      const size = isRound ? (o.diamMm || (kind === 'duct' ? 400 : 100)) : (o.widthMm || (kind === 'duct' ? 800 : 600));
+      const h = isRound ? size : (o.h || (kind === 'duct' ? 400 : 100));
+      const defElev = o.elevation != null ? o.elevation : (kind === 'cable_tray' ? 2600 : kind === 'duct' ? 2700 : 2400);
+      const makeEnd = (which, pt, prev) => {
+        const dx = pt.x - prev.x, dy = pt.y - prev.y;
+        const segLen = Math.hypot(dx, dy);
+        if (segLen < 50) return null;
+        return {
+          obj: o, which, pt, segLen,
+          dir: { x: dx / segLen, y: dy / segLen },
+          size, h,
+          elev: typeof pt.z === 'number' ? pt.z : defElev,
+        };
+      };
+      return [makeEnd('start', o.points[0], o.points[1]), makeEnd('end', o.points[n - 1], o.points[n - 2])].filter(Boolean);
+    };
+    const allEnds = items.flatMap(endsOf);
+    for (let i = 0; i < allEnds.length; i++) {
+      const ea = allEnds[i];
+      const ka = `${ea.obj.id}:${ea.which}`;
+      if (usedEnds.has(ka)) continue;
+      for (let j = i + 1; j < allEnds.length; j++) {
+        const eb = allEnds[j];
+        if (String(ea.obj.id) === String(eb.obj.id)) continue;
+        if (String(ea.obj.floor ?? 0) !== String(eb.obj.floor ?? 0)) continue;
+        const kb = `${eb.obj.id}:${eb.which}`;
+        if (usedEnds.has(kb)) continue;
+        if (Math.hypot(ea.pt.x - eb.pt.x, ea.pt.y - eb.pt.y) > 50) continue;
+        if (Math.abs(ea.elev - eb.elev) > 50) continue;
+        const dot = ea.dir.x * eb.dir.x + ea.dir.y * eb.dir.y;
+        if (dot > -0.95) continue; // 需為順接對向
+        if (Math.abs(ea.size - eb.size) < 10) continue;
+
+        const large = ea.size >= eb.size ? ea : eb;
+        const small = ea.size >= eb.size ? eb : ea;
+        const lenMm = Math.min(large.segLen * 0.35, Math.max(250, Math.abs(large.size - small.size) * 1.5));
+        if (lenMm < 80) continue;
+
+        usedEnds.add(ka);
+        usedEnds.add(kb);
+        reducers.push({
+          type: kind,
+          largeObj: large.obj,
+          smallObj: small.obj,
+          largeId: String(large.obj.id),
+          smallId: String(small.obj.id),
+          largeEnd: large.which,
+          smallEnd: small.which,
+          pt: { x: small.pt.x, y: small.pt.y },
+          dirToSmall: { x: large.dir.x, y: large.dir.y },
+          sizeLarge: large.size,
+          sizeSmall: small.size,
+          hLarge: large.h,
+          hSmall: small.h,
+          elevLarge: large.elev,
+          elevSmall: small.elev,
+          lenMm,
+        });
+        break;
+      }
+    }
+  });
+  return reducers;
 }
