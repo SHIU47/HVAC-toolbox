@@ -6,7 +6,12 @@ const DxfImport = (() => {
   function parseDxf(text) {
     const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
     const entities = [];
-    let inEntities = false;
+    let section = ''; // 'HEADER' | 'ENTITIES' | ''
+    let curHeaderVar = '';
+    const extMin = { x: null, y: null };
+    const extMax = { x: null, y: null };
+    let insUnits = 0;
+
     let cur = null;
     let inPolyline = false;
     let polyVerts = [];
@@ -35,14 +40,37 @@ const DxfImport = (() => {
       const val = lines[i + 1].trim();
       if (isNaN(code)) continue;
 
-      if (code === 0 && val === 'SECTION') continue;
-      if (code === 2 && val === 'ENTITIES') { inEntities = true; continue; }
-      if (code === 0 && val === 'ENDSEC' && inEntities) {
-        flushCur();
-        inEntities = false;
-        break;
+      if (code === 0 && val === 'SECTION') { curHeaderVar = ''; continue; }
+      if (code === 2 && !section && (val === 'HEADER' || val === 'ENTITIES')) {
+        section = val;
+        continue;
       }
-      if (!inEntities) continue;
+      if (code === 0 && val === 'ENDSEC') {
+        if (section === 'ENTITIES') {
+          flushCur();
+          section = '';
+          break;
+        }
+        section = '';
+        curHeaderVar = '';
+        continue;
+      }
+
+      if (section === 'HEADER') {
+        if (code === 9) { curHeaderVar = val; continue; }
+        if (curHeaderVar === '$EXTMIN') {
+          if (code === 10) extMin.x = parseFloat(val);
+          else if (code === 20) extMin.y = parseFloat(val);
+        } else if (curHeaderVar === '$EXTMAX') {
+          if (code === 10) extMax.x = parseFloat(val);
+          else if (code === 20) extMax.y = parseFloat(val);
+        } else if (curHeaderVar === '$INSUNITS' && code === 70) {
+          insUnits = parseInt(val, 10) || 0;
+        }
+        continue;
+      }
+
+      if (section !== 'ENTITIES') continue;
 
       if (code === 0) {
         if (inPolyline) {
@@ -115,23 +143,56 @@ const DxfImport = (() => {
       }
     }
 
-    // 計算幾何包圍盒
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    const expand = (x, y) => {
-      if (!isFinite(x) || !isFinite(y)) return;
-      minX = Math.min(minX, x); minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
-    };
-    entities.forEach(e => {
-      if (e.type === 'line') { expand(e.x1, e.y1); expand(e.x2, e.y2); }
-      else if (e.type === 'polyline') { e.pts.forEach(p => expand(p.x, p.y)); }
-      else if (e.type === 'circle' || e.type === 'arc') {
-        expand(e.cx - e.r, e.cy - e.r); expand(e.cx + e.r, e.cy + e.r);
-      } else if (e.type === 'text') { expand(e.x, e.y); }
-    });
+    // 計算幾何包圍盒（優先使用檔頭 $EXTMIN/$EXTMAX；否則以百分位排除離群圖元）
+    const validExt = isFinite(extMin.x) && isFinite(extMin.y) && isFinite(extMax.x) && isFinite(extMax.y)
+      && extMin.x != null && extMin.y != null && extMax.x != null && extMax.y != null
+      && extMin.x < extMax.x && extMin.y < extMax.y
+      && Math.abs(extMin.x) < 1e15 && Math.abs(extMin.y) < 1e15
+      && Math.abs(extMax.x) < 1e15 && Math.abs(extMax.y) < 1e15;
 
-    if (!isFinite(minX)) { minX = 0; minY = 0; maxX = 1000; maxY = 1000; }
-    return { entities, bounds: { minX, minY, maxX, maxY } };
+    let bounds;
+    if (validExt) {
+      bounds = { minX: extMin.x, minY: extMin.y, maxX: extMax.x, maxY: extMax.y };
+    } else {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      const xs = [], ys = [];
+      const expand = (x, y) => {
+        if (!isFinite(x) || !isFinite(y)) return;
+        minX = Math.min(minX, x); minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+        xs.push(x); ys.push(y);
+      };
+      entities.forEach(e => {
+        if (e.type === 'line') { expand(e.x1, e.y1); expand(e.x2, e.y2); }
+        else if (e.type === 'polyline') { e.pts.forEach(p => expand(p.x, p.y)); }
+        else if (e.type === 'circle' || e.type === 'arc') {
+          expand(e.cx - e.r, e.cy - e.r); expand(e.cx + e.r, e.cy + e.r);
+        } else if (e.type === 'text') { expand(e.x, e.y); }
+      });
+
+      if (!isFinite(minX)) {
+        bounds = { minX: 0, minY: 0, maxX: 1000, maxY: 1000 };
+      } else if (xs.length >= 40) {
+        xs.sort((a, b) => a - b);
+        ys.sort((a, b) => a - b);
+        const lo = Math.floor(xs.length * 0.01);
+        const hi = Math.min(xs.length - 1, Math.ceil(xs.length * 0.99));
+        const pMinX = xs[lo], pMaxX = xs[hi];
+        const pMinY = ys[lo], pMaxY = ys[hi];
+        const padX = (pMaxX - pMinX) * 0.02;
+        const padY = (pMaxY - pMinY) * 0.02;
+        bounds = {
+          minX: Math.max(minX, pMinX - padX),
+          minY: Math.max(minY, pMinY - padY),
+          maxX: Math.min(maxX, pMaxX + padX),
+          maxY: Math.min(maxY, pMaxY + padY),
+        };
+      } else {
+        bounds = { minX, minY, maxX, maxY };
+      }
+    }
+
+    return { entities, bounds, insUnits };
   }
 
   // ── 載入 DXF 文字 ──────────────────────────────────────
@@ -142,26 +203,48 @@ const DxfImport = (() => {
       return false;
     }
 
-    // 智慧推算單位：若整個圖面最大跨度小於 250，極可能是以公尺 (m) 為單位繪製的建築圖
-    const spanX = parsed.bounds.maxX - parsed.bounds.minX;
-    const spanY = parsed.bounds.maxY - parsed.bounds.minY;
-    const maxSpan = Math.max(spanX, spanY);
+    // 推算單位：優先看 $INSUNITS（4=mm, 5=cm, 6=m），否則依圖面最大跨度推算
     let unitScale = 1; // 預設 mm
-    if (maxSpan > 0 && maxSpan < 250) unitScale = 1000;      // 公尺 → mm
-    else if (maxSpan >= 250 && maxSpan < 3000) unitScale = 10; // 公分 → mm
+    if (parsed.insUnits === 4) unitScale = 1;
+    else if (parsed.insUnits === 5) unitScale = 10;
+    else if (parsed.insUnits === 6) unitScale = 1000;
+    else {
+      const spanX = parsed.bounds.maxX - parsed.bounds.minX;
+      const spanY = parsed.bounds.maxY - parsed.bounds.minY;
+      const maxSpan = Math.max(spanX, spanY);
+      if (maxSpan > 0 && maxSpan < 250) unitScale = 1000;      // 公尺 → mm
+      else if (maxSpan >= 250 && maxSpan < 3000) unitScale = 10; // 公分 → mm
+    }
+
+    const offsetX = 1000;
+    const offsetY = 1000;
 
     _data = {
       filename,
       entities: parsed.entities,
       bounds: parsed.bounds,
       unitScale,
-      offsetX: 1000,
-      offsetY: 1000,
+      offsetX,
+      offsetY,
       opacity: 0.35,
       visible: true,
     };
 
-    if (typeof App !== 'undefined' && App.redraw) App.redraw();
+    // 自動擴大場地並縮放到底圖範圍
+    const totalW = (parsed.bounds.maxX - parsed.bounds.minX) * unitScale + offsetX * 2;
+    const totalD = (parsed.bounds.maxY - parsed.bounds.minY) * unitScale + offsetY * 2;
+    if (typeof App !== 'undefined' && App.getScene) {
+      const sc = App.getScene();
+      if (sc) {
+        if (totalW > sc.lengthMm) sc.lengthMm = Math.ceil(totalW / 1000) * 1000;
+        if (totalD > sc.widthMm) sc.widthMm = Math.ceil(totalD / 1000) * 1000;
+      }
+    }
+
+    if (typeof App !== 'undefined') {
+      if (App.fitScene) App.fitScene();
+      else if (App.redraw) App.redraw();
+    }
     if (typeof Toast !== 'undefined') {
       const unitTxt = unitScale === 1000 ? 'm（已自動換算 ×1000）' : unitScale === 10 ? 'cm（已自動換算 ×10）' : 'mm';
       Toast.show(`已匯入 DXF 底圖「${filename}」共 ${parsed.entities.length} 個圖元（偵測單位：${unitTxt}）`, 'success');

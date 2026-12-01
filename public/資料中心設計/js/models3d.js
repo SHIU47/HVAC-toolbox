@@ -534,9 +534,9 @@ const Models3D = (() => {
       metalness: 0.8,
     }));
 
-    // 1. 地板
+    // 1. 地板（高架／二層以上堆疊貨櫃使用半透明底板，避免遮擋下層設備）
     const floorGeo = _geo('ctn_floor', () => new THREE.BoxGeometry(1, 1, 1));
-    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+    const floorMesh = new THREE.Mesh(floorGeo, (obj.elevation || 0) >= 1500 ? roofMat : floorMat);
     floorMesh.scale.set(wM, 0.05, dM);
     floorMesh.position.set(0, -hM/2 + 0.025, 0);
     floorMesh.receiveShadow = true;

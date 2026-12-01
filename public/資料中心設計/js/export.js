@@ -187,7 +187,7 @@ const Export = (() => {
   }
 
   // 純標註/區域劃分/房間，不是可採購設備，BOM 不列（P2-2 起新增）
-  const NON_BOM_TYPES = ['dim', 'note', 'zone', 'room'];
+  const NON_BOM_TYPES = ['dim', 'note', 'zone', 'room', 'pillar'];
 
   function _buildBomGroups() {
     const state = App.getState();
@@ -424,7 +424,7 @@ const Export = (() => {
         </div>
         <div style="padding:16px 24px;display:flex;flex-direction:column;gap:8px;">
           <button onclick="Dxf.download(); document.getElementById('export-modal').remove();" style="${btnStyle}"><i class="ph ph-file-code"></i> <span data-i18n="export.dxf">DXF 平面圖（CAD，可用 AutoCAD 開啟）</span></button>
-          <button onclick="IfcExport.download(); document.getElementById('export-modal').remove();" style="${btnStyle}"><i class="ph ph-cube"></i> <span>IFC4 3D BIM 模型（.ifc，可用 Revit 開啟）</span></button>
+          <button onclick="IfcExport.download(); document.getElementById('export-modal').remove();" style="${btnStyle}"><i class="ph ph-cube"></i> <span>IFC2X3 3D BIM 模型（.ifc，可用 Revit 開啟）</span></button>
           <button onclick="Export.exportPNG()" style="${btnStyle}"><i class="ph ph-image"></i> <span data-i18n="export.png">平面圖 PNG</span></button>
           <button onclick="Export.exportPDF()" style="${btnStyle}"><i class="ph ph-file-pdf"></i> <span data-i18n="export.pdf">完整報告 PDF（平面圖＋摘要＋BOM）</span></button>
           <button onclick="Export.exportBOM()" style="${btnStyle}"><i class="ph ph-table"></i> <span data-i18n="export.bom">設備清單 BOM (CSV)</span></button>

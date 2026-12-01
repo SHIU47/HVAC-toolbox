@@ -1,7 +1,7 @@
-# 資料中心孿生與氣流物理模擬平台
-### AI Data Center Layout Planner & Digital Twin Platform
+# 資料中心設計平台
+### AI Data Center Layout Planner
 
-這是一個專為現代高密度 AI / HPC 與傳統資料中心設計的二維佈局規劃、三維數位孿生與氣流物理 (CFD) 模擬系統。
+AI／HPC 與傳統資料中心的設備佈局工具：2D 平面配置、3D 檢視、間距／淨空／容量檢核（IT kW、空冷／液冷容量、CDU 流量、N+1、UPS），以及 BOM、DXF、IFC 與圖面匯出。PUE／能耗計算不在本程式範圍，請用 PUE計算工具。
 
 ---
 
@@ -42,18 +42,28 @@
 │   ├── objects.js             # 機櫃、空調、電力設備定義與屬性
 │   ├── layout2d.js            # 2D 畫布幾何繪圖與操作引擎
 │   ├── render3d.js            # Three.js 3D 視覺化與互動渲染引擎
+│   ├── section_box3d.js       # 3D 剖面框（局部材質切割與六面把手拖曳）
 │   ├── models3d.js            # 3D 設備幾何模型建構器
-│   ├── sim.js                 # 氣流熱力物理 CFD 數值模擬
+│   ├── symbols.js             # 2D 設備圖塊（施工圖式符號）
+│   ├── library.js             # 左側設備庫（分類、搜尋、最愛、拖放）
+│   ├── sim.js                 # 工程估算視窗（V1.2 起已移除 CFD）
 │   ├── metrics.js             # 負載容量、CDU 流量、備援與供電散熱容量指標計算
+│   ├── assumptions.js         # 工程假設集中管理（每項附出處）
 │   ├── ailayout.js            # AI 自動排櫃演算法
-│   ├── section.js             # 剖面圖與多層結構管理
+│   ├── section.js             # 剖面、管線斷面、長度量測與剖面圖匯出
 │   ├── geom.js                # 幾何碰撞與座標轉換運算函式庫
 │   ├── commands.js            # 使用者動作指令封裝
 │   ├── history.js             # 動作歷史與復原／重做 (Undo/Redo)
-│   ├── validation.js          # 間距與規範合規性即時檢查
-│   ├── project.js             # 專案儲存、讀取與檔案序列化
+│   ├── validation.js          # 間距、淨空與管線碰撞檢查
+│   ├── project.js             # 專案儲存、自動儲存、首頁與最近專案
+│   ├── dialog.js              # 共用對話框（取代 window.prompt/confirm）
 │   ├── export.js              # 報表匯出、圖面截圖與 JSON 資料輸出
-│   ├── dxf.js                 # AutoCAD DXF 格式匯入與匯出
+│   ├── dxf.js                 # AutoCAD DXF 匯出
+│   ├── dxf_import.js          # DXF 2D 參考底圖匯入
+│   ├── ifc_export.js          # IFC2X3 (BIM) 匯出
+│   ├── ifc_import.js          # IFC (BIM) 匯入：解析、確認畫面、匯入摘要
+│   ├── ifc_classify.js        # IFC 設備分類規則與記住的對應
+│   ├── icons.js               # SVG 圖示（由 tools/build_icons.js 產生，勿手改）
 │   ├── templates.js           # 內建預設機房格局樣板
 │   ├── presets.js             # 設備規格預設值
 │   ├── scenes.js              # 示範場景配置
@@ -64,16 +74,28 @@
 │   ├── three.min.js           # Three.js 核心 3D 繪圖引擎
 │   ├── OrbitControls.js       # Three.js 視角軌道控制
 │   ├── tailwind.js            # Tailwind CSS 本機編譯運行腳本
-│   └── tween.umd.js           # 動畫補間平滑過渡函式庫
+│   ├── tween.umd.js           # 動畫補間平滑過渡函式庫
+│   └── phosphor/              # Phosphor Icons 原始 SVG（regular / bold / fill）
 │
 ├── 📂 tools/                  # 開發輔助與打包工具
 │   ├── serve.js               # 輕量本機 HTTP 開發伺服器
+│   ├── build_icons.js         # 產生 js/icons.js
 │   ├── bundle.js              # 單檔打包輔助腳本
 │   ├── compile_exe.js         # SEA 原生編譯打包腳本
 │   └── fixtures/              # 測試資料樣品 (例如 legacy-v4-sample.json)
 │
+├── 📂 tests/                  # 自動測試（npm test）
+│   ├── smoke-test.js          # 冒煙測試
+│   ├── metrics-test.js        # 工程數值驗算（手算對照）
+│   ├── project-roundtrip-test.js # 存檔格式遷移
+│   ├── ifc-import-test.js     # IFC 解析
+│   ├── ifc-classify-test.js   # IFC 設備分類
+│   ├── ifc-real-sample-test.js # 真實 Revit 樣本驗收（npm run test:ifc-sample）
+│   └── ui_probe/              # Edge headless 畫面測試與截圖（情境在 scenarios/）
+│
 ├── 📂 docs/                   # 規格說明與測試文件
-│   └── SMOKE_TEST.md          # 平台冒煙測試與功能驗證清單
+│   ├── SMOKE_TEST.md          # 平台冒煙測試與功能驗證清單
+│   └── plans/                 # 改版計畫（V1.2、V1.3；history_ 開頭為舊計畫，僅供參考）
 │
 ├── 📂 _archive/               # 歷史原型與已整合封存模組 (僅供備查)
 │   ├── README.md              # 封存模組清單與對照說明

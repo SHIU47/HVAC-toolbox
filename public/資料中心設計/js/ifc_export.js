@@ -39,7 +39,7 @@ const IfcExport = (() => {
     if (type === 'wall') return 'IFCWALL';
     if (type === 'pillar') return 'IFCCOLUMN';
     if (type === 'door') return 'IFCDOOR';
-    if (type === 'cable_tray' || type === 'busway') return 'IFCCABLECARRIERSEGMENT';
+    if (type === 'cable_tray' || type === 'busway') return 'IFCFLOWSEGMENT'; // IFC2X3 沒有 IfcCableCarrierSegment（IFC4 才有），線架／匯流排用 IfcFlowSegment
     if (type === 'pipe') return 'IFCFLOWSEGMENT';
     if (type === 'rack' || type === 'netrack') return 'IFCFURNISHINGELEMENT';
     if (['chiller', 'cooling_tower', 'drycooler', 'crac', 'cdu', 'inrow', 'fanwall', 'sidecar', 'l2a_cdu', 'pump_station', 'plate_hex', 'buffer_tank', 'busway_tap'].includes(type)) {
@@ -97,7 +97,7 @@ const IfcExport = (() => {
 
     // ── 1. 必填 OwnerHistory（IFC2X3 規範所有物件不可填 $） ──
     const org = add(`IFCORGANIZATION($,'AIDC Layout Planner',$,$,$)`);
-    const app = add(`IFCAPPLICATION(${org},'1.4.2','AIDC Layout Planner','AIDC')`);
+    const app = add(`IFCAPPLICATION(${org},'1.5.0','AIDC Layout Planner','AIDC')`);
     const person = add(`IFCPERSON($,'','Engineer',$,$,$,$,$)`);
     const pAndO = add(`IFCPERSONANDORGANIZATION(${person},${org},$)`);
     const timestamp = Math.floor(Date.now() / 1000);
@@ -250,7 +250,7 @@ const IfcExport = (() => {
         const isBus = o.type === 'busway';
         const isTray = o.type === 'cable_tray';
         const isCarrier = isTray || isBus;
-        const ifcClass = isCarrier ? 'IFCCABLECARRIERSEGMENT' : 'IFCFLOWSEGMENT';
+        const ifcClass = 'IFCFLOWSEGMENT'; // IFC2X3 沒有 IfcCableCarrierSegment
         const wSeg = isBus ? (o.widthMm || 200) : isTray ? (o.widthMm || 600) : (o.diamMm || 100);
         const hSeg = isBus ? (o.h || 150) : isTray ? (o.h || 100) : (o.diamMm || 100);
         const elev = o.elevation != null ? o.elevation : (isBus ? 2800 : isTray ? 2600 : 2400);

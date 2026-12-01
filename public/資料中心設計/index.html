@@ -155,6 +155,7 @@ tailwind.config = {
           <button onclick="FileMenu.run(() => DxfImport.openSettings())">DXF 底圖設定…</button>
           <button onclick="FileMenu.run(() => IfcImport.openPicker())">匯入 IFC (Revit) 模型…</button>
           <button onclick="FileMenu.run(() => IfcExport.download())">匯出 IFC (Revit) 模型…</button>
+          <button onclick="FileMenu.run(() => ScheduleExport.download())">匯出排程交換檔（專案管理）…</button>
           <div class="file-menu-sep"></div>
           <button onclick="FileMenu.run(() => App.setFloorLoadLimit())">場地設計上限…</button>
         </div>
@@ -366,6 +367,14 @@ tailwind.config = {
           <button onclick="Render3D.screenshot()" class="cam-btn" style="width:100%">匯出 3D 截圖</button>
         </div>
         <div class="view3d-group">
+          <div class="view3d-title">剖面框</div>
+          <div class="view3d-row">
+            <button onclick="Render3D.toggleSectionBox()" id="btn_section_box" class="cam-btn" title="開啟或關閉 3D 剖面框（快捷鍵 B）">剖面框</button>
+            <button onclick="Render3D.fitSectionBoxSelection()" id="btn_section_box_sel" class="cam-btn" title="將剖面框縮放至目前選取的設備">框住選取</button>
+            <button onclick="Render3D.resetSectionBox()" id="btn_section_box_reset" class="cam-btn" title="重設剖面框至整個模型範圍">重設</button>
+          </div>
+        </div>
+        <div class="view3d-group">
           <div class="view3d-title">量測 (Revit)</div>
           <div class="view3d-row">
             <button onclick="Render3D.toggleMeasure('two_point')" id="btn_3d_measure" class="cam-btn" title="點擊兩個設備／牆面量測面到面淨距（快捷鍵 M）">兩面量測</button>
@@ -413,6 +422,7 @@ tailwind.config = {
 <script src="./js/models3d.js"></script>
 <script src="./js/metrics.js"></script>
 <script src="./js/validation.js"></script>
+<script src="./js/section_box3d.js"></script>
 <script src="./js/render3d.js"></script>
 <script src="./js/sim.js"></script>
 <script src="./js/state.js"></script>
@@ -424,8 +434,12 @@ tailwind.config = {
 <script src="./js/export.js"></script>
 <script src="./js/dxf.js"></script>
 <script src="./js/dxf_import.js"></script>
+<script src="./vendor/web-ifc-wasm.js"></script>
+<script src="./vendor/web-ifc-api-iife.js"></script>
+<script src="./js/ifc_classify.js"></script>
 <script src="./js/ifc_import.js"></script>
 <script src="./js/ifc_export.js"></script>
+<script src="./js/schedule_export.js"></script>
 <script src="./js/project.js"></script>
 <script src="./js/commands.js"></script>
 <script src="./js/main.js"></script>

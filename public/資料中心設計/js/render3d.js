@@ -132,6 +132,7 @@ const Render3D = (() => {
     _state = state;
     _sceneConfig = sceneConfig;
     _selectedFloor = 'all';
+    if (typeof SectionBox3D !== 'undefined') SectionBox3D.resetForNewProject();
   }
 
   let _pendingBuildOpts = null;
@@ -148,18 +149,16 @@ const Render3D = (() => {
   }
 
 
-  let _clippingPlanes = {
-    x: new THREE.Plane(new THREE.Vector3(-1, 0, 0), 10000),
-    y: new THREE.Plane(new THREE.Vector3(0, -1, 0), 10000),
-    z: new THREE.Plane(new THREE.Vector3(0, 0, -1), 10000),
-  };
-  let _clippingActive = { x: false, y: false, z: false };
   let _visualMode = 'realistic'; // 'realistic' | 'wireframe' | 'thermal'
 
   function _clearSceneRecursively(obj) {
     if (!obj) return;
     while (obj.children && obj.children.length > 0) {
       const child = obj.children[0];
+      if (child.name === '__section_box_3d') {
+        obj.remove(child);
+        continue;
+      }
       _clearSceneRecursively(child);
       obj.remove(child);
     }
@@ -175,13 +174,7 @@ const Render3D = (() => {
     }
   }
 
-  function _updateClipping() {
-    if (!_renderer) return;
-    _renderer.clippingPlanes = [];
-    _renderer.localClippingEnabled = false;
-  }
-
-  // ── 計算適合近景觀察的 3D 相機位置與目標點 ──────────
+    // ── 計算適合近景觀察的 3D 相機位置與目標點 ──────────
   function _calcCameraFit() {
     const lenM = _sceneConfig.lengthMm / 1000;
     const widM = _sceneConfig.widthMm  / 1000;
@@ -311,7 +304,6 @@ const Render3D = (() => {
       }
     }
 
-    _updateClipping();
     _buildEnvMap();
 
     // 3. Camera & Controls
@@ -389,7 +381,8 @@ const Render3D = (() => {
     // 十幾個，不需要走 InstancedMesh 路徑，跟一般設備分開單獨處理一次
     _buildRoomWalls3D();
 
-    // 若已匯入 IFC (BIM) 參考模型，於 3D 場景疊加半透明建築與設備參考量體
+    // 若已匯入 IFC (BIM) 參考模型，於 3D 場景疊加精準 BIM 模型或參考管路
+    const useWebIfc = typeof IfcImport !== 'undefined' && IfcImport.hasWebIfc3D && IfcImport.hasWebIfc3D();
     if (typeof IfcImport !== 'undefined') {
       IfcImport.build3d(THREE, _scene3);
     }
@@ -398,14 +391,27 @@ const Render3D = (() => {
     const solidObjects = _state.objects.filter(o => o.type !== 'dim' && o.type !== 'note' && o.type !== 'zone' && o.type !== 'room' &&
       (_selectedFloor === 'all' || String(o.floor ?? 0) === String(_selectedFloor))
     );
-    _useInstancing = solidObjects.length > DETAIL_THRESHOLD;
-    if (_useInstancing) {
-      const instanced = solidObjects.filter(o => INSTANCE_ELIGIBLE_TYPES.includes(o.type));
-      const detailed = solidObjects.filter(o => !INSTANCE_ELIGIBLE_TYPES.includes(o.type));
-      _buildInstancedObjects(instanced);
-      detailed.forEach(obj => _addObject3D(obj));
+    if (useWebIfc) {
+      // 已使用 web-ifc 精準 BIM 模型渲染 3D 幾何時，僅保留主要設備的 3D 浮動識別標籤
+      const nonLabelTypes = new Set(['pillar', 'wall', 'door', 'dim', 'note', 'zone', 'hot_contain', 'busduct', 'pipe']);
+      solidObjects.forEach(obj => {
+        if (nonLabelTypes.has(obj.type) || !obj.label) return;
+        const xM = obj.x / 1000, zM = obj.y / 1000;
+        const hM = (obj.h || getObjDef(obj.type)?.defaultH || 2000) / 1000;
+        const yM = (obj.elevation || 0) / 1000 + hM;
+        _addLabel3D(obj, xM, yM + 0.22, zM, obj.layer || 'room');
+      });
     } else {
-      solidObjects.forEach(obj => _addObject3D(obj));
+      _useInstancing = solidObjects.length > DETAIL_THRESHOLD;
+      if (_useInstancing) {
+        const hasRaw = typeof IfcImport !== 'undefined' && IfcImport.hasMesh3D;
+        const instanced = solidObjects.filter(o => INSTANCE_ELIGIBLE_TYPES.includes(o.type) && !(hasRaw && IfcImport.hasMesh3D(o.id)));
+        const detailed = solidObjects.filter(o => !INSTANCE_ELIGIBLE_TYPES.includes(o.type) || (hasRaw && IfcImport.hasMesh3D(o.id)));
+        _buildInstancedObjects(instanced);
+        detailed.forEach(obj => _addObject3D(obj));
+      } else {
+        solidObjects.forEach(obj => _addObject3D(obj));
+      }
     }
 
     // (no 3D routes generated)
@@ -427,6 +433,15 @@ const Render3D = (() => {
     // 監聽 Resize
     window.removeEventListener('resize', _onResize);
     window.addEventListener('resize', _onResize);
+
+    // V1.6：3D 剖面框綁定與重建後重新套用切割
+    if (typeof SectionBox3D !== 'undefined') {
+      SectionBox3D.attach(_scene3, _camera, _renderer, _controls, _renderer.domElement);
+      SectionBox3D.setOnChange(_applyLabelMode);
+      if (!SectionBox3D.isEnabled()) SectionBox3D.fitAll(solidObjects);
+      if (SectionBox3D.isEnabled()) SectionBox3D.applyTo(_scene3);
+      _applyLabelMode();
+    }
 
     // 啟動動畫
     _animateActive = true;
@@ -535,6 +550,7 @@ const Render3D = (() => {
     padMesh.rotation.x = -Math.PI / 2;
     padMesh.position.set(lenM / 2, -0.08, widM / 2);
     padMesh.receiveShadow = true;
+    padMesh.userData.isSitePad = true;
     _scene3.add(padMesh);
 
     // 建築邊界細邊線
@@ -591,6 +607,7 @@ const Render3D = (() => {
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(lenM / 2, 0, widM / 2);
     floor.receiveShadow = true;
+    floor.userData.isFloor = true;
     _scene3.add(floor);
 
     // 格線
@@ -600,6 +617,7 @@ const Render3D = (() => {
       0x3a3b3c, 0x2a2b2c  // 中性灰格線
     );
     gridHelper.position.set(lenM / 2, 0.008, widM / 2);
+    gridHelper.userData.noClip = true;
     _scene3.add(gridHelper);
   }
 
@@ -767,6 +785,7 @@ const Render3D = (() => {
       const mesh = new THREE.Mesh(geo, plateMat);
       mesh.position.set(lenM / 2, yM, widM / 2);
       mesh.receiveShadow = false;
+      mesh.userData.isFloorPlate = true;
       _scene3.add(mesh);
     });
   }
@@ -873,8 +892,9 @@ const Render3D = (() => {
     objGroup.position.set(xM, yM, zM);
     objGroup.rotation.y = -(obj.rot || 0) * Math.PI / 180 + (FRONT_PLUS_Z.has(obj.type) ? Math.PI : 0);
     
-    // 註冊 layer 屬性以便 Explode
-    objGroup.userData = { layer: 'room', originY: yM, objId: obj.id };
+    // 註冊 layer 屬性以便 Explode（高處屋頂／箱頂平板歸為 ceiling 層並半透明，避免遮擋內部設備）
+    const isOverheadPlate = obj.type === 'pillar' && (obj.elevation || 0) >= 1800 && (obj.h || 0) <= 500 && (obj.w || 0) * (obj.d || 0) >= 2000000;
+    objGroup.userData = { layer: isOverheadPlate ? 'ceiling' : 'room', originY: yM, objId: obj.id };
 
     if (obj.type === 'rack' || obj.type === 'netrack') {
       _buildRackModel(objGroup, obj, wM, dM, hM, color3d, edge3d);
@@ -924,12 +944,17 @@ const Render3D = (() => {
       Models3D.buildL2aCdu(objGroup, obj, wM, dM, hM);
     } else if (obj.type === 'valve') {
       Models3D.buildValve(objGroup, obj, wM, dM, hM);
+    } else if (typeof IfcImport !== 'undefined' && IfcImport.buildObjectMesh3D && IfcImport.buildObjectMesh3D(THREE, objGroup, obj, color3d, edge3d, { transparent: isOverheadPlate })) {
+      // P2-6b：使用非標準 IFC 構件的原始 3D 網格幾何
     } else {
       // 通用箱體（netrack/tank/firecab/door/pillar/wall 等目前沒有專屬精細模型）
       const geo = new THREE.BoxGeometry(wM, hM, dM);
-      const mat = new THREE.MeshStandardMaterial({ color: color3d, roughness: 0.6, metalness: 0.3 });
+      const mat = new THREE.MeshStandardMaterial({
+        color: color3d, roughness: 0.6, metalness: 0.3,
+        transparent: isOverheadPlate, opacity: isOverheadPlate ? 0.16 : 1, depthWrite: !isOverheadPlate
+      });
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.castShadow = true;
+      mesh.castShadow = !isOverheadPlate;
       mesh.receiveShadow = true;
       mesh.userData = { objId: obj.id };
       objGroup.add(mesh);
@@ -974,8 +999,8 @@ const Render3D = (() => {
 
       const bodyMesh = new THREE.InstancedMesh(unitGeo, bodyMat, objs.length);
       const stripMesh = new THREE.InstancedMesh(unitGeo, stripMat, objs.length);
-      bodyMesh.userData = { layer: 'room' };
-      stripMesh.userData = { layer: 'room' };
+      bodyMesh.userData = { layer: 'room', isEquipInstanced: true };
+      stripMesh.userData = { layer: 'room', isEquipInstanced: true };
 
       objs.forEach((obj, i) => {
         const xM = obj.x / 1000, zM = obj.y / 1000;
@@ -1589,7 +1614,9 @@ const Render3D = (() => {
     sprite.position.set(x, y, z);
     sprite.scale.set(1.2, 0.3, 1);
     sprite.center.set(0.5, 0); // 錨點在底部中心，端正浮在設備頂部上方
-    sprite.userData = { layer: layerName, originY: y, isKey: meta.isKey, objId: obj.id };
+    const hM = (obj.h || (typeof OBJ_HEIGHT !== 'undefined' && OBJ_HEIGHT[obj.type]) || (typeof getObjDef === 'function' && getObjDef(obj.type)?.defaultH) || 2000) / 1000;
+    const anchorY = Math.max(0, y - 0.22 - hM / 2);
+    sprite.userData = { layer: layerName, originY: y, isKey: meta.isKey, objId: obj.id, anchor: new THREE.Vector3(x, anchorY, z) };
 
     // 依當前 _labelMode 設定初始可見度
     if (_labelMode === 'none') {
@@ -1606,14 +1633,13 @@ const Render3D = (() => {
   }
 
   function _applyLabelMode() {
+    const sbOn = typeof SectionBox3D !== 'undefined' && SectionBox3D.isEnabled();
     _labels3d.forEach(s => {
-      if (_labelMode === 'none') {
-        s.visible = false;
-      } else if (_labelMode === 'key') {
-        s.visible = !!s.userData.isKey;
-      } else {
-        s.visible = true;
-      }
+      let vis = true;
+      if (_labelMode === 'none') vis = false;
+      else if (_labelMode === 'key') vis = !!s.userData.isKey;
+      if (vis && sbOn && !SectionBox3D.contains(s.userData.anchor || s.position)) vis = false;
+      s.visible = vis;
     });
   }
 
@@ -1644,6 +1670,7 @@ const Render3D = (() => {
     if (!_measure3DGroup) {
       _measure3DGroup = new THREE.Group();
       _measure3DGroup.name = '__measure3d_group';
+      _measure3DGroup.userData.noClip = true;
       _scene3.add(_measure3DGroup);
     } else if (_measure3DGroup.parent !== _scene3) {
       _scene3.add(_measure3DGroup);
@@ -1842,10 +1869,13 @@ const Render3D = (() => {
     raycaster.setFromCamera(mouse, _camera);
     const targets = _scene3.children.filter(ch =>
       ch !== _measure3DGroup && ch !== _measure3DPreview && ch !== _measureSnapMarker &&
-      ch !== _hoverBoxHelper && ch !== _measureHL.hover?.overlay && ch !== _measureHL.pick1?.overlay && !ch.isSprite
+      ch !== _hoverBoxHelper && ch !== _measureHL.hover?.overlay && ch !== _measureHL.pick1?.overlay &&
+      !ch.isSprite && !(ch.userData && ch.userData.noClip)
     );
+    const hasSB = typeof SectionBox3D !== 'undefined';
     const hits = raycaster.intersectObjects(targets, true).filter(h =>
-      h.object && h.object.visible && !h.object.isSprite && !h.object.isLine
+      h.object && h.object.visible && !h.object.isSprite && !h.object.isLine &&
+      (!hasSB || SectionBox3D.contains(h.point))
     );
     if (hits.length === 0) return null;
 
@@ -2027,6 +2057,7 @@ const Render3D = (() => {
   }
 
   function _on3DPointerDown(e) {
+    if (typeof SectionBox3D !== 'undefined' && (SectionBox3D.isDragging() || SectionBox3D.isHovered())) return;
     _measureDownPos = { x: e.clientX, y: e.clientY };
   }
 
@@ -2036,6 +2067,8 @@ const Render3D = (() => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
     if (e.key === 'm' || e.key === 'M') {
       toggleMeasure('two_point');
+    } else if (e.key === 'b' || e.key === 'B') {
+      toggleSectionBox();
     } else if (e.key === 'Escape' && _measure3DActive) {
       if (_measure3DPts.length > 0) {
         _measure3DPts = [];
@@ -2050,6 +2083,7 @@ const Render3D = (() => {
 
   // ── 3D 滑鼠點擊事件 (兩面量測 / 對地淨高 / Raycaster 開門) ──
   function _on3DClick(e) {
+    if (typeof SectionBox3D !== 'undefined' && (SectionBox3D.isDragging() || SectionBox3D.wasJustDragged())) return;
     if (_measure3DActive) {
       if (_measureDownPos && Math.hypot(e.clientX - _measureDownPos.x, e.clientY - _measureDownPos.y) > 5) return;
       const ref = _raycastMeasureRef(e, _measure3DPts[0] || null);
@@ -2088,7 +2122,8 @@ const Render3D = (() => {
     mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
     raycaster.setFromCamera(mouse, _camera);
-    const intersects = raycaster.intersectObjects(_meshes, true);
+    const hasSB = typeof SectionBox3D !== 'undefined';
+    const intersects = raycaster.intersectObjects(_meshes, true).filter(h => !hasSB || SectionBox3D.contains(h.point));
     
     if (intersects.length > 0) {
       let p = intersects[0].object;
@@ -2114,6 +2149,12 @@ const Render3D = (() => {
       _hoverThrottled = false;
       const ev = _lastMoveEvent;
       if (!ev) return;
+      if (typeof SectionBox3D !== 'undefined' && (SectionBox3D.isDragging() || SectionBox3D.isHovered())) {
+        if (_hoverBoxHelper) _hoverBoxHelper.visible = false;
+        const card = document.getElementById('three-hover-card');
+        if (card) card.style.display = 'none';
+        return;
+      }
       if (_measure3DActive) {
         if (_hoverBoxHelper) _hoverBoxHelper.visible = false;
         const card = document.getElementById('three-hover-card');
@@ -2167,7 +2208,8 @@ const Render3D = (() => {
     mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
     raycaster.setFromCamera(mouse, _camera);
-    const intersects = raycaster.intersectObjects(_meshes, true);
+    const hasSB = typeof SectionBox3D !== 'undefined';
+    const intersects = raycaster.intersectObjects(_meshes, true).filter(h => !hasSB || SectionBox3D.contains(h.point));
 
     if (intersects.length > 0) {
       let p = intersects[0].object;
@@ -2336,6 +2378,7 @@ const Render3D = (() => {
 
     if (typeof TWEEN !== 'undefined') TWEEN.update();
     _controls.update();
+    if (typeof SectionBox3D !== 'undefined') SectionBox3D.updateHandles();
 
     // 旋轉 Fanwall/Chiller/Drycooler 的風扇（繞 Z 軸 = 面朝外旋轉）
     _fans3d.forEach(fan => {
@@ -2502,8 +2545,11 @@ const Render3D = (() => {
   // ── 3D 視圖截圖（P4-4） ────────────────────────────
   function screenshot() {
     if (!_renderer || !_scene3 || !_camera) return;
+    if (typeof SectionBox3D !== 'undefined') SectionBox3D.setVisible(false);
     _renderer.render(_scene3, _camera); // 截圖前先強制畫一次最新畫面，暫停中也能拿到正確畫面
     const dataUrl = _renderer.domElement.toDataURL('image/png');
+    if (typeof SectionBox3D !== 'undefined') SectionBox3D.setVisible(true);
+    _renderer.render(_scene3, _camera);
     const a = document.createElement('a');
     a.href = dataUrl;
     const meta = (typeof ProjectManager !== 'undefined') ? ProjectManager.getCurrentMeta() : null;
@@ -2518,13 +2564,21 @@ const Render3D = (() => {
     build();
   }
 
-  function setClipping(axis, value, active = false) {
-    // 全景模式：強制關閉剖切，確保 3D 數位孿生始終維持完整全景呈現
-    _clippingActive = { x: false, y: false, z: false };
-    if (_renderer) {
-      _renderer.clippingPlanes = [];
-      _renderer.localClippingEnabled = false;
-    }
+  function toggleSectionBox() {
+    if (typeof SectionBox3D === 'undefined') return false;
+    return SectionBox3D.toggle();
+  }
+
+  function fitSectionBoxSelection() {
+    if (typeof SectionBox3D === 'undefined') return false;
+    const ids = (typeof getSelectedIds === 'function') ? getSelectedIds() : [];
+    const objs = (_state?.objects || []).filter(o => ids.includes(o.id));
+    return SectionBox3D.fitSelection(objs);
+  }
+
+  function resetSectionBox() {
+    if (typeof SectionBox3D === 'undefined') return;
+    SectionBox3D.reset();
   }
 
   function setVisualMode(mode) {
@@ -2541,6 +2595,7 @@ const Render3D = (() => {
   function dispose() {
     stopSim();
     _on3DPointerLeave();
+    if (typeof SectionBox3D !== 'undefined') SectionBox3D.dispose();
     if (_renderer && _renderer.domElement) {
       _renderer.domElement.removeEventListener('click', _on3DClick);
       _renderer.domElement.removeEventListener('pointermove', _on3DPointerMove);
@@ -2582,9 +2637,9 @@ const Render3D = (() => {
     toggleCeilingLayer, cycleLabelMode, saveCameraBookmark, recallCameraBookmark, setSelectedFloor,
     toggleMeasure, clearMeasures, setMeasureRef, isMeasureActive: () => _measure3DActive,
     getMeasureMode: () => _measureMode, getMeasureRef: () => _measureRefMode,
-    setClipping, setVisualMode, dispose,
+    toggleSectionBox, fitSectionBoxSelection, resetSectionBox, setVisualMode, dispose,
     pauseAnimation, resumeAnimation,
-    getCamera: () => _camera, getControls: () => _controls,
+    getCamera: () => _camera, getControls: () => _controls, getScene: () => _scene3,
   };
 
 })();

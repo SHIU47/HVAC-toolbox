@@ -646,8 +646,24 @@ const App = (() => {
     // inline style 的優先權永遠贏過 class（包含 Tailwind 的 .hidden），toggle class 沒有效果。
     // 選了放置工具就先隱藏卡片，否則卡片會擋在畫布正中央，使用者點一下想放第一個設備
     // 卻點到卡片本身（Templates.open()/AILayout.open()），而不是真的把物件放到畫布上。
+    const hasDxf = typeof DxfImport !== 'undefined' && DxfImport.getData && !!DxfImport.getData();
+    const hasIfc = typeof IfcImport !== 'undefined' && IfcImport.getData && !!IfcImport.getData();
     const emptyOverlay = document.getElementById('empty-state-overlay');
-    if (emptyOverlay) emptyOverlay.style.display = (state.objects.length > 0 || state.tool) ? 'none' : 'flex';
+    if (emptyOverlay) emptyOverlay.style.display = (state.objects.length > 0 || state.tool || hasDxf || hasIfc) ? 'none' : 'flex';
+    const topScene = document.getElementById('topbar-scene');
+    if (topScene && scene.lengthMm && scene.widthMm) {
+      const fmtM = mm => (mm / 1000).toFixed(1).replace(/\.0$/, '');
+      const lbl = `${fmtM(scene.lengthMm)}m × ${fmtM(scene.widthMm)}m`;
+      if (topScene.textContent !== lbl) {
+        scene.viewLabel = lbl;
+        topScene.textContent = lbl;
+      }
+    }
+    const panelScene = document.getElementById('panel-scene-size');
+    if (panelScene && scene.lengthMm && scene.widthMm) {
+      const pLbl = `${(scene.lengthMm / 1000).toFixed(1)} × ${(scene.widthMm / 1000).toFixed(1)} m`;
+      if (panelScene.textContent !== pLbl) panelScene.textContent = pLbl;
+    }
     const W = canvas2d.width, H = canvas2d.height;
     ctx2d.clearRect(0, 0, W, H);
 
@@ -1511,11 +1527,22 @@ const App = (() => {
     // 千櫃級場景下每個物件只需比對同格/鄰格的少量候選物件。
     const spatial = buildSpatialGrid(solids, 2000);
 
-    // 1. AABB 碰撞
+    // 1. AABB 碰撞（含 Z 軸高程重疊檢查；建築構造貼合與「完全在貨櫃內」的設備不判碰撞）
+    const isStruct = t => t === 'wall' || t === 'pillar';
+    const isCont = t => t === 'container20' || t === 'container40';
+    const isInsideBox = (inner, outer) =>
+      inner.x1 >= outer.x1 && inner.x2 <= outer.x2 && inner.y1 >= outer.y1 && inner.y2 <= outer.y2;
     solids.forEach(a => {
+      const za0 = a.elevation || 0, za1 = za0 + (a.h || getObjDef(a.type)?.defaultH || 2000);
       queryNearby(spatial, a).forEach(b => {
         if (a === b) return;
-        if (_aabbOverlap(_effAABB(a), _effAABB(b))) {
+        if (isStruct(a.type) && isStruct(b.type)) return;
+        const zb0 = b.elevation || 0, zb1 = zb0 + (b.h || getObjDef(b.type)?.defaultH || 2000);
+        if (za0 >= zb1 || zb0 >= za1) return;
+        const ba = _effAABB(a), bb = _effAABB(b);
+        if (isCont(a.type) && !isCont(b.type) && isInsideBox(bb, ba)) return;
+        if (isCont(b.type) && !isCont(a.type) && isInsideBox(ba, bb)) return;
+        if (_aabbOverlap(ba, bb)) {
           collidingIds.add(a.id);
           collidingIds.add(b.id);
         }
@@ -3303,7 +3330,7 @@ const App = (() => {
 
       <div class="prop-group">
         <div class="prop-group-title"><i class="ph ph-ruler"></i> 場地</div>
-        <div class="prop-row"><span class="prop-label">尺寸</span><span class="prop-value">${(scene.lengthMm / 1000).toFixed(1)} × ${(scene.widthMm / 1000).toFixed(1)} m</span></div>
+        <div class="prop-row"><span class="prop-label">尺寸</span><span class="prop-value" id="panel-scene-size">${(scene.lengthMm / 1000).toFixed(1)} × ${(scene.widthMm / 1000).toFixed(1)} m</span></div>
         <div class="prop-row"><span class="prop-label">樓板荷重上限</span><span class="prop-value">${scene.floorLoadLimitKnM2 ?? 12} kN/m²</span></div>
         <div class="prop-row"><span class="prop-label">白區功率密度上限</span><span class="prop-value">${scene.whitespacePowerDensityLimitKwM2 ?? 30} kW/m²</span></div>
         <button onclick="App.setFloorLoadLimit()" class="panel-link-btn"><i class="ph ph-pencil-simple"></i> 修改上限</button>

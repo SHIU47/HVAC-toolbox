@@ -210,6 +210,9 @@ function _applyProjectData(data, migrated) {
     App.setCurrentFloor(baseFloorId);
   }
   _saveRecentEntry(data);
+  if (typeof IfcImport !== 'undefined' && IfcImport.restoreCacheForProject) {
+    IfcImport.restoreCacheForProject(data.meta.id);
+  }
   if (migrated) {
     setTimeout(() => Toast.show('此檔案來自舊版格式，已自動轉換（存檔後會使用新格式）。', 'info'), 50);
   }

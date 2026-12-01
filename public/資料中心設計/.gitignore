@@ -29,3 +29,12 @@ Thumbs.db
 
 # graphify knowledge graph (local)
 graphify-out/
+
+# UI probe 截圖產物
+tests/ui_probe/*_preview.png
+
+# 真實案場圖檔（樣本，不進 git）
+docs/*.ifc
+docs/*.dxf
+docs/*.dwg
+docs/*.rvt

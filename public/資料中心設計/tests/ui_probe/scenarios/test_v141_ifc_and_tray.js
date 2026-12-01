@@ -51,7 +51,8 @@ const ifcParsedOk = loaded && ifcData && ifcData.items.length === 2;
 const unitAutoMetre = ifcData && ifcData.unitScale === 1000;
 const wallItem = ifcData?.items.find(it => it.ifcType === 'IFCWALLSTANDARDCASE');
 const colItem = ifcData?.items.find(it => it.ifcType === 'IFCCOLUMN');
-const dimsValid = wallItem && wallItem.w === 10 && wallItem.d === 0.2 && wallItem.h === 3.0 && colItem && colItem.w === 0.6;
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+const dimsValid = wallItem && near(wallItem.w, 10) && near(wallItem.d, 0.2) && near(wallItem.h, 3.0) && colItem && near(colItem.w, 0.6);
 
 // 3. 切到 3D 檢視確認沒有任何 JS 錯誤且正常建構
 App.switchTab('t3');

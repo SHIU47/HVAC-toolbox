@@ -1,19 +1,21 @@
 {
   "name": "aidc-layout-planner",
-  "version": "1.4.2",
+  "version": "1.6.0",
   "description": "AI 資料中心佈局規劃平台",
   "private": true,
   "main": "electron-main.js",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win portable",
-    "test": "node tests/smoke-test.js && node tests/metrics-test.js && node tests/project-roundtrip-test.js",
-    "build:sea": "node tools/bundle.js && node --experimental-sea-config sea-config.json && node tools/compile_exe.js"
+    "test": "node tests/smoke-test.js && node tests/metrics-test.js && node tests/project-roundtrip-test.js && node tests/ifc-import-test.js && node tests/ifc-classify-test.js && node tests/schedule-export-test.js",
+    "build:sea": "node tools/bundle.js && node --experimental-sea-config sea-config.json && node tools/compile_exe.js",
+    "test:ifc-sample": "node tests/ifc-real-sample-test.js"
   },
   "devDependencies": {
     "electron": "^31.0.0",
     "electron-builder": "^24.13.3",
-    "electron-packager": "^17.1.2"
+    "electron-packager": "^17.1.2",
+    "web-ifc": "^0.0.81"
   },
   "build": {
     "appId": "com.aidc.layoutplanner",
