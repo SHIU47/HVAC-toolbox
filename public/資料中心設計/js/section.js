@@ -680,7 +680,7 @@ const Section = (() => {
             const k = a.s / (a.s - b.s);
             const t = a.t + (b.t - a.t) * k;
             const zc = zA + (zB - zA) * k;
-            if (t >= 0 && t <= fr.L) out.pipesCut.push({ o, t, zc, r, halfW, isTray, isBus, isDuct, isRoundDuct, fl, defaultElev });
+            if (t >= 0 && t <= fr.L) out.pipesCut.push({ o, t, zc, r, halfW, isTray, isBus, isDuct, isRoundDuct, fl, defaultElev, segIdx: i });
           }
         }
         // 看深範圍內的部分 → 投影長條（參數裁切到 0 ≤ s ≤ depth）
@@ -700,7 +700,7 @@ const Section = (() => {
         const lo = Math.max(0, Math.min(ta, tb)), hi = Math.min(fr.L, Math.max(ta, tb));
         if (hi - lo < 1) continue; // 垂直於剖面的管段：投影只剩一點，由斷面表示
         const zc = (zA + zB) / 2;
-        out.pipesBeyond.push({ o, t0: lo, t1: hi, zc, r, halfW, isTray, isBus, isDuct, isRoundDuct, fl, depth: Math.max(0, sMid), defaultElev });
+        out.pipesBeyond.push({ o, t0: lo, t1: hi, zc, r, halfW, isTray, isBus, isDuct, isRoundDuct, fl, depth: Math.max(0, sMid), defaultElev, segIdx: i });
       }
     });
     out.beyond.sort((p, q) => q.depth - p.depth);

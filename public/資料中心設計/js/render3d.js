@@ -430,16 +430,21 @@ const Render3D = (() => {
 
     // 監聽 3D 滑鼠點擊與懸停 (移除舊監聽防重複)
     _renderer.domElement.removeEventListener('pointerdown', _on3DPointerDown);
+    _renderer.domElement.removeEventListener('pointerup', _on3DPointerUp);
     _renderer.domElement.removeEventListener('click', _on3DClick);
     _renderer.domElement.removeEventListener('pointermove', _on3DPointerMove);
     _renderer.domElement.removeEventListener('pointerleave', _on3DPointerLeave);
     window.removeEventListener('keydown', _on3DKeyDown);
 
     _renderer.domElement.addEventListener('pointerdown', _on3DPointerDown);
+    _renderer.domElement.addEventListener('pointerup', _on3DPointerUp);
     _renderer.domElement.addEventListener('click', _on3DClick);
     _renderer.domElement.addEventListener('pointermove', _on3DPointerMove);
     _renderer.domElement.addEventListener('pointerleave', _on3DPointerLeave);
     window.addEventListener('keydown', _on3DKeyDown);
+
+    // 若有選取中的 3D 高程物件，重建後重新掛上 Z 軸把手
+    if (_elevSel) _refreshElevGizmo();
 
     // 監聽 Resize
     window.removeEventListener('resize', _onResize);
@@ -817,12 +822,31 @@ const Render3D = (() => {
     const dM = obj.d / 1000;
     const hM = (obj.h || OBJ_HEIGHT[obj.type] || 2000) / 1000;
 
-    const color3d = OBJ_COLOR_3D[obj.type] || 0x1e293b;
+    const customDefCol = (typeof getObjDef === 'function' && getObjDef(obj.type)?.isCustom) ? getObjDef(obj.type).color : null;
+    const color3d = OBJ_COLOR_3D[obj.type] || (customDefCol ? new THREE.Color(customDefCol).getHex() : 0x1e293b);
     const edge3d  = OBJ_EDGE_3D[obj.type]  || 0x475569;
 
     const elevM = (obj.elevation || 0) / 1000;
     // 樓層 Y 偏移：該物件所在樓層累積高度
     const floorOffsetM = (_floorYOffset && obj.floor != null) ? (_floorYOffset[obj.floor] ?? 0) : 0;
+
+    if (obj.type === 'raised_floor') {
+      _addRaisedFloor3D(obj, floorOffsetM);
+      return;
+    }
+    if (obj.type === 'perf_tile') {
+      _addPerfTile3D(obj, floorOffsetM);
+      return;
+    }
+    if (obj.type === 'ramp' || obj.type === 'step') {
+      _addRampOrStep3D(obj, floorOffsetM);
+      return;
+    }
+
+    // 高架地板墊高（F2：位於 raised_floor 內的設備自動墊高，除非 onRaisedFloor === false）
+    const rfElevM = (typeof getEffectiveRaisedFloorHeightMm === 'function')
+      ? (getEffectiveRaisedFloorHeightMm(obj, _state.objects) / 1000)
+      : 0;
 
     // 若物件位於貨櫃內部，自動將其底座抬高至貨櫃內地板（+60mm）
     let ctnElevM = 0;
@@ -835,8 +859,8 @@ const Render3D = (() => {
       if (ctn) ctnElevM = ((ctn.elevation || 0) + 60) / 1000;
     }
 
-    let yM = floorOffsetM + ctnElevM + elevM + hM / 2;
-    if (obj.type === 'row_manifold') yM = floorOffsetM + ctnElevM + elevM; // elevation＝管中心
+    let yM = floorOffsetM + ctnElevM + rfElevM + elevM + hM / 2;
+    if (obj.type === 'row_manifold') yM = floorOffsetM + ctnElevM + rfElevM + elevM; // elevation＝管中心
     if (obj.type === 'valve') {
       // 若閥件位於管線上，強制對齊該管線的 3D 中心高程，避免脫離管線
       let pipeElevM = elevM;
@@ -862,7 +886,7 @@ const Render3D = (() => {
 
     // 1. 特殊：通道隔間
     if (obj.type === 'hot_contain') {
-      _addContainment3D(obj, xM, zM, wM, dM, hM, floorOffsetM + ctnElevM);
+      _addContainment3D(obj, xM, zM, wM, dM, hM, floorOffsetM + ctnElevM + rfElevM);
       return;
     }
 
@@ -986,6 +1010,30 @@ const Render3D = (() => {
     _scene3.add(objGroup);
     _meshes.push(objGroup); // 存入 explode 清單
 
+    if (typeof Nozzles !== 'undefined') {
+      const nozs = Nozzles.getEffectiveNozzles(obj);
+      if (nozs.length) {
+        nozs.forEach(nz => {
+          const p = Nozzles.nozzleWorldPos(obj, nz);
+          const rM = Math.max(0.035, Math.min(0.12, (nz.dnMm || 100) / 2000));
+          const lenM = 0.14;
+          const col = nz.flowDir === 'in' ? 0x38bdf8 : (nz.flowDir === 'out' ? 0xf87171 : 0xfbbf24);
+          const stubGeo = new THREE.CylinderGeometry(rM, rM, lenM, 12);
+          const stubMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.6 });
+          const stub = new THREE.Mesh(stubGeo, stubMat);
+          const dir = new THREE.Vector3(p.dirX || 0, p.dirZ || 0, p.dirY || 0);
+          if (dir.lengthSq() > 0.001) {
+            dir.normalize();
+            stub.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+          } else {
+            dir.set(0, 1, 0);
+          }
+          stub.position.set(p.x / 1000 + dir.x * (lenM * 0.5), p.z / 1000 + dir.y * (lenM * 0.5), p.y / 1000 + dir.z * (lenM * 0.5));
+          _scene3.add(stub);
+        });
+      }
+    }
+
     // 漂浮 3D 識別標籤徽章 (Type + Label)
     const nonLabelTypes = ['pillar', 'wall', 'door', 'dim', 'note', 'zone', 'hot_contain', 'busduct', 'pipe'];
     if (!nonLabelTypes.includes(obj.type)) {
@@ -1025,8 +1073,11 @@ const Render3D = (() => {
         const hM = Math.max((obj.h || OBJ_HEIGHT[type] || 2000) / 1000, 0.01);
         const rotY = -(obj.rot || 0) * Math.PI / 180;
         const elevM = (obj.elevation || 0) / 1000;
+        const rfElevM = (typeof getEffectiveRaisedFloorHeightMm === 'function')
+          ? (getEffectiveRaisedFloorHeightMm(obj, _state.objects) / 1000)
+          : 0;
         const floorOffM = (_floorYOffset && obj.floor != null) ? (_floorYOffset[obj.floor] ?? 0) : 0;
-        const yM = floorOffM + elevM + hM / 2;
+        const yM = floorOffM + rfElevM + elevM + hM / 2;
 
         dummy.position.set(xM, yM, zM);
         dummy.rotation.set(0, rotY, 0);
@@ -1259,6 +1310,12 @@ const Render3D = (() => {
       chwr:  0x0369a1, // 冷水回水 (深藍色)
       cdws:  0x059669, // 冷卻水供水 (翡翠綠)
       cdwr:  0x047857, // 冷卻水回水 (墨綠色)
+      tcs_s: 0x06b6d4, // 技術冷卻供水 (青色)
+      tcs_r: 0xf43f5e, // 技術冷卻回水 (玫紅)
+      htfw_s: 0xfb923c, // 高溫設施供水 (淺橙)
+      htfw_r: 0xf97316, // 高溫設施回水 (深橙)
+      mtfw_s: 0x60a5fa, // 中溫設施供水 (天藍)
+      mtfw_r: 0x3b82f6, // 中溫設施回水 (寶藍)
       cable: 0xd97706, // 電纜橋架 (橙色)
       power: 0xdc2626, // 電力幹管 (紅色)
       gas:   0x7c3aed, // 氣體管路 (紫色)
@@ -1336,6 +1393,93 @@ const Render3D = (() => {
       }
     }
 
+    // 相接管線端點自動彎頭與異徑大小頭（跨物件 90° 轉折或不同管徑連接）
+    if (_state && Array.isArray(_state.objects) && nPts >= 2) {
+      const _drawEndJunction = (isStart) => {
+        const endPt = isStart ? pts3[0] : pts3[nPts - 1];
+        const adjPt = isStart ? pts3[1] : pts3[nPts - 2];
+        const myVec = new THREE.Vector3().subVectors(adjPt, endPt);
+        const myLen = myVec.length();
+        if (myLen < 0.01) return;
+        const myDir = myVec.clone().normalize();
+        for (const other of _state.objects) {
+          if (!other || sameId(other.id, obj.id) || other.type !== 'pipe') continue;
+          if ((other.floor ?? 0) !== (obj.floor ?? 0)) continue;
+          if (!Array.isArray(other.points) || other.points.length < 2) continue;
+          const oFlOff = (_floorYOffset && other.floor != null) ? (_floorYOffset[other.floor] ?? 0) : 0;
+          const oElev = (other.elevation != null && isFinite(other.elevation)) ? other.elevation / 1000 : elevM;
+          const oPts3 = _expandMepPts3(other, oFlOff, oFlOff + oElev, 0);
+          if (oPts3.length < 2) continue;
+          let oEnd = null, oAdj = null;
+          if (oPts3[0].distanceTo(endPt) < 0.12) {
+            oEnd = oPts3[0]; oAdj = oPts3[1];
+          } else if (oPts3[oPts3.length - 1].distanceTo(endPt) < 0.12) {
+            oEnd = oPts3[oPts3.length - 1]; oAdj = oPts3[oPts3.length - 2];
+          }
+          if (!oEnd || !oAdj) continue;
+          const oVec = new THREE.Vector3().subVectors(oAdj, oEnd);
+          const oLen = oVec.length();
+          if (oLen < 0.01) continue;
+          const oDir = oVec.clone().normalize();
+          const oRadiusM = Math.max(20, other.diamMm || 100) / 2000;
+          const vIn = oDir.clone().negate();
+          const dot = Math.max(-0.99, Math.min(0.99, vIn.dot(myDir)));
+          if (dot < 0.98) {
+            const bendR = Math.max(Math.max(radiusM, oRadiusM) * 2.2, 0.08);
+            const trim = Math.min(myLen * 0.42, oLen * 0.42, bendR);
+            if (isStart) trimStart[0] = Math.max(trimStart[0], trim);
+            else trimEnd[nPts - 2] = Math.max(trimEnd[nPts - 2], trim);
+            if (String(obj.id) < String(other.id)) {
+              const elbowR = Math.min(radiusM, oRadiusM);
+              const pIn = endPt.clone().addScaledVector(oDir, trim);
+              const pOut = endPt.clone().addScaledVector(myDir, trim);
+              const curve = new THREE.QuadraticBezierCurve3(pIn, endPt, pOut);
+              const elbowMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, elbowR * 1.03, 14, false), mat);
+              elbowMesh.castShadow = true; elbowMesh.receiveShadow = true;
+              pipeGroup.add(elbowMesh);
+              const ringGeo = new THREE.CylinderGeometry(elbowR * 1.18, elbowR * 1.18, Math.max(0.025, elbowR * 0.45), 14);
+              [{ pos: pIn, dir: vIn }, { pos: pOut, dir: myDir }].forEach(end => {
+                const ring = new THREE.Mesh(ringGeo, fittingMat);
+                ring.position.copy(end.pos);
+                ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.dir);
+                pipeGroup.add(ring);
+              });
+              // 若兩管管徑不同，於較大管側接一段大小頭
+              if (Math.abs(radiusM - oRadiusM) > 0.003) {
+                const redLen = Math.min(0.25, (radiusM > oRadiusM ? myLen : oLen) * 0.25);
+                if (redLen >= 0.03) {
+                  if (radiusM > oRadiusM) {
+                    const pLarge = endPt.clone().addScaledVector(myDir, trim + redLen);
+                    const cone = new THREE.Mesh(new THREE.CylinderGeometry(oRadiusM, radiusM, redLen, 16), mat);
+                    cone.position.copy(pOut).lerp(pLarge, 0.5);
+                    cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), myDir.clone().negate());
+                    pipeGroup.add(cone);
+                    trimStart[0] = isStart ? Math.max(trimStart[0], trim + redLen) : trimStart[0];
+                    if (!isStart) trimEnd[nPts - 2] = Math.max(trimEnd[nPts - 2], trim + redLen);
+                  } else {
+                    const pLarge = endPt.clone().addScaledVector(oDir, trim + redLen);
+                    const cone = new THREE.Mesh(new THREE.CylinderGeometry(radiusM, oRadiusM, redLen, 16), mat);
+                    cone.position.copy(pIn).lerp(pLarge, 0.5);
+                    cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), oDir.clone().negate());
+                    pipeGroup.add(cone);
+                  }
+                }
+              }
+            } else if (oRadiusM < radiusM && Math.abs(radiusM - oRadiusM) > 0.003) {
+              const redLen = Math.min(0.25, myLen * 0.25);
+              if (redLen >= 0.03) {
+                if (isStart) trimStart[0] = Math.max(trimStart[0], trim + redLen);
+                else trimEnd[nPts - 2] = Math.max(trimEnd[nPts - 2], trim + redLen);
+              }
+            }
+          }
+          break;
+        }
+      };
+      _drawEndJunction(true);
+      _drawEndJunction(false);
+    }
+
     for (let i = 1; i < nPts - 1; i++) {
       const pPrev = pts3[i - 1], pCurr = pts3[i], pNext = pts3[i + 1];
       const vIn = new THREE.Vector3().subVectors(pCurr, pPrev);
@@ -1377,7 +1521,7 @@ const Render3D = (() => {
       const p1 = pts3[i], p2 = pts3[i + 1];
       const dir = new THREE.Vector3().subVectors(p2, p1);
       const fullLen = dir.length();
-      if (fullLen < 0.005) continue;
+      if (fullLen < 0.005 || trimStart[i] + trimEnd[i] >= fullLen - 0.005) continue;
       dir.normalize();
 
       const sPt = p1.clone().addScaledVector(dir, trimStart[i]);
@@ -1397,6 +1541,140 @@ const Render3D = (() => {
     _scene3.add(pipeGroup);
     _meshes.push(pipeGroup);
     _pipes3.push(pipeGroup);
+  }
+
+  function _buildSweptRectTubeGeo(curve, segs, wM, hM, fixedRight) {
+    const hw = wM / 2, hh = hM / 2;
+    const rings = [];
+    const stripeRings = [];
+    const worldUp = new THREE.Vector3(0, 1, 0);
+    for (let k = 0; k <= segs; k++) {
+      const t = k / segs;
+      const pt = curve.getPoint(t);
+      const f = curve.getTangent(t).normalize();
+      let r;
+      if (fixedRight && fixedRight.lengthSq() > 0.5 && Math.abs(f.dot(fixedRight)) < 0.92) {
+        r = fixedRight.clone().addScaledVector(f, -f.dot(fixedRight)).normalize();
+      } else {
+        r = new THREE.Vector3().crossVectors(worldUp, f);
+        if (r.lengthSq() < 1e-4) r.set(0, 0, 1);
+        r.normalize();
+      }
+      const u = new THREE.Vector3().crossVectors(f, r).normalize();
+      rings.push([
+        pt.clone().addScaledVector(r, -hw).addScaledVector(u, -hh),
+        pt.clone().addScaledVector(r,  hw).addScaledVector(u, -hh),
+        pt.clone().addScaledVector(r,  hw).addScaledVector(u,  hh),
+        pt.clone().addScaledVector(r, -hw).addScaledVector(u,  hh),
+      ]);
+      const sw = wM * 0.175;
+      stripeRings.push([
+        pt.clone().addScaledVector(r, -sw).addScaledVector(u, hh + 0.004),
+        pt.clone().addScaledVector(r,  sw).addScaledVector(u, hh + 0.004),
+      ]);
+    }
+    const pos = [];
+    for (let k = 0; k < segs; k++) {
+      const a = rings[k], b = rings[k + 1];
+      for (let s = 0; s < 4; s++) {
+        const s2 = (s + 1) % 4;
+        pos.push(
+          a[s].x, a[s].y, a[s].z, b[s].x, b[s].y, b[s].z, b[s2].x, b[s2].y, b[s2].z,
+          a[s].x, a[s].y, a[s].z, b[s2].x, b[s2].y, b[s2].z, a[s2].x, a[s2].y, a[s2].z
+        );
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+
+    const sPos = [];
+    for (let k = 0; k < segs; k++) {
+      const a = stripeRings[k], b = stripeRings[k + 1];
+      sPos.push(
+        a[0].x, a[0].y, a[0].z, b[0].x, b[0].y, b[0].z, b[1].x, b[1].y, b[1].z,
+        a[0].x, a[0].y, a[0].z, b[1].x, b[1].y, b[1].z, a[1].x, a[1].y, a[1].z
+      );
+    }
+    const stripeGeo = new THREE.BufferGeometry();
+    stripeGeo.setAttribute('position', new THREE.Float32BufferAttribute(sPos, 3));
+    stripeGeo.computeVertexNormals();
+    return { geo, stripeGeo };
+  }
+
+  function _drawBoxEndJunction(obj, pts3, trimStart, trimEnd, wM, hM, elevM, group, addSliceFn, ductMats) {
+    if (!_state || !Array.isArray(_state.objects) || pts3.length < 2) return;
+    const nPts = pts3.length;
+    const _check = (isStart) => {
+      const endPt = isStart ? pts3[0] : pts3[nPts - 1];
+      const adjPt = isStart ? pts3[1] : pts3[nPts - 2];
+      const myVec = new THREE.Vector3().subVectors(adjPt, endPt);
+      const myLen = myVec.length();
+      if (myLen < 0.02) return;
+      const myDir = myVec.clone().normalize();
+      for (const other of _state.objects) {
+        if (!other || sameId(other.id, obj.id) || other.type !== obj.type) continue;
+        if ((other.floor ?? 0) !== (obj.floor ?? 0)) continue;
+        if (!Array.isArray(other.points) || other.points.length < 2) continue;
+        const oFlOff = (_floorYOffset && other.floor != null) ? (_floorYOffset[other.floor] ?? 0) : 0;
+        const oElev = (other.elevation != null && isFinite(other.elevation)) ? other.elevation / 1000 : elevM;
+        const oCenterOff = obj.type === 'cable_tray' ? ((other.h || 100) / 2000) : 0;
+        const oPts3 = _expandMepPts3(other, oFlOff, oFlOff + oElev, oCenterOff);
+        if (oPts3.length < 2) continue;
+        let oEnd = null, oAdj = null;
+        if (oPts3[0].distanceTo(endPt) < 0.12) { oEnd = oPts3[0]; oAdj = oPts3[1]; }
+        else if (oPts3[oPts3.length - 1].distanceTo(endPt) < 0.12) { oEnd = oPts3[oPts3.length - 1]; oAdj = oPts3[oPts3.length - 2]; }
+        if (!oEnd || !oAdj) continue;
+        const oVec = new THREE.Vector3().subVectors(oAdj, oEnd);
+        const oLen = oVec.length();
+        if (oLen < 0.02) continue;
+        const oDir = oVec.clone().normalize();
+        const vIn = oDir.clone().negate();
+        if (vIn.dot(myDir) >= 0.98) continue;
+        const trim = Math.min(myLen * 0.42, oLen * 0.42, Math.max(wM, hM) * 0.72);
+        if (isStart) trimStart[0] = Math.max(trimStart[0], trim);
+        else trimEnd[nPts - 2] = Math.max(trimEnd[nPts - 2], trim);
+        if (String(obj.id) < String(other.id)) {
+          const pIn = endPt.clone().addScaledVector(oDir, trim);
+          const pOut = endPt.clone().addScaledVector(myDir, trim);
+          const isVertTurn = Math.abs(vIn.y) > 0.5 || Math.abs(myDir.y) > 0.5;
+          const turnHoriz = Math.hypot(vIn.x, vIn.z) > 0.1
+            ? new THREE.Vector3(vIn.x, 0, vIn.z).normalize()
+            : new THREE.Vector3(myDir.x, 0, myDir.z).normalize();
+          const fixedRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), turnHoriz).normalize();
+          const curve = new THREE.QuadraticBezierCurve3(pIn, endPt, pOut);
+          if (ductMats) {
+            const { geo, stripeGeo } = _buildSweptRectTubeGeo(curve, 10, wM, hM, isVertTurn ? fixedRight : null);
+            const mBody = ductMats.metalMat.clone(); mBody.side = THREE.DoubleSide;
+            const mStripe = ductMats.stripeMat.clone(); mStripe.side = THREE.DoubleSide;
+            const bodyMesh = new THREE.Mesh(geo, mBody);
+            bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
+            group.add(bodyMesh, new THREE.Mesh(stripeGeo, mStripe));
+          } else {
+            for (let s = 0; s < 4; s++) {
+              const a = curve.getPoint(s / 4), b = curve.getPoint((s + 1) / 4);
+              const segD = new THREE.Vector3().subVectors(b, a);
+              const segL = segD.length();
+              if (segL < 0.01) continue;
+              const sg = new THREE.Group();
+              sg.position.copy(a).lerp(b, 0.5);
+              if (isVertTurn && fixedRight.lengthSq() > 0.5) {
+                const f = segD.clone().normalize();
+                const u = new THREE.Vector3().crossVectors(f, fixedRight).normalize();
+                sg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(fixedRight, u, f));
+              } else {
+                _orientGroup3D(sg, segD, turnHoriz);
+              }
+              addSliceFn(sg, segL);
+              group.add(sg);
+            }
+          }
+        }
+        break;
+      }
+    };
+    _check(true);
+    _check(false);
   }
 
   // ── 建立 3D Cable Tray 電纜橋架模型（U型側板 + 梯型橫檔） ──
@@ -1446,6 +1724,11 @@ const Render3D = (() => {
       const pOut = pCurr.clone().addScaledVector(vOut, trim);
       const halfW = wM / 2;
       const hint = _horizHintForSeg(pts3, i);
+      const isVertTurn = Math.abs(vIn.y) > 0.5 || Math.abs(vOut.y) > 0.5;
+      const turnHoriz = Math.hypot(vIn.x, vIn.z) > 0.1
+        ? new THREE.Vector3(vIn.x, 0, vIn.z).normalize()
+        : (Math.hypot(vOut.x, vOut.z) > 0.1 ? new THREE.Vector3(vOut.x, 0, vOut.z).normalize() : hint.clone().setY(0).normalize());
+      const fixedRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), turnHoriz).normalize();
 
       // 彎頭斜切段（以二次貝茲曲線等分為 4 段細分形成滑順 3D 彎頭）
       const curve = new THREE.QuadraticBezierCurve3(pIn, pCurr, pOut);
@@ -1458,16 +1741,29 @@ const Render3D = (() => {
         if (segL < 0.01) continue;
         const sg = new THREE.Group();
         sg.position.copy(a).lerp(b, 0.5);
-        _orientGroup3D(sg, segD, hint);
+        if (isVertTurn && fixedRight.lengthSq() > 0.5) {
+          const f = segD.clone().normalize();
+          const u = new THREE.Vector3().crossVectors(f, fixedRight).normalize();
+          sg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(fixedRight, u, f));
+        } else {
+          _orientGroup3D(sg, segD, hint);
+        }
 
-        const sGeo = new THREE.BoxGeometry(wallT * 1.2, hM, segL + 0.03);
+        const sGeo = new THREE.BoxGeometry(wallT * 1.2, hM, segL + 0.005);
         const lRail = new THREE.Mesh(sGeo, railMat);
         lRail.position.set(-halfW + wallT / 2, 0, 0);
         const rRail = new THREE.Mesh(sGeo, railMat);
         rRail.position.set(halfW - wallT / 2, 0, 0);
-        const bot = new THREE.Mesh(new THREE.BoxGeometry(wM, wallT, segL + 0.02), baseMat);
-        bot.position.set(0, -hM / 2 + wallT / 2, 0);
-        sg.add(lRail, rRail, bot);
+        sg.add(lRail, rRail);
+        if (obj.trayType === 'solid') {
+          const bot = new THREE.Mesh(new THREE.BoxGeometry(wM, wallT, segL + 0.005), baseMat);
+          bot.position.set(0, -hM / 2 + wallT / 2, 0);
+          sg.add(bot);
+        } else {
+          const rung = new THREE.Mesh(new THREE.BoxGeometry(wM - wallT * 2, wallT, 0.03), baseMat);
+          rung.position.set(0, -hM / 2 + wallT / 2, 0);
+          sg.add(rung);
+        }
         trayGroup.add(sg);
       }
 
@@ -1491,12 +1787,30 @@ const Render3D = (() => {
       if (pts3[nPts - 1].distanceTo(pts3[nPts - 2]) > lenM + 0.02) trimEnd[nPts - 2] = Math.max(trimEnd[nPts - 2], lenM);
     }
 
+    _drawBoxEndJunction(obj, pts3, trimStart, trimEnd, wM, hM, elevM, trayGroup, (sg, segL) => {
+      const sGeo = new THREE.BoxGeometry(wallT * 1.2, hM, segL + 0.005);
+      const lRail = new THREE.Mesh(sGeo, railMat);
+      lRail.position.set(-wM / 2 + wallT / 2, 0, 0);
+      const rRail = new THREE.Mesh(sGeo, railMat);
+      rRail.position.set(wM / 2 - wallT / 2, 0, 0);
+      sg.add(lRail, rRail);
+      if (obj.trayType === 'solid') {
+        const bot = new THREE.Mesh(new THREE.BoxGeometry(wM, wallT, segL + 0.005), baseMat);
+        bot.position.set(0, -hM / 2 + wallT / 2, 0);
+        sg.add(bot);
+      } else {
+        const rung = new THREE.Mesh(new THREE.BoxGeometry(wM - wallT * 2, wallT, 0.03), baseMat);
+        rung.position.set(0, -hM / 2 + wallT / 2, 0);
+        sg.add(rung);
+      }
+    });
+
     // 2. 退縮後的直線橋架段（支援水平與垂直立管段）
     for (let i = 0; i < nPts - 1; i++) {
       const p1 = pts3[i], p2 = pts3[i + 1];
       const dir = new THREE.Vector3().subVectors(p2, p1);
       const fullLen = dir.length();
-      if (fullLen < 0.01) continue;
+      if (fullLen < 0.01 || trimStart[i] + trimEnd[i] >= fullLen - 0.01) continue;
       dir.normalize();
 
       const sPt = p1.clone().addScaledVector(dir, trimStart[i]);
@@ -1811,7 +2125,8 @@ const Render3D = (() => {
       for (let i = 0; i < nPts - 1; i++) {
         const p1 = pts3[i], p2 = pts3[i + 1];
         const dir = new THREE.Vector3().subVectors(p2, p1);
-        if (dir.length() < 0.01) continue;
+        const fullLen = dir.length();
+        if (fullLen < 0.01 || trimStart[i] + trimEnd[i] >= fullLen - 0.01) continue;
         dir.normalize();
         const sPt = p1.clone().addScaledVector(dir, trimStart[i]);
         const ePt = p2.clone().addScaledVector(dir, -trimEnd[i]);
@@ -1890,26 +2205,20 @@ const Render3D = (() => {
         const pIn = pCurr.clone().addScaledVector(vIn, -trim);
         const pOut = pCurr.clone().addScaledVector(vOut, trim);
         const hint = _horizHintForSeg(pts3, i);
+        const isVertTurn = Math.abs(vIn.y) > 0.5 || Math.abs(vOut.y) > 0.5;
+        const turnHoriz = Math.hypot(vIn.x, vIn.z) > 0.1
+          ? new THREE.Vector3(vIn.x, 0, vIn.z).normalize()
+          : (Math.hypot(vOut.x, vOut.z) > 0.1 ? new THREE.Vector3(vOut.x, 0, vOut.z).normalize() : hint.clone().setY(0).normalize());
+        const fixedRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), turnHoriz).normalize();
 
-        // 平滑矩形弧形彎頭（6 段斜接細分，無縫隙）
+        // 平滑掃掠矩形彎頭（無鋸齒階梯）
         const curve = new THREE.QuadraticBezierCurve3(pIn, pCurr, pOut);
-        const subN = 6;
-        for (let s = 0; s < subN; s++) {
-          const a = curve.getPoint(s / subN);
-          const b = curve.getPoint((s + 1) / subN);
-          const segD = new THREE.Vector3().subVectors(b, a);
-          const segL = segD.length();
-          if (segL < 0.01) continue;
-          const sg = new THREE.Group();
-          sg.position.copy(a).lerp(b, 0.5);
-          _orientGroup3D(sg, segD, hint);
-          const body = new THREE.Mesh(new THREE.BoxGeometry(wM, hM, segL + 0.06), metalMat);
-          body.castShadow = true; body.receiveShadow = true;
-          const stripe = new THREE.Mesh(new THREE.BoxGeometry(wM * 0.35, 0.012, segL + 0.06), stripeMat);
-          stripe.position.y = hM / 2 + 0.006;
-          sg.add(body, stripe);
-          ductGroup.add(sg);
-        }
+        const { geo, stripeGeo } = _buildSweptRectTubeGeo(curve, 10, wM, hM, isVertTurn ? fixedRight : null);
+        const mBody = metalMat.clone(); mBody.side = THREE.DoubleSide;
+        const mStripe = stripeMat.clone(); mStripe.side = THREE.DoubleSide;
+        const bodyMesh = new THREE.Mesh(geo, mBody);
+        bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
+        ductGroup.add(bodyMesh, new THREE.Mesh(stripeGeo, mStripe));
         [ { pos: pIn, dir: vIn }, { pos: pOut, dir: vOut } ].forEach(end => {
           const fl = new THREE.Mesh(new THREE.BoxGeometry(wM + 0.03, hM + 0.03, 0.03), flangeMat);
           fl.position.copy(end.pos);
@@ -1917,10 +2226,12 @@ const Render3D = (() => {
           ductGroup.add(fl);
         });
       }
+      _drawBoxEndJunction(obj, pts3, trimStart, trimEnd, wM, hM, elevM, ductGroup, null, { metalMat, stripeMat });
       for (let i = 0; i < nPts - 1; i++) {
         const p1 = pts3[i], p2 = pts3[i + 1];
         const dir = new THREE.Vector3().subVectors(p2, p1);
-        if (dir.length() < 0.01) continue;
+        const fullLen = dir.length();
+        if (fullLen < 0.01 || trimStart[i] + trimEnd[i] >= fullLen - 0.01) continue;
         dir.normalize();
         const sPt = p1.clone().addScaledVector(dir, trimStart[i]);
         const ePt = p2.clone().addScaledVector(dir, -trimEnd[i]);
@@ -2542,9 +2853,553 @@ const Render3D = (() => {
     _update3DMeasureUI();
   }
 
+  // ── 3D 選取與垂直高程調整（V1.8 Phase 3） ─────────────────────────
+  const _ELEV_LINE_TYPES = new Set(['pipe', 'cable_tray', 'busway', 'duct']);
+  let _elevSel = null;        // { objId, segIdx, mode: 'line'|'segment', anchorWorld: THREE.Vector3 }
+  let _elevGizmoGroup = null; // THREE.Group（Z 軸拖曳把手）
+  let _elevDrag3D = null;     // { startPlaneY, origElev, origPoints, rootGroup, origRootY, moved, pushed }
+  let _justDraggedElev3D = false;
+
+  function _findClosestSegIdx(obj, xMm, yMm) {
+    if (!obj || !Array.isArray(obj.points) || obj.points.length < 2) return 0;
+    let best = 0, bestD = Infinity;
+    for (let i = 0; i < obj.points.length - 1; i++) {
+      const a = obj.points[i], b = obj.points[i + 1];
+      const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+      if (l2 < 100) continue; // 略過垂直立管，優先選取水平管段
+      const u = Math.max(0, Math.min(1, ((xMm - a.x) * dx + (yMm - a.y) * dy) / l2));
+      const d = Math.hypot(xMm - (a.x + dx * u), yMm - (a.y + dy * u));
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
+  function _getObjElevMm(obj, segIdx) {
+    if (!obj) return 0;
+    if (_ELEV_LINE_TYPES.has(obj.type) && Array.isArray(obj.points) && obj.points.length >= 2) {
+      const idx = Math.max(0, Math.min(obj.points.length - 2, segIdx || 0));
+      const p0 = obj.points[idx], p1 = obj.points[idx + 1];
+      if (typeof p0?.z === 'number' && typeof p1?.z === 'number') return Math.round((p0.z + p1.z) / 2);
+      if (typeof p0?.z === 'number') return Math.round(p0.z);
+    }
+    return Math.round(typeof obj.elevation === 'number' ? obj.elevation : 2400);
+  }
+
+  function _ensureLineNodeZs(obj) {
+    if (!obj || !Array.isArray(obj.points)) return;
+    const def = typeof obj.elevation === 'number' ? obj.elevation : 2400;
+    obj.points.forEach(pt => { if (typeof pt.z !== 'number') pt.z = def; });
+  }
+
+  function _findConnectedZAtXY(obj, xMm, yMm, tolMm = 120) {
+    if (!_state || !Array.isArray(_state.objects)) return null;
+    let bestD = tolMm, bestZ = null;
+    for (const o of _state.objects) {
+      if (!o || sameId(o.id, obj.id) || o.type !== obj.type) continue;
+      if ((o.floor ?? 0) !== (obj.floor ?? 0)) continue;
+      if (!Array.isArray(o.points) || o.points.length < 2) continue;
+      const defZ = typeof o.elevation === 'number' ? o.elevation : 2400;
+      for (let i = 0; i < o.points.length - 1; i++) {
+        const a = o.points[i], b = o.points[i + 1];
+        const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+        const u = l2 > 0 ? Math.max(0, Math.min(1, ((xMm - a.x) * dx + (yMm - a.y) * dy) / l2)) : 0;
+        const d = Math.hypot(xMm - (a.x + dx * u), yMm - (a.y + dy * u));
+        if (d < bestD) {
+          bestD = d;
+          const za = typeof a.z === 'number' ? a.z : defZ;
+          const zb = typeof b.z === 'number' ? b.z : defZ;
+          bestZ = Math.round(za + (zb - za) * u);
+        }
+      }
+    }
+    return bestZ;
+  }
+
+  function _autoConnectRisersOnElevChange(obj, segIdx, mode) {
+    if (!obj || !_ELEV_LINE_TYPES.has(obj.type) || !Array.isArray(obj.points) || obj.points.length < 2) return segIdx;
+    _ensureLineNodeZs(obj);
+    let idx = Math.max(0, Math.min(obj.points.length - 2, segIdx || 0));
+
+    // 1. 僅調此段且前後還有其他水平段：若相鄰節點不在同一 XY，插入垂直轉折節點維持 90° 立管
+    if (mode === 'segment') {
+      if (idx > 0) {
+        const pPrev = obj.points[idx - 1], pCur = obj.points[idx];
+        if (Math.hypot(pCur.x - pPrev.x, pCur.y - pPrev.y) > 10 && Math.abs(pCur.z - pPrev.z) > 1) {
+          obj.points.splice(idx, 0, { x: pCur.x, y: pCur.y, z: pPrev.z });
+          idx += 1;
+        }
+      }
+      if (idx + 1 < obj.points.length - 1) {
+        const pEnd = obj.points[idx + 1], pNext = obj.points[idx + 2];
+        if (Math.hypot(pNext.x - pEnd.x, pNext.y - pEnd.y) > 10 && Math.abs(pNext.z - pEnd.z) > 1) {
+          obj.points.splice(idx + 2, 0, { x: pEnd.x, y: pEnd.y, z: pNext.z });
+        }
+      }
+    }
+
+    // 2. 起點若接在另一條同類管線上（端點或 T 字分支），自動延伸垂直立管接回鄰管高程
+    const touchStart = (mode === 'line' || idx === 0 || (idx === 1 && Math.hypot(obj.points[1].x - obj.points[0].x, obj.points[1].y - obj.points[0].y) < 10));
+    if (touchStart) {
+      const p0 = obj.points[0], p1 = obj.points[1];
+      const sameXY01 = Math.hypot(p1.x - p0.x, p1.y - p0.y) < 10;
+      const connZ = _findConnectedZAtXY(obj, p0.x, p0.y);
+      if (connZ !== null) {
+        if (sameXY01) {
+          if (Math.abs(p1.z - connZ) <= 1 && obj.points.length > 2) {
+            obj.points.shift();
+            if (idx > 0) idx -= 1;
+          } else {
+            p0.z = connZ;
+          }
+        } else if (Math.abs(p0.z - connZ) > 1) {
+          obj.points.unshift({ x: p0.x, y: p0.y, z: connZ });
+          idx += 1;
+        }
+      }
+    }
+
+    // 3. 終點若接在另一條同類管線上（端點或 T 字分支），自動延伸垂直立管接回鄰管高程
+    const last = obj.points.length - 1;
+    const touchEnd = (mode === 'line' || idx + 1 === last || (idx + 2 === last && Math.hypot(obj.points[last].x - obj.points[last - 1].x, obj.points[last].y - obj.points[last - 1].y) < 10));
+    if (touchEnd && obj.points.length >= 2) {
+      const l = obj.points.length - 1;
+      const pLast = obj.points[l], pPrev = obj.points[l - 1];
+      const sameXY = Math.hypot(pLast.x - pPrev.x, pLast.y - pPrev.y) < 10;
+      const connZ = _findConnectedZAtXY(obj, pLast.x, pLast.y);
+      if (connZ !== null) {
+        if (sameXY) {
+          if (Math.abs(pPrev.z - connZ) <= 1 && obj.points.length > 2) {
+            obj.points.pop();
+          } else {
+            pLast.z = connZ;
+          }
+        } else if (Math.abs(pLast.z - connZ) > 1) {
+          obj.points.push({ x: pLast.x, y: pLast.y, z: connZ });
+        }
+      }
+    }
+
+    obj.elevation = obj.points[0].z;
+    if (typeof ElevEdit !== 'undefined' && ElevEdit.syncHostedAccessories) {
+      ElevEdit.syncHostedAccessories([obj.id], false);
+    }
+    return idx;
+  }
+
+  function _applyElevValue3D(obj, segIdx, mode, targetElevMm, pushSnap = true) {
+    if (!obj) return false;
+    if (typeof isObjectLocked === 'function' && isObjectLocked(obj)) return false;
+    const val = Math.max(0, Math.round(Number(targetElevMm) || 0));
+    if (pushSnap && typeof History !== 'undefined' && History.pushSnapshot) {
+      History.pushSnapshot('3d-edit-elev');
+    }
+    if (_ELEV_LINE_TYPES.has(obj.type) && Array.isArray(obj.points) && obj.points.length >= 2) {
+      _ensureLineNodeZs(obj);
+      const idx = Math.max(0, Math.min(obj.points.length - 2, segIdx || 0));
+      if (mode === 'segment') {
+        obj.points[idx].z = val;
+        obj.points[idx + 1].z = val;
+        if (idx === 0) obj.elevation = val;
+      } else {
+        const cur = _getObjElevMm(obj, idx);
+        const delta = val - cur;
+        obj.points.forEach(pt => { pt.z = Math.max(0, Math.round(pt.z + delta)); });
+        obj.elevation = obj.points[0].z;
+      }
+      if (typeof ElevEdit !== 'undefined' && ElevEdit.syncHostedAccessories) {
+        ElevEdit.syncHostedAccessories([obj.id], false);
+      }
+    } else {
+      obj.elevation = val;
+    }
+    return true;
+  }
+
+  function _findConnectedPt3D(obj, pt) {
+    if (!_state || !Array.isArray(_state.objects) || !pt) return null;
+    const pz = typeof pt.z === 'number' ? pt.z : (obj.elevation ?? 2400);
+    for (const o of _state.objects) {
+      if (!o || sameId(o.id, obj.id) || o.type !== obj.type) continue;
+      if ((o.floor ?? 0) !== (obj.floor ?? 0)) continue;
+      if (!Array.isArray(o.points) || o.points.length < 2) continue;
+      const defZ = typeof o.elevation === 'number' ? o.elevation : 2400;
+      for (const op of [o.points[0], o.points[o.points.length - 1]]) {
+        const oz = typeof op.z === 'number' ? op.z : defZ;
+        if (Math.hypot(op.x - pt.x, op.y - pt.y) < 120 && Math.abs(oz - pz) < 120) {
+          return { x: op.x, y: op.y, z: oz };
+        }
+      }
+    }
+    return null;
+  }
+
+  function _applyXYMove3D(obj, segIdx, mode, dxMm, dyMm, pushSnap = true) {
+    if (!obj) return false;
+    if (typeof isObjectLocked === 'function' && isObjectLocked(obj)) return false;
+    const dx = Math.round(dxMm || 0), dy = Math.round(dyMm || 0);
+    if (!dx && !dy) return false;
+    if (pushSnap && typeof History !== 'undefined' && History.pushSnapshot) {
+      History.pushSnapshot('3d-move-xy');
+    }
+    if (_ELEV_LINE_TYPES.has(obj.type) && Array.isArray(obj.points) && obj.points.length >= 2) {
+      _ensureLineNodeZs(obj);
+      const idx = Math.max(0, Math.min(obj.points.length - 2, segIdx || 0));
+      const conn0 = _findConnectedPt3D(obj, obj.points[0]);
+      const connLast = _findConnectedPt3D(obj, obj.points[obj.points.length - 1]);
+
+      if (mode === 'segment') {
+        obj.points[idx].x += dx; obj.points[idx].y += dy;
+        obj.points[idx + 1].x += dx; obj.points[idx + 1].y += dy;
+      } else {
+        // 若頭尾已經是連接鄰管的延伸端點，只移動中間主段讓連接段自動拉伸
+        const startAnchored = conn0 && obj.points.length >= 3 && Math.hypot(obj.points[1].x - obj.points[0].x, obj.points[1].y - obj.points[0].y) > 10;
+        const endAnchored = connLast && obj.points.length >= 3 && Math.hypot(obj.points[obj.points.length - 1].x - obj.points[obj.points.length - 2].x, obj.points[obj.points.length - 1].y - obj.points[obj.points.length - 2].y) > 10;
+        const sIdx = startAnchored ? 1 : 0;
+        const eIdx = endAnchored ? obj.points.length - 2 : obj.points.length - 1;
+        for (let i = sIdx; i <= eIdx; i++) {
+          obj.points[i].x += dx;
+          obj.points[i].y += dy;
+        }
+      }
+      if (conn0 && Math.hypot(obj.points[0].x - conn0.x, obj.points[0].y - conn0.y) > 20) {
+        obj.points.unshift({ x: conn0.x, y: conn0.y, z: conn0.z });
+      }
+      const l = obj.points.length - 1;
+      if (connLast && Math.hypot(obj.points[l].x - connLast.x, obj.points[l].y - connLast.y) > 20) {
+        obj.points.push({ x: connLast.x, y: connLast.y, z: connLast.z });
+      }
+      obj.x = obj.points[0].x; obj.y = obj.points[0].y;
+      if (typeof ElevEdit !== 'undefined' && ElevEdit.syncHostedAccessories) {
+        ElevEdit.syncHostedAccessories([obj.id], false);
+      }
+    } else {
+      obj.x = (obj.x || 0) + dx;
+      obj.y = (obj.y || 0) + dy;
+    }
+    return true;
+  }
+
+  function adjustSelectedXY(dxMm, dyMm) {
+    if (!_elevSel || !_state) return false;
+    const obj = _state.objects.find(o => sameId(o.id, _elevSel.objId));
+    if (!obj) return false;
+    const prevLen = Array.isArray(obj.points) ? obj.points.length : 0;
+    const ok = _applyXYMove3D(obj, _elevSel.segIdx, _elevSel.mode, dxMm, dyMm, true);
+    if (!ok) return false;
+    if (Array.isArray(obj.points) && obj.points.length > prevLen && _elevSel.segIdx === 0) {
+      _elevSel.segIdx = 1;
+    }
+    if (_elevSel.clickXZ) {
+      _elevSel.clickXZ.x += (dxMm || 0) / 1000;
+      _elevSel.clickXZ.z += (dyMm || 0) / 1000;
+    }
+    build();
+    if (typeof App !== 'undefined' && App.redraw) App.redraw();
+    if (typeof Section !== 'undefined' && Section.render) Section.render();
+    return true;
+  }
+
+  function _computeObjAnchor3D(obj, segIdx) {
+    const flY = (_floorYOffset && obj.floor != null) ? (_floorYOffset[obj.floor] ?? 0) : 0;
+    const zMm = _getObjElevMm(obj, segIdx);
+    if (_ELEV_LINE_TYPES.has(obj.type) && Array.isArray(obj.points) && obj.points.length >= 2) {
+      const idx = Math.max(0, Math.min(obj.points.length - 2, segIdx || 0));
+      const a = obj.points[idx], b = obj.points[idx + 1];
+      let ax = (a.x + b.x) / 2, ay = (a.y + b.y) / 2;
+      if (_elevSel?.clickXZ) {
+        const cx = _elevSel.clickXZ.x * 1000, cy = _elevSel.clickXZ.z * 1000;
+        const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+        if (l2 > 100) {
+          const u = Math.max(0.05, Math.min(0.95, ((cx - a.x) * dx + (cy - a.y) * dy) / l2));
+          ax = a.x + dx * u; ay = a.y + dy * u;
+        }
+      }
+      const centerOff = (obj.type === 'cable_tray' || obj.type === 'busway') ? ((obj.h || 100) / 2000) : 0;
+      return new THREE.Vector3(ax / 1000, flY + zMm / 1000 + centerOff + 0.15, ay / 1000);
+    }
+    const hM = (obj.h || OBJ_HEIGHT[obj.type] || 2000) / 1000;
+    return new THREE.Vector3((obj.x || 0) / 1000, flY + zMm / 1000 + hM + 0.25, (obj.y || 0) / 1000);
+  }
+
+  function _clearElevGizmo() {
+    if (_elevGizmoGroup && _scene3) {
+      _scene3.remove(_elevGizmoGroup);
+    }
+    _elevGizmoGroup = null;
+  }
+
+  function _refreshElevGizmo() {
+    _clearElevGizmo();
+    if (!_elevSel || !_scene3 || !_state) return;
+    const obj = _state.objects.find(o => sameId(o.id, _elevSel.objId));
+    if (!obj) { _elevSel = null; _updateElevHud(); return; }
+    const anchor = _computeObjAnchor3D(obj, _elevSel.segIdx);
+    _elevSel.anchorWorld = anchor;
+
+    const grp = new THREE.Group();
+    grp.position.copy(anchor);
+    const _makeAxis = (axis, colorHex, dirVec) => {
+      const m = new THREE.MeshBasicMaterial({ color: colorHex, depthTest: false, transparent: true, opacity: 0.95 });
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.72, 10), m);
+      shaft.position.copy(dirVec).multiplyScalar(0.24);
+      shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirVec);
+      shaft.userData = { isElevGizmo: true, gizmoAxis: axis };
+      shaft.renderOrder = 999;
+
+      const cPos = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.24, 12), m);
+      cPos.position.copy(dirVec).multiplyScalar(0.68);
+      cPos.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirVec);
+      cPos.userData = { isElevGizmo: true, gizmoAxis: axis };
+      cPos.renderOrder = 999;
+
+      const cNeg = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.24, 12), m);
+      cNeg.position.copy(dirVec).multiplyScalar(-0.2);
+      cNeg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirVec.clone().negate());
+      cNeg.userData = { isElevGizmo: true, gizmoAxis: axis };
+      cNeg.renderOrder = 999;
+      grp.add(shaft, cPos, cNeg);
+    };
+    _makeAxis('z', 0xf59e0b, new THREE.Vector3(0, 1, 0)); // 垂直高程（琥珀）
+    _makeAxis('x', 0xef4444, new THREE.Vector3(1, 0, 0)); // 左右 X（紅）
+    _makeAxis('y', 0x38bdf8, new THREE.Vector3(0, 0, 1)); // 前後 Y（藍）
+
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, depthTest: false, transparent: true, opacity: 0.85 });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.018, 8, 24), ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.userData = { isElevGizmo: true, gizmoAxis: 'z' };
+    ring.renderOrder = 999;
+    grp.add(ring);
+    _scene3.add(grp);
+    _elevGizmoGroup = grp;
+    _updateElevHud();
+  }
+
+  function _ensureElevHudEl() {
+    const host = document.getElementById('view-t3') || document.getElementById('view-3d');
+    if (!host) return null;
+    let el = document.getElementById('three-elev-hud');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'three-elev-hud';
+      el.style.cssText = [
+        'position:absolute', 'bottom:16px', 'left:50%', 'transform:translateX(-50%)',
+        'z-index:25', 'display:none', 'align-items:center', 'gap:8px', 'flex-wrap:wrap',
+        'background:rgba(15,23,42,0.92)', 'border:1px solid rgba(245,158,11,0.55)',
+        'border-radius:8px', 'padding:7px 12px', 'color:#e2e8f0', 'font-size:12px',
+        'box-shadow:0 8px 24px rgba(0,0,0,0.45)', 'backdrop-filter:blur(6px)'
+      ].join(';');
+      host.appendChild(el);
+    }
+    return el;
+  }
+
+  function _updateElevHud() {
+    const el = _ensureElevHudEl();
+    if (!el) return;
+    if (!_elevSel || !_state) { el.style.display = 'none'; return; }
+    const obj = _state.objects.find(o => sameId(o.id, _elevSel.objId));
+    if (!obj) { el.style.display = 'none'; return; }
+    const elevMm = _getObjElevMm(obj, _elevSel.segIdx);
+    const isLine = _ELEV_LINE_TYPES.has(obj.type);
+    const name = obj.label || (typeof getObjDef === 'function' ? getObjDef(obj.type)?.label : '') || obj.type;
+    el.style.display = 'flex';
+    el.innerHTML = `
+      <span style="color:#fbbf24;font-weight:600;">↕ ${name}</span>
+      <span style="color:#94a3b8;">高程</span>
+      <input id="three-elev-input" type="number" step="50" value="${elevMm}"
+        style="width:74px;background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:4px;padding:2px 6px;font-size:12px;text-align:right;" />
+      <span style="color:#94a3b8;">mm（${(elevMm / 1000).toFixed(2)} m）</span>
+      <button type="button" data-dz="-300" style="padding:2px 7px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;cursor:pointer;">-300</button>
+      <button type="button" data-dz="-100" style="padding:2px 7px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;cursor:pointer;">-100</button>
+      <button type="button" data-dz="100" style="padding:2px 7px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;cursor:pointer;">+100</button>
+      <button type="button" data-dz="300" style="padding:2px 7px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;cursor:pointer;">+300</button>
+      <span style="color:#ef4444;margin-left:4px;">X</span>
+      <button type="button" data-dx="-100" style="padding:2px 6px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;cursor:pointer;">-100</button>
+      <button type="button" data-dx="100" style="padding:2px 6px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;cursor:pointer;">+100</button>
+      <span style="color:#38bdf8;">Y</span>
+      <button type="button" data-dy="-100" style="padding:2px 6px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;cursor:pointer;">-100</button>
+      <button type="button" data-dy="100" style="padding:2px 6px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;cursor:pointer;">+100</button>
+      ${isLine ? `<button type="button" id="three-elev-mode" style="padding:2px 8px;background:${_elevSel.mode === 'segment' ? '#0369a1' : '#1e293b'};color:#e2e8f0;border:1px solid #38bdf8;border-radius:4px;cursor:pointer;">${_elevSel.mode === 'segment' ? `僅此段 (#${_elevSel.segIdx + 1})` : '整條平移'}</button>` : ''}
+      <button type="button" id="three-elev-close" title="取消選取" style="padding:2px 6px;background:transparent;color:#94a3b8;border:none;cursor:pointer;">✕</button>
+    `;
+    const inp = el.querySelector('#three-elev-input');
+    if (inp) {
+      inp.addEventListener('change', () => {
+        const v = Number(inp.value);
+        if (isFinite(v)) _commitElevChange3D(v);
+      });
+      inp.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') {
+          const v = Number(inp.value);
+          if (isFinite(v)) _commitElevChange3D(v);
+        }
+      });
+    }
+    el.querySelectorAll('button[data-dz]').forEach(btn => {
+      btn.addEventListener('click', () => adjustSelectedElev(Number(btn.dataset.dz)));
+    });
+    el.querySelectorAll('button[data-dx]').forEach(btn => {
+      btn.addEventListener('click', () => adjustSelectedXY(Number(btn.dataset.dx), 0));
+    });
+    el.querySelectorAll('button[data-dy]').forEach(btn => {
+      btn.addEventListener('click', () => adjustSelectedXY(0, Number(btn.dataset.dy)));
+    });
+    const modeBtn = el.querySelector('#three-elev-mode');
+    if (modeBtn) {
+      modeBtn.addEventListener('click', () => {
+        _elevSel.mode = _elevSel.mode === 'segment' ? 'line' : 'segment';
+        _updateElevHud();
+      });
+    }
+    const closeBtn = el.querySelector('#three-elev-close');
+    if (closeBtn) closeBtn.addEventListener('click', clearElevSelection);
+  }
+
+  function _commitElevChange3D(targetElevMm) {
+    if (!_elevSel || !_state) return false;
+    const obj = _state.objects.find(o => sameId(o.id, _elevSel.objId));
+    if (!obj) return false;
+    const ok = _applyElevValue3D(obj, _elevSel.segIdx, _elevSel.mode, targetElevMm, true);
+    if (!ok) return false;
+    _elevSel.segIdx = _autoConnectRisersOnElevChange(obj, _elevSel.segIdx, _elevSel.mode);
+    build();
+    if (typeof App !== 'undefined' && App.redraw) App.redraw();
+    if (typeof Section !== 'undefined' && Section.render) Section.render();
+    return true;
+  }
+
+  function adjustSelectedElev(deltaMm) {
+    if (!_elevSel || !_state) return false;
+    const obj = _state.objects.find(o => sameId(o.id, _elevSel.objId));
+    if (!obj) return false;
+    const cur = _getObjElevMm(obj, _elevSel.segIdx);
+    return _commitElevChange3D(cur + Number(deltaMm || 0));
+  }
+
+  function selectForElev(objId, segIdx = 0, mode = null, clickXZ = null) {
+    if (!_state) return false;
+    const obj = _state.objects.find(o => sameId(o.id, objId));
+    if (!obj) return false;
+    const isLine = _ELEV_LINE_TYPES.has(obj.type);
+    const autoMode = mode || (isLine && Array.isArray(obj.points) && obj.points.length > 2 ? 'segment' : 'line');
+    _elevSel = { objId: obj.id, segIdx: segIdx || 0, mode: autoMode, clickXZ, anchorWorld: null };
+    if (typeof selectObject === 'function') selectObject(obj.id);
+    _refreshElevGizmo();
+    return true;
+  }
+
+  function clearElevSelection() {
+    _elevSel = null;
+    _clearElevGizmo();
+    _updateElevHud();
+  }
+
+  function _raycastVertPlaneY(e, anchorWorld) {
+    if (!_renderer || !_camera || !anchorWorld) return null;
+    const rect = _renderer.domElement.getBoundingClientRect();
+    mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(mouse, _camera);
+    const dir = new THREE.Vector3();
+    _camera.getWorldDirection(dir);
+    dir.y = 0;
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+    dir.normalize();
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(dir, anchorWorld);
+    const hit = new THREE.Vector3();
+    return raycaster.ray.intersectPlane(plane, hit) ? hit.y : null;
+  }
+
+  function _raycastHorizPlaneXZ(e, anchorWorld) {
+    if (!_renderer || !_camera || !anchorWorld) return null;
+    const rect = _renderer.domElement.getBoundingClientRect();
+    mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(mouse, _camera);
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -anchorWorld.y);
+    const hit = new THREE.Vector3();
+    return raycaster.ray.intersectPlane(plane, hit) ? { x: hit.x, z: hit.z } : null;
+  }
+
   function _on3DPointerDown(e) {
     if (typeof SectionBox3D !== 'undefined' && (SectionBox3D.isDragging() || SectionBox3D.isHovered())) return;
+    if (e.button === 0 && !_measure3DActive && _elevGizmoGroup && _elevSel && _renderer && _camera) {
+      const rect = _renderer.domElement.getBoundingClientRect();
+      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouse, _camera);
+      const gizmoHits = raycaster.intersectObjects(_elevGizmoGroup.children, true);
+      if (gizmoHits.length > 0) {
+        const axis = gizmoHits[0].object.userData?.gizmoAxis || 'z';
+        const obj = _state?.objects?.find(o => sameId(o.id, _elevSel.objId));
+        if (obj && !(typeof isObjectLocked === 'function' && isObjectLocked(obj))) {
+          const startPlaneY = axis === 'z' ? _raycastVertPlaneY(e, _elevSel.anchorWorld) : null;
+          const startXZ = axis !== 'z' ? _raycastHorizPlaneXZ(e, _elevSel.anchorWorld) : null;
+          if ((axis === 'z' && startPlaneY !== null) || (axis !== 'z' && startXZ !== null)) {
+            _ensureLineNodeZs(obj);
+            const rootGroup = _meshes.find(m => sameId(m.userData?.objId, obj.id)) || null;
+            _elevDrag3D = {
+              obj, axis, startPlaneY, startXZ,
+              origElev: _getObjElevMm(obj, _elevSel.segIdx),
+              origX: obj.x || 0, origY: obj.y || 0,
+              origPoints: Array.isArray(obj.points) ? obj.points.map(p => ({ ...p })) : null,
+              origAnchor: _elevSel.anchorWorld.clone(),
+              rootGroup,
+              origRootPos: rootGroup ? rootGroup.position.clone() : new THREE.Vector3(),
+              lastDxMm: 0, lastDyMm: 0,
+              moved: false, pushed: false,
+            };
+            if (_controls) _controls.enabled = false;
+            try { _renderer.domElement.setPointerCapture(e.pointerId); } catch {}
+            return;
+          }
+        }
+      }
+    }
     _measureDownPos = { x: e.clientX, y: e.clientY };
+  }
+
+  function _on3DPointerUp(e) {
+    if (!_elevDrag3D) return;
+    if (_controls) _controls.enabled = true;
+    const wasMoved = _elevDrag3D.moved;
+    const dragAxis = _elevDrag3D.axis;
+    const dragObj = _elevDrag3D.obj;
+    const dxMm = _elevDrag3D.lastDxMm || 0;
+    const dyMm = _elevDrag3D.lastDyMm || 0;
+    const origPoints = _elevDrag3D.origPoints;
+    const origX = _elevDrag3D.origX;
+    const origY = _elevDrag3D.origY;
+    _elevDrag3D = null;
+    if (wasMoved) {
+      if (_elevSel && dragObj) {
+        if (dragAxis === 'z') {
+          _elevSel.segIdx = _autoConnectRisersOnElevChange(dragObj, _elevSel.segIdx, _elevSel.mode);
+        } else {
+          // 還原為拖曳前位置再呼叫 _applyXYMove3D，確保端點自動延伸連接
+          if (origPoints && Array.isArray(dragObj.points)) {
+            dragObj.points = origPoints.map(p => ({ ...p }));
+          } else {
+            dragObj.x = origX; dragObj.y = origY;
+          }
+          const prevLen = Array.isArray(dragObj.points) ? dragObj.points.length : 0;
+          _applyXYMove3D(dragObj, _elevSel.segIdx, _elevSel.mode, dxMm, dyMm, false);
+          if (Array.isArray(dragObj.points) && dragObj.points.length > prevLen && _elevSel.segIdx === 0) {
+            _elevSel.segIdx = 1;
+          }
+          if (_elevSel.clickXZ) {
+            _elevSel.clickXZ.x += dxMm / 1000;
+            _elevSel.clickXZ.z += dyMm / 1000;
+          }
+        }
+      }
+      _justDraggedElev3D = true;
+      setTimeout(() => { _justDraggedElev3D = false; }, 80);
+      build();
+      if (typeof App !== 'undefined' && App.redraw) App.redraw();
+      if (typeof Section !== 'undefined' && Section.render) Section.render();
+    }
+    if (_renderer && _renderer.domElement) _renderer.domElement.style.cursor = 'default';
   }
 
   function _on3DKeyDown(e) {
@@ -2567,8 +3422,23 @@ const Render3D = (() => {
     }
   }
 
-  // ── 3D 滑鼠點擊事件 (兩面量測 / 對地淨高 / Raycaster 開門) ──
+  const _SHELL_TYPES_3D = new Set(['container20', 'container40', 'hot_contain', 'raised_floor']);
+  function _pickBest3DHit(intersects) {
+    if (!intersects || !intersects.length) return null;
+    const resolve = (hit) => {
+      let p = hit.object;
+      while (p && !p.userData.objId && p.parent && p.parent !== _scene3) p = p.parent;
+      const obj = (p && p.userData.objId && _state?.objects) ? _state.objects.find(o => sameId(o.id, p.userData.objId)) : null;
+      return { hit, p, obj };
+    };
+    const resolved = intersects.map(resolve);
+    const inner = resolved.find(r => r.obj && !_SHELL_TYPES_3D.has(r.obj.type));
+    return inner || resolved[0];
+  }
+
+  // ── 3D 滑鼠點擊事件 (兩面量測 / 對地淨高 / Raycaster 開門 / 高程選取) ──
   function _on3DClick(e) {
+    if (_justDraggedElev3D) return;
     if (typeof SectionBox3D !== 'undefined' && (SectionBox3D.isDragging() || SectionBox3D.wasJustDragged())) return;
     if (_measure3DActive) {
       if (_measureDownPos && Math.hypot(e.clientX - _measureDownPos.x, e.clientY - _measureDownPos.y) > 5) return;
@@ -2603,31 +3473,95 @@ const Render3D = (() => {
       return;
     }
 
+    if (_measureDownPos && Math.hypot(e.clientX - _measureDownPos.x, e.clientY - _measureDownPos.y) > 5) return;
     const rect = _renderer.domElement.getBoundingClientRect();
     mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
     raycaster.setFromCamera(mouse, _camera);
+    if (_elevGizmoGroup && raycaster.intersectObjects(_elevGizmoGroup.children, true).length > 0) return;
     const hasSB = typeof SectionBox3D !== 'undefined';
     const intersects = raycaster.intersectObjects(_meshes, true).filter(h => !hasSB || SectionBox3D.contains(h.point));
     
     if (intersects.length > 0) {
-      let p = intersects[0].object;
-      while (p && !p.userData.objId) {
-        p = p.parent;
-      }
-      if (p && p.userData.objId) {
-        const obj = _state.objects.find(o => sameId(o.id, p.userData.objId));
-        if (obj && obj.type === 'rack') {
-          obj.doorOpen = !obj.doorOpen;
+      const picked = _pickBest3DHit(intersects);
+      if (picked && picked.obj) {
+        const obj = picked.obj;
+        if (obj.type === 'rack') obj.doorOpen = !obj.doorOpen;
+        const pt = picked.hit.point;
+        const segIdx = _ELEV_LINE_TYPES.has(obj.type) ? _findClosestSegIdx(obj, pt.x * 1000, pt.z * 1000) : 0;
+        if (!(typeof isObjectLocked === 'function' && isObjectLocked(obj))) {
+          selectForElev(obj.id, segIdx, null, { x: pt.x, z: pt.z });
         }
       }
+    } else {
+      clearElevSelection();
     }
   }
 
   // ── 3D 滑鼠懸停即時檢驗 HUD 與高亮框 (Throttled by rAF，避免高頻率重建 WebGL 貼圖導致閃爍) ──
   let _lastMoveEvent = null;
   function _on3DPointerMove(e) {
+    if (_elevDrag3D && _elevSel) {
+      const axis = _elevDrag3D.axis || 'z';
+      const step = e.shiftKey ? 1 : 10;
+      const obj = _elevDrag3D.obj;
+      if (axis === 'z') {
+        const planeY = _raycastVertPlaneY(e, _elevSel.anchorWorld);
+        if (planeY !== null) {
+          const dyMm = (planeY - _elevDrag3D.startPlaneY) * 1000;
+          if (Math.abs(dyMm) > 5) _elevDrag3D.moved = true;
+          if (_elevDrag3D.moved) {
+            if (!_elevDrag3D.pushed && typeof History !== 'undefined' && History.pushSnapshot) {
+              History.pushSnapshot('3d-edit-elev');
+              _elevDrag3D.pushed = true;
+            }
+            const deltaMm = Math.round(dyMm / step) * step;
+            if (_elevDrag3D.origPoints && Array.isArray(obj.points)) {
+              _elevDrag3D.origPoints.forEach((pt, idx) => { if (obj.points[idx]) obj.points[idx].z = pt.z; });
+            } else {
+              obj.elevation = _elevDrag3D.origElev;
+            }
+            const targetMm = Math.max(0, _elevDrag3D.origElev + deltaMm);
+            const actualDelta = targetMm - _elevDrag3D.origElev;
+            _applyElevValue3D(obj, _elevSel.segIdx, _elevSel.mode, targetMm, false);
+            if (_elevGizmoGroup) _elevGizmoGroup.position.y = _elevDrag3D.origAnchor.y + actualDelta / 1000;
+            if (_elevDrag3D.rootGroup && (_elevSel.mode === 'line' || !_ELEV_LINE_TYPES.has(obj.type))) {
+              _elevDrag3D.rootGroup.position.y = _elevDrag3D.origRootPos.y + actualDelta / 1000;
+            }
+            _updateElevHud();
+          }
+        }
+        if (_renderer && _renderer.domElement) _renderer.domElement.style.cursor = 'ns-resize';
+      } else {
+        const xz = _raycastHorizPlaneXZ(e, _elevDrag3D.origAnchor);
+        if (xz !== null) {
+          const rawDx = axis === 'x' ? (xz.x - _elevDrag3D.startXZ.x) * 1000 : 0;
+          const rawDy = axis === 'y' ? (xz.z - _elevDrag3D.startXZ.z) * 1000 : 0;
+          if (Math.hypot(rawDx, rawDy) > 5) _elevDrag3D.moved = true;
+          if (_elevDrag3D.moved) {
+            if (!_elevDrag3D.pushed && typeof History !== 'undefined' && History.pushSnapshot) {
+              History.pushSnapshot('3d-move-xy');
+              _elevDrag3D.pushed = true;
+            }
+            const dxMm = Math.round(rawDx / step) * step;
+            const dyMm = Math.round(rawDy / step) * step;
+            _elevDrag3D.lastDxMm = dxMm;
+            _elevDrag3D.lastDyMm = dyMm;
+            if (_elevGizmoGroup) {
+              _elevGizmoGroup.position.x = _elevDrag3D.origAnchor.x + dxMm / 1000;
+              _elevGizmoGroup.position.z = _elevDrag3D.origAnchor.z + dyMm / 1000;
+            }
+            if (_elevDrag3D.rootGroup && (_elevSel.mode === 'line' || !_ELEV_LINE_TYPES.has(obj.type))) {
+              _elevDrag3D.rootGroup.position.x = _elevDrag3D.origRootPos.x + dxMm / 1000;
+              _elevDrag3D.rootGroup.position.z = _elevDrag3D.origRootPos.z + dyMm / 1000;
+            }
+          }
+        }
+        if (_renderer && _renderer.domElement) _renderer.domElement.style.cursor = 'move';
+      }
+      return;
+    }
     _lastMoveEvent = e;
     if (_hoverThrottled) return;
     _hoverThrottled = true;
@@ -2698,14 +3632,11 @@ const Render3D = (() => {
     const intersects = raycaster.intersectObjects(_meshes, true).filter(h => !hasSB || SectionBox3D.contains(h.point));
 
     if (intersects.length > 0) {
-      let p = intersects[0].object;
-      while (p && !p.userData.objId && p.parent && p.parent !== _scene3) {
-        p = p.parent;
-      }
-
-      if (p && p.userData.objId) {
-        const objId = p.userData.objId;
-        const obj = _state?.objects?.find(o => sameId(o.id, objId));
+      const picked = _pickBest3DHit(intersects);
+      if (picked && picked.p && picked.obj) {
+        let p = picked.p;
+        const objId = picked.obj.id;
+        const obj = picked.obj;
         if (obj) {
           // 找出最外層設備容器群組以計算外包圍盒
           let rootGroup = p;
@@ -3083,6 +4014,8 @@ const Render3D = (() => {
     _on3DPointerLeave();
     if (typeof SectionBox3D !== 'undefined') SectionBox3D.dispose();
     if (_renderer && _renderer.domElement) {
+      _renderer.domElement.removeEventListener('pointerdown', _on3DPointerDown);
+      _renderer.domElement.removeEventListener('pointerup', _on3DPointerUp);
       _renderer.domElement.removeEventListener('click', _on3DClick);
       _renderer.domElement.removeEventListener('pointermove', _on3DPointerMove);
       _renderer.domElement.removeEventListener('pointerleave', _on3DPointerLeave);
@@ -3102,6 +4035,134 @@ const Render3D = (() => {
     }
   }
 
+
+  let _showPedestals = true;
+  function getShowPedestals() { return _showPedestals; }
+  function setShowPedestals(v) {
+    _showPedestals = !!v;
+    if (_scene3 && _state) build();
+  }
+
+  function _addRaisedFloor3D(obj, floorOffsetM) {
+    if (!(obj.heightMm > 0)) return;
+    const hM = obj.heightMm / 1000;
+    const thickM = (obj.thicknessMm && obj.thicknessMm > 0) ? (obj.thicknessMm / 1000) : 0.04;
+    const wM = Math.max((obj.w || 1000) / 1000, 0.1);
+    const dM = Math.max((obj.d || 1000) / 1000, 0.1);
+    const xM = obj.x / 1000, zM = obj.y / 1000;
+
+    const grp = new THREE.Group();
+    grp.position.set(xM, floorOffsetM, zM);
+    if (obj.rot) grp.rotation.y = -obj.rot * Math.PI / 180;
+    grp.userData = { layer: 'room', objId: obj.id, originY: floorOffsetM };
+
+    // 半透明高架地板面板（頂面位於 heightMm）
+    const plateGeo = new THREE.BoxGeometry(wM, thickM, dM);
+    const plateMat = new THREE.MeshStandardMaterial({
+      color: 0x0e7490, roughness: 0.4, metalness: 0.2,
+      transparent: true, opacity: 0.42, side: THREE.DoubleSide
+    });
+    const plate = new THREE.Mesh(plateGeo, plateMat);
+    plate.position.set(0, Math.max(thickM / 2, hM - thickM / 2), 0);
+    plate.userData = { objId: obj.id };
+    grp.add(plate);
+
+    // 外框線
+    const edge = new THREE.LineSegments(
+      new THREE.EdgesGeometry(plateGeo),
+      new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.7 })
+    );
+    edge.position.copy(plate.position);
+    grp.add(edge);
+
+    // 示意基座（Pedestals，上限 400 支以免大廳效能下降）
+    if (_showPedestals && hM > thickM + 0.02) {
+      const gridM = (obj.gridMm && obj.gridMm > 0) ? (obj.gridMm / 1000) : 0.6;
+      const pedH = hM - thickM;
+      const nx = Math.max(1, Math.floor(wM / gridM));
+      const nz = Math.max(1, Math.floor(dM / gridM));
+      const stepX = Math.max(1, Math.ceil(nx / 20)) * gridM;
+      const stepZ = Math.max(1, Math.ceil(nz / 20)) * gridM;
+      const pts = [];
+      for (let px = -wM / 2 + stepX / 2; px <= wM / 2 - 0.05; px += stepX) {
+        for (let pz = -dM / 2 + stepZ / 2; pz <= dM / 2 - 0.05; pz += stepZ) {
+          pts.push([px, pz]);
+          if (pts.length >= 400) break;
+        }
+        if (pts.length >= 400) break;
+      }
+      if (pts.length) {
+        const pedGeo = new THREE.CylinderGeometry(0.018, 0.022, pedH, 6);
+        const pedMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6, roughness: 0.4 });
+        const inst = new THREE.InstancedMesh(pedGeo, pedMat, pts.length);
+        const dm = new THREE.Object3D();
+        pts.forEach(([px, pz], idx) => {
+          dm.position.set(px, pedH / 2, pz);
+          dm.updateMatrix();
+          inst.setMatrixAt(idx, dm.matrix);
+        });
+        grp.add(inst);
+      }
+    }
+
+    _scene3.add(grp);
+    _meshes.push(grp);
+  }
+
+  function _addPerfTile3D(obj, floorOffsetM) {
+    const rf = (typeof getRaisedFloorAt === 'function') ? getRaisedFloorAt(obj, _state.objects) : null;
+    const hM = (rf && rf.heightMm > 0) ? (rf.heightMm / 1000) : 0.02;
+    const wM = Math.max((obj.w || 600) / 1000, 0.1);
+    const dM = Math.max((obj.d || 600) / 1000, 0.1);
+    const geo = new THREE.BoxGeometry(wM, 0.025, dM);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.4, transparent: true, opacity: 0.85 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(obj.x / 1000, floorOffsetM + hM + 0.002, obj.y / 1000);
+    if (obj.rot) mesh.rotation.y = -obj.rot * Math.PI / 180;
+    mesh.userData = { layer: 'room', objId: obj.id, originY: mesh.position.y };
+    _scene3.add(mesh);
+    _meshes.push(mesh);
+  }
+
+  function _addRampOrStep3D(obj, floorOffsetM) {
+    const rf = (typeof getRaisedFloorAt === 'function') ? getRaisedFloorAt(obj, _state.objects) : null;
+    const hMm = (obj.heightMm > 0) ? obj.heightMm : (rf && rf.heightMm > 0 ? rf.heightMm : 0);
+    if (!(hMm > 0)) return;
+    const hM = hMm / 1000;
+    const wM = Math.max((obj.w || 1200) / 1000, 0.1);
+    const dM = Math.max((obj.d || 1200) / 1000, 0.1);
+    const grp = new THREE.Group();
+    grp.position.set(obj.x / 1000, floorOffsetM, obj.y / 1000);
+    if (obj.rot) grp.rotation.y = -obj.rot * Math.PI / 180;
+    grp.userData = { layer: 'room', objId: obj.id, originY: floorOffsetM };
+    const mat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.6, metalness: 0.3 });
+    if (obj.type === 'step') {
+      const n = Math.max(2, Math.min(20, obj.stepsCount || 3));
+      for (let i = 0; i < n; i++) {
+        const sh = (hM * (i + 1)) / n;
+        const sd = dM / n;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(wM, sh, sd), mat);
+        m.position.set(0, sh / 2, dM / 2 - sd * (i + 0.5));
+        m.userData = { objId: obj.id };
+        grp.add(m);
+      }
+    } else {
+      // 坡道：三角柱（-z 為高端、+z 為低端）
+      const shape = new THREE.Shape();
+      shape.moveTo(-dM / 2, 0);
+      shape.lineTo(dM / 2, 0);
+      shape.lineTo(-dM / 2, hM);
+      shape.closePath();
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: wM, bevelEnabled: false });
+      geo.rotateY(Math.PI / 2);
+      geo.translate(-wM / 2, 0, 0);
+      const m = new THREE.Mesh(geo, mat);
+      m.userData = { objId: obj.id };
+      grp.add(m);
+    }
+    _scene3.add(grp);
+    _meshes.push(grp);
+  }
 
   function pauseAnimation() {
     _animateActive = false;
@@ -3124,7 +4185,8 @@ const Render3D = (() => {
     toggleMeasure, clearMeasures, setMeasureRef, isMeasureActive: () => _measure3DActive,
     getMeasureMode: () => _measureMode, getMeasureRef: () => _measureRefMode,
     toggleSectionBox, fitSectionBoxSelection, resetSectionBox, setVisualMode, dispose,
-    pauseAnimation, resumeAnimation,
+    selectForElev, adjustSelectedElev, adjustSelectedXY, clearElevSelection,
+    pauseAnimation, resumeAnimation, getShowPedestals, setShowPedestals,
     getCamera: () => _camera, getControls: () => _controls, getScene: () => _scene3,
   };
 

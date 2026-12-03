@@ -157,6 +157,12 @@ tailwind.config = {
           <button onclick="FileMenu.run(() => IfcExport.download())">匯出 IFC (Revit) 模型…</button>
           <button onclick="FileMenu.run(() => ScheduleExport.download())">匯出排程交換檔（專案管理）…</button>
           <div class="file-menu-sep"></div>
+          <button onclick="FileMenu.run(() => App.autoRouteCurrentFloor())">依管口自動配管…</button>
+          <button onclick="FileMenu.run(() => typeof PipingLoops!=='undefined'&&PipingLoops.openDialog())">迴路與準則表…</button>
+          <button onclick="FileMenu.run(() => App.checkPipingCurrentFloor())">檢查配管</button>
+          <button onclick="FileMenu.run(() => App.exportAiRoutingInput())">匯出配管交換檔給 AI…</button>
+          <button onclick="FileMenu.run(() => App.importAiRoutingResult())">匯入 AI 配管結果…</button>
+          <div class="file-menu-sep"></div>
           <button onclick="FileMenu.run(() => App.setFloorLoadLimit())">場地設計上限…</button>
         </div>
       </div>
@@ -412,6 +418,11 @@ tailwind.config = {
 <script src="./js/icons.js"></script>
 <script src="./js/i18n.js"></script>
 <script src="./js/schema.js"></script>
+<script src="./js/nozzles.js"></script>
+<script src="./js/piping_loops.js"></script>
+<script src="./js/fluid_props.js"></script>
+<script src="./js/pipe_sizing.js"></script>
+<script src="./js/auto_route.js"></script>
 <script src="./js/geom.js"></script>
 <script src="./js/presets.js"></script>
 <script src="./js/assumptions.js"></script>
@@ -429,6 +440,8 @@ tailwind.config = {
 <script src="./js/history.js"></script>
 <script src="./js/section.js"></script>
 <script src="./js/mep_draw.js"></script>
+<script src="./js/elev_edit.js"></script>
+<script src="./js/equip_types.js"></script>
 <script src="./js/layout2d.js"></script>
 <script src="./js/templates.js"></script>
 <script src="./js/ailayout.js"></script>

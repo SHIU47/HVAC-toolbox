@@ -56,7 +56,7 @@ const ScheduleExport = (() => {
     if (t === 'container20' || t === 'container40') return { sysCode: 'ARC', areaCode: 'YARD' };
     if (t === 'pipe') {
       const pt = String(o.pipeType || '').toLowerCase();
-      if (/chw|cdw/.test(pt)) return { sysCode: 'CHW', areaCode: 'CUB' };
+      if (/chw|cdw|htfw|mtfw/.test(pt)) return { sysCode: 'CHW', areaCode: 'CUB' };
       if (/tcs|fws|cdu|liq/.test(pt)) return { sysCode: 'LIQ', areaCode: 'DH' };
       if (/fire|fp/.test(pt)) return { sysCode: 'FP', areaCode: 'DH' };
       return { unmapped: true, reason: '管線未指定系統', suggest: ['CHW', 'LIQ', 'FP'] };
@@ -125,10 +125,30 @@ const ScheduleExport = (() => {
           count: 0,
           totalCapacityKw: 0,
           totalKva: 0,
+          typeCodes: [],
+          nozzleSummary: '',
+          catalogRefs: [],
         };
         equipMap.set(ek, rec);
       }
       rec.count++;
+      if (!rec.nozzleSummary && typeof Nozzles !== 'undefined') {
+        const nozs = Nozzles.getEffectiveNozzles(o);
+        if (nozs.length) rec.nozzleSummary = Nozzles.formatNozzleSummary(nozs);
+      }
+      if (o.catalogRef && o.catalogRef.uid && !rec.catalogRefs.some(r => r.uid === o.catalogRef.uid)) {
+        rec.catalogRefs.push({
+          uid: o.catalogRef.uid,
+          vendor: o.catalogRef.vendor || '',
+          model: o.catalogRef.model || '',
+          confidential: !!o.catalogRef.confidential,
+          src: o.catalogRef.src || {},
+        });
+      }
+      if (o.typeId && typeof EquipTypes !== 'undefined') {
+        const et = EquipTypes.getTypeById(o.typeId);
+        if (et && et.code && !rec.typeCodes.includes(et.code)) rec.typeCodes.push(et.code);
+      }
       const kw = Number(o.powerKw || o.coolingKw || o.kw || 0) || 0;
       if (kw > 0) rec.totalCapacityKw = Math.round((rec.totalCapacityKw + kw) * 10) / 10;
       const kva = Number(o.kva || 0) || 0;
@@ -187,6 +207,7 @@ const ScheduleExport = (() => {
       areas: [...areaSet],
       systems: [...sysSet],
       noChillerLiquidOnly,
+      equipmentTypes: typeof EquipTypes !== 'undefined' ? structuredClone(EquipTypes.getTypes()) : [],
       equipment: [...equipMap.values()].sort((a, b) => b.count - a.count),
       unmapped: [...unmappedMap.values()].sort((a, b) => b.count - a.count),
       pipeSystems,

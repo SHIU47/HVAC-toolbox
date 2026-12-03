@@ -367,6 +367,7 @@ function syncPipeRefs() {
       const ref = p[key];
       if (!ref) return;
       const o = byId.get(String(ref.objId));
+      if (ref.idx == null && o) return;
       const c = o ? objConnectors(o)[ref.idx] : null;
       if (!c || c.type !== ref.type) { delete p[key]; return; }
       const oldPt = p.points[i];
@@ -490,4 +491,31 @@ function findMepReducers(objects) {
     }
   });
   return reducers;
+}
+
+// ── MEP 線狀物件高程查詢（V1.8：優先讀節點 z，沒有才用整條 elevation） ──
+function lineElevAt(obj, segIdx = 0, u = 0) {
+  if (!obj) return 0;
+  const def = obj.type === 'busway' ? 2800 : obj.type === 'cable_tray' ? 2600 : obj.type === 'duct' ? 2700 : 2400;
+  const base = obj.elevation != null ? obj.elevation : def;
+  const pts = obj.points;
+  if (!Array.isArray(pts) || !pts.length) return base;
+  const i0 = Math.max(0, Math.min(pts.length - 1, segIdx));
+  const i1 = Math.max(0, Math.min(pts.length - 1, segIdx + 1));
+  const z0 = typeof pts[i0].z === 'number' ? pts[i0].z : base;
+  const z1 = typeof pts[i1].z === 'number' ? pts[i1].z : base;
+  const t = Math.max(0, Math.min(1, u));
+  return Math.round(z0 + (z1 - z0) * t);
+}
+
+function lineElevRange(obj) {
+  if (!obj) return { min: 0, max: 0, start: 0, hasRiser: false };
+  const def = obj.type === 'busway' ? 2800 : obj.type === 'cable_tray' ? 2600 : obj.type === 'duct' ? 2700 : 2400;
+  const base = obj.elevation != null ? obj.elevation : def;
+  const pts = obj.points;
+  if (!Array.isArray(pts) || !pts.length) return { min: base, max: base, start: base, hasRiser: false };
+  const zs = pts.map(p => (typeof p.z === 'number' ? p.z : base));
+  const min = Math.min(...zs);
+  const max = Math.max(...zs);
+  return { min, max, start: zs[0], hasRiser: (max - min) > 1 };
 }

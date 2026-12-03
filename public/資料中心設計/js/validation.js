@@ -102,16 +102,32 @@ const Validation = (() => {
     const solids = objects.filter(o => !CLASH_SKIP.has(o.type));
     const noElevPipes = meps.filter(p => p.type === 'pipe' && !_mepGeom(p));
 
-    // 管線／橋架／母線 vs 設備
-    meps.forEach(p => {
+    // 預先計算 2D 包圍盒，跳過 99.9% 不相交的配對（避免 O(N^2) 幾何計算卡頓）
+    const mepBoxes = meps.map(p => {
       const pz = _mepGeom(p);
-      if (!pz) return;
+      if (!pz) return null;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const pt of p.points) {
+        if (pt.x < minX) minX = pt.x;
+        if (pt.x > maxX) maxX = pt.x;
+        if (pt.y < minY) minY = pt.y;
+        if (pt.y > maxY) maxY = pt.y;
+      }
+      return { pz, minX: minX - pz.halfW, maxX: maxX + pz.halfW, minY: minY - pz.halfW, maxY: maxY + pz.halfW };
+    });
+    const solidBoxes = solids.map(o => ({ o, box: _effAABB(o), oz: _objZ(o) }));
+
+    // 管線／橋架／母線 vs 設備
+    meps.forEach((p, pi) => {
+      const mb = mepBoxes[pi];
+      if (!mb) return;
+      const pz = mb.pz;
       const linked = new Set([p.startRef?.objId, p.endRef?.objId].filter(Boolean).map(String));
-      solids.forEach(o => {
+      solidBoxes.forEach(({ o, box, oz }) => {
+        if (!oz) return;
+        if (mb.maxX < box.x1 || mb.minX > box.x2 || mb.maxY < box.y1 || mb.minY > box.y2) return;
         if (linked.has(String(o.id))) return;
         if (p.type === 'busway' && o.type === 'busway_tap') return; // 插接箱本就掛於母線上
-        const oz = _objZ(o);
-        if (!oz) return;
         for (let i = 0; i < p.points.length - 1; i++) {
           const [sz0, sz1, szc] = pz.segZ(i);
           if (!_zOverlap(sz0, sz1, oz[0], oz[1])) continue;
@@ -129,11 +145,14 @@ const Validation = (() => {
 
     // 管線／橋架／母線 彼此之間
     for (let i = 0; i < meps.length; i++) {
-      const a = meps[i], az = _mepGeom(a);
-      if (!az) continue;
+      const mbA = mepBoxes[i];
+      if (!mbA) continue;
+      const a = meps[i], az = mbA.pz;
       for (let j = i + 1; j < meps.length; j++) {
-        const b = meps[j], bz = _mepGeom(b);
-        if (!bz) continue;
+        const mbB = mepBoxes[j];
+        if (!mbB) continue;
+        if (mbA.maxX < mbB.minX || mbA.minX > mbB.maxX || mbA.maxY < mbB.minY || mbA.minY > mbB.maxY) continue;
+        const b = meps[j], bz = mbB.pz;
         // 同類物件端點落在另一條線上（接續、三通分歧）→ 視為相接，不算碰撞
         if (a.type === b.type) {
           const ends = q => [q.points[0], q.points[q.points.length - 1]];

@@ -3,6 +3,9 @@ const MepDraw = (() => {
   const TOOLS = new Set(['pipe', 'cable_tray', 'busway', 'duct']);
   const PIPE_COLORS = {
     chws: '#4fa3cb', chwr: '#ef8773', cdws: '#34d399', cdwr: '#e0b97f',
+    tcs_s: '#06b6d4', tcs_r: '#f43f5e',
+    htfw_s: '#fb923c', htfw_r: '#f97316',
+    mtfw_s: '#60a5fa', mtfw_r: '#3b82f6',
     cable: '#a78bfa', power: '#e0b97f', gas: '#86efac', other: '#cccccc',
   };
   const DUCT_COLORS = { supply: '#38bdf8', return: '#818cf8', exhaust: '#f472b6', fresh: '#4ade80' };
@@ -507,20 +510,6 @@ const MepDraw = (() => {
         ctx2d.beginPath();
         ctx2d.arc(sp.x, sp.y, 4, 0, Math.PI * 2);
         ctx2d.fill();
-        if (idx > 0 && typeof p.z === 'number' && typeof _draft.points[idx - 1].z === 'number' && Math.abs(p.z - _draft.points[idx - 1].z) > 1) {
-          const up = p.z > _draft.points[idx - 1].z;
-          ctx2d.save();
-          ctx2d.strokeStyle = '#ffffff';
-          ctx2d.lineWidth = 1.5;
-          ctx2d.beginPath();
-          ctx2d.arc(sp.x, sp.y, 7.5, 0, Math.PI * 2);
-          ctx2d.stroke();
-          ctx2d.fillStyle = '#ffffff';
-          ctx2d.font = 'bold 10px sans-serif';
-          ctx2d.textAlign = 'center';
-          ctx2d.fillText(up ? '↑' : '↓', sp.x, sp.y - 10);
-          ctx2d.restore();
-        }
       });
 
       // 即時游標資訊（段長、轉角、累計長、吸附目標）
@@ -629,6 +618,12 @@ const MepDraw = (() => {
     const selHtml = (key, opts, cur) =>
       `<select data-mep-opt="${key}">${opts.map(x => `<option value="${x.v}" ${String(x.v) === String(cur) ? 'selected' : ''}>${x.l}</option>`).join('')}</select>`;
 
+    const presets = (typeof ElevEdit !== 'undefined' && ElevEdit.getPresets) ? ElevEdit.getPresets() : [];
+    const presetSelect = presets.length
+      ? `<select data-mep-preset style="max-width:110px;" title="高程預設層（選擇後帶入高程）"><option value="">高程層…</option>${presets.map(p => `<option value="${p.elevMm}">${p.name} ${(p.elevMm / 1000).toFixed(2)}m</option>`).join('')}</select>`
+      : '';
+    const elevFieldHtml = `<label class="mep-opt-field">高程 ${presetSelect}<input type="number" data-mep-opt="elevationM" value="${(o.elevation / 1000).toFixed(2)}" min="0" max="12" step="0.1"> m</label>`;
+
     let fields = '';
     if (toolType === 'pipe') {
       const sysOpts = (_propDef('pipe', 'pipeType')?.options || []).filter(x => !x.deprecated);
@@ -636,7 +631,7 @@ const MepDraw = (() => {
         <span class="mep-opt-badge">管線 (P)</span>
         <label class="mep-opt-field">系統 ${selHtml('pipeType', sysOpts, o.pipeType)}</label>
         <label class="mep-opt-field">管徑 <input type="number" data-mep-opt="diamMm" value="${o.diamMm}" min="20" max="2000" step="10"> mm</label>
-        <label class="mep-opt-field">高程 <input type="number" data-mep-opt="elevationM" value="${(o.elevation / 1000).toFixed(2)}" min="0" max="12" step="0.1"> m</label>
+        ${elevFieldHtml}
         <label class="mep-opt-field">對齊 ${selHtml('align', [{ v: 'center', l: '中心' }, { v: 'left', l: '左緣' }, { v: 'right', l: '右緣' }], o.align)}</label>`;
     } else if (toolType === 'cable_tray') {
       const sysOpts = _propDef('cable_tray', 'traySystem')?.options || [];
@@ -647,7 +642,7 @@ const MepDraw = (() => {
         <label class="mep-opt-field">型式 ${selHtml('trayType', typeOpts, o.trayType)}</label>
         <label class="mep-opt-field">寬 <input type="number" data-mep-opt="widthMm" value="${o.widthMm}" min="100" max="1200" step="50"> mm</label>
         <label class="mep-opt-field">高 <input type="number" data-mep-opt="h" value="${o.h}" min="50" max="300" step="25"> mm</label>
-        <label class="mep-opt-field">高程 <input type="number" data-mep-opt="elevationM" value="${(o.elevation / 1000).toFixed(2)}" min="0" max="12" step="0.1"> m</label>`;
+        ${elevFieldHtml}`;
     } else if (toolType === 'duct') {
       const sysOpts = _propDef('duct', 'ductSystem')?.options || [];
       const shapeOpts = _propDef('duct', 'shape')?.options || [{ v: 'rect', l: '矩形' }, { v: 'round', l: '圓形' }];
@@ -660,7 +655,7 @@ const MepDraw = (() => {
         <label class="mep-opt-field">系統 ${selHtml('ductSystem', sysOpts, o.ductSystem)}</label>
         <label class="mep-opt-field">形狀 ${selHtml('shape', shapeOpts, o.shape)}</label>
         ${sizeFields}
-        <label class="mep-opt-field">高程 <input type="number" data-mep-opt="elevationM" value="${(o.elevation / 1000).toFixed(2)}" min="0" max="12" step="0.1"> m</label>`;
+        ${elevFieldHtml}`;
     } else {
       const sysOpts = _propDef('busway', 'busSystem')?.options || [];
       const ampOpts = _propDef('busway', 'ratedAmps')?.options || [];
@@ -670,7 +665,7 @@ const MepDraw = (() => {
         <label class="mep-opt-field">電流 ${selHtml('ratedAmps', ampOpts, o.ratedAmps)}</label>
         <label class="mep-opt-field">寬 <input type="number" data-mep-opt="widthMm" value="${o.widthMm}" min="100" max="600" step="50"> mm</label>
         <label class="mep-opt-field">高 <input type="number" data-mep-opt="h" value="${o.h}" min="80" max="400" step="25"> mm</label>
-        <label class="mep-opt-field">高程 <input type="number" data-mep-opt="elevationM" value="${(o.elevation / 1000).toFixed(2)}" min="0" max="12" step="0.1"> m</label>`;
+        ${elevFieldHtml}`;
     }
 
     el.innerHTML = `${fields}
@@ -679,6 +674,18 @@ const MepDraw = (() => {
       <label class="mep-opt-check"><input type="checkbox" data-mep-opt="pair" ${o.pair ? 'checked' : ''}> 成對</label>
       ${o.pair ? `<label class="mep-opt-field">間距 <input type="number" data-mep-opt="pairSpacingMm" value="${o.pairSpacingMm || 400}" min="100" max="2000" step="50"> mm</label>` : ''}`;
 
+    const presetSel = el.querySelector('[data-mep-preset]');
+    if (presetSel) {
+      presetSel.addEventListener('change', () => {
+        const mm = parseInt(presetSel.value, 10);
+        if (isFinite(mm)) {
+          setOption(toolType, 'elevation', mm);
+          const evEl = el.querySelector('[data-mep-opt="elevationM"]');
+          if (evEl) evEl.value = (mm / 1000).toFixed(2);
+        }
+        presetSel.value = '';
+      });
+    }
     el.querySelectorAll('[data-mep-opt]').forEach(inp => {
       inp.addEventListener('change', () => {
         const k = inp.dataset.mepOpt;
@@ -746,6 +753,15 @@ const MepDraw = (() => {
       const r = (idx === 0 || idx === obj.points.length - 1) ? 5 : 4.5;
       ctx2d.fillRect(sp.x - r, sp.y - r, r * 2, r * 2);
       ctx2d.strokeRect(sp.x - r, sp.y - r, r * 2, r * 2);
+      if (zoom >= 0.45 && (typeof ElevEdit === 'undefined' || ElevEdit.getViewState().showNodeElev)) {
+        const zVal = typeof p.z === 'number' ? p.z : (obj.elevation ?? 2400);
+        ctx2d.save();
+        ctx2d.fillStyle = '#E6E6E6';
+        ctx2d.font = '10px sans-serif';
+        ctx2d.textAlign = 'left';
+        ctx2d.fillText(`▽${(zVal / 1000).toFixed(2)}`, sp.x + 8, sp.y + 3);
+        ctx2d.restore();
+      }
     });
     ctx2d.restore();
   }
@@ -773,21 +789,25 @@ const MepDraw = (() => {
   function startGripDrag(obj, grip, e) {
     if (!obj || !grip) return false;
     if (typeof isObjectLocked === 'function' && isObjectLocked(obj)) return false;
-    const origPoints = obj.points.map(p => ({ x: p.x, y: p.y }));
+    const origPoints = obj.points.map(p => (typeof p.z === 'number' ? { x: p.x, y: p.y, z: p.z } : { x: p.x, y: p.y }));
     let g = { ...grip };
     let mutated = false;
     // Ctrl + 拖曳中點夾點：在中點插入新節點後拖曳該節點
     if (g.kind === 'midpoint' && e && e.ctrlKey) {
       if (typeof History !== 'undefined' && History.pushSnapshot) History.pushSnapshot('insert-mep-vertex');
       mutated = true;
-      obj.points.splice(g.index + 1, 0, { x: g.x, y: g.y });
+      const zInterp = typeof lineElevAt === 'function' ? lineElevAt(obj, g.index, 0.5) : obj.elevation;
+      obj.points.splice(g.index + 1, 0, typeof zInterp === 'number' ? { x: g.x, y: g.y, z: zInterp } : { x: g.x, y: g.y });
       g = { kind: 'vertex', index: g.index + 1, x: g.x, y: g.y };
+    }
+    if (typeof ElevEdit !== 'undefined' && ElevEdit.setActiveGrip) {
+      ElevEdit.setActiveGrip({ objId: obj.id, kind: g.kind, index: g.index });
     }
     _gripDrag = {
       obj,
       grip: g,
       mutated,
-      origPoints: obj.points.map(p => ({ x: p.x, y: p.y })),
+      origPoints: obj.points.map(p => (typeof p.z === 'number' ? { x: p.x, y: p.y, z: p.z } : { x: p.x, y: p.y })),
       beforePoints: origPoints,
       endpointMoved: false,
     };
@@ -851,6 +871,10 @@ const MepDraw = (() => {
     const { obj, endpointMoved } = _gripDrag;
     if (obj.type === 'pipe' && endpointMoved && typeof attachPipeEnds === 'function') {
       attachPipeEnds(obj, Math.max(60, 12 / (zoom || 1)));
+    }
+    if (typeof ElevEdit !== 'undefined') {
+      ElevEdit.syncHostedAccessories([obj.id], false);
+      ElevEdit.renderGripPopover();
     }
     _gripDrag = null;
     return true;
@@ -1120,6 +1144,12 @@ const MepDraw = (() => {
     'pipe:chwr':       { label: 'CHWR 冰水回', color: '#0369a1' },
     'pipe:cdws':       { label: 'CDWS 冷卻供', color: '#059669' },
     'pipe:cdwr':       { label: 'CDWR 冷卻回', color: '#047857' },
+    'pipe:tcs_s':      { label: 'TCS-S 液冷供', color: '#06b6d4' },
+    'pipe:tcs_r':      { label: 'TCS-R 液冷回', color: '#f43f5e' },
+    'pipe:htfw_s':     { label: 'HTFW-S 高溫供', color: '#fb923c' },
+    'pipe:htfw_r':     { label: 'HTFW-R 高溫回', color: '#f97316' },
+    'pipe:mtfw_s':     { label: 'MTFW-S 中溫供', color: '#60a5fa' },
+    'pipe:mtfw_r':     { label: 'MTFW-R 中溫回', color: '#3b82f6' },
     'pipe:gas':        { label: 'GAS 氣體',   color: '#7c3aed' },
     'pipe:other':      { label: 'PIPE 其他',  color: '#06b6d4' },
     'pipe:cable':      { label: 'CABLE (舊)', color: '#d97706' },
@@ -1176,35 +1206,35 @@ const MepDraw = (() => {
     }
     if (!present.length) return;
 
-    const padX = 10, padY = 8, rowH = 20, boxW = 148;
-    const boxH = padY * 2 + present.length * rowH + 16;
-    const x0 = 12, y0 = Math.max(12, H - boxH - 38);
+    const padX = 7, padY = 5, rowH = 14, boxW = 112;
+    const boxH = padY * 2 + present.length * rowH + 12;
+    const x0 = 10, y0 = Math.max(10, H - boxH - 28);
 
     ctx2d.save();
-    ctx2d.fillStyle = 'rgba(18, 19, 21, 0.82)';
-    ctx2d.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx2d.fillStyle = 'rgba(18, 19, 21, 0.78)';
+    ctx2d.strokeStyle = 'rgba(255, 255, 255, 0.12)';
     ctx2d.lineWidth = 1;
     ctx2d.beginPath();
-    ctx2d.roundRect ? ctx2d.roundRect(x0, y0, boxW, boxH, 8) : ctx2d.rect(x0, y0, boxW, boxH);
+    ctx2d.roundRect ? ctx2d.roundRect(x0, y0, boxW, boxH, 6) : ctx2d.rect(x0, y0, boxW, boxH);
     ctx2d.fill();
     ctx2d.stroke();
 
     ctx2d.fillStyle = '#9ca3af';
-    ctx2d.font = 'bold 10.5px sans-serif';
+    ctx2d.font = 'bold 9.5px sans-serif';
     ctx2d.textAlign = 'left';
     ctx2d.textBaseline = 'middle';
-    ctx2d.fillText('MEP 系統圖例（點選切換）', x0 + padX, y0 + padY + 6);
+    ctx2d.fillText('MEP 圖例', x0 + padX, y0 + padY + 4);
 
     present.forEach((k, idx) => {
       const meta = SYS_META[k] || { label: k, color: '#94a3b8' };
-      const ry = y0 + padY + 20 + idx * rowH;
+      const ry = y0 + padY + 15 + idx * rowH;
       const hidden = _hiddenSystems.has(k);
       ctx2d.globalAlpha = hidden ? 0.35 : 1;
       ctx2d.fillStyle = meta.color;
-      ctx2d.fillRect(x0 + padX, ry - 4, 12, 8);
+      ctx2d.fillRect(x0 + padX, ry - 3, 9, 6);
       ctx2d.fillStyle = hidden ? '#6b7280' : '#e5e7eb';
-      ctx2d.font = '11px sans-serif';
-      ctx2d.fillText(meta.label, x0 + padX + 18, ry);
+      ctx2d.font = '10px sans-serif';
+      ctx2d.fillText(meta.label, x0 + padX + 14, ry);
       _legendHits.push({ key: k, x: x0, y: ry - rowH / 2, w: boxW, h: rowH });
     });
     ctx2d.restore();

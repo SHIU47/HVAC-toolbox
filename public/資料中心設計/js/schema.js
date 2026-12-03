@@ -47,7 +47,10 @@ function validateDesign(data) {
 // v4：新增 floors 多樓層支援
 // v5（V1.2）：scene 新增 floorLoadLimitKnM2 / whitespacePowerDensityLimitKwM2（場地設計上限）
 // v6（V1.7）：pipe/cable_tray/busway 的 points[i] 支援選填 z (mm) 表升降高程；缺省等於整條 elevation
-const CURRENT_FORMAT_VERSION = 6;
+// v7（V1.8）：附件新增 hostId/hostT；extensions.equipmentTypes 與物件 typeId（選填）
+// v8（V1.9）：設備管口 nozzles（選填）、catalogRef 與 extensions.equipmentDefaults
+// v9（V1.9d）：高架地板 raised_floor / perf_tile / ramp / step 與設備 onRaisedFloor
+const CURRENT_FORMAT_VERSION = 9;
 const DEFAULT_FLOOR_LOAD_LIMIT_KN_M2 = 12;   // 與 scenes.js buildScene() 預設一致
 const DEFAULT_POWER_DENSITY_LIMIT_KW_M2 = 30; // 與 scenes.js buildScene() 預設一致
 
@@ -146,6 +149,7 @@ function _normalizeSceneLimits(scene) {
 function _normalizeSections(data) {
   if (!data.extensions) data.extensions = {};
   const ext = data.extensions;
+  if (ext.equipmentTypes && !Array.isArray(ext.equipmentTypes)) ext.equipmentTypes = [];
   if (!Array.isArray(ext.sections)) ext.sections = [];
   const c = data.cut;
   if (!ext.sections.length && c && c.p1 && c.p2 && !c.auto &&
@@ -168,6 +172,26 @@ function _normalizeMeta(meta) {
   if (typeof meta.createdAt !== 'string') meta.createdAt = new Date().toISOString();
   if (typeof meta.modifiedAt !== 'string') meta.modifiedAt = meta.createdAt;
   delete meta.thumbnail; // V1.1 以前會把縮圖存進檔案，V1.2 起只放在最近專案清單
+}
+
+function _normalizeNozzles(data) {
+  (data.objects || []).forEach(o => {
+    if (!o || o.nozzles === undefined) return;
+    if (!Array.isArray(o.nozzles)) { delete o.nozzles; return; }
+    if (typeof Nozzles !== 'undefined' && Nozzles.normalizeNozzle) {
+      o.nozzles = o.nozzles.map((nz, idx) => Nozzles.normalizeNozzle(nz, idx, { w: o.w, d: o.d, h: o.h }, o.type));
+    }
+  });
+}
+
+function _normalizePipingCriteria(data) {
+  if (!data.extensions || typeof data.extensions !== 'object') return;
+  if (data.extensions.pipingCriteria && typeof PipingLoops !== 'undefined' && PipingLoops.normalizeCriteria) {
+    data.extensions.pipingCriteria = PipingLoops.normalizeCriteria(data.extensions.pipingCriteria);
+  }
+  if (data.extensions.pipingDecisions !== undefined && !Array.isArray(data.extensions.pipingDecisions)) {
+    delete data.extensions.pipingDecisions;
+  }
 }
 
 function validateProject(data) {
@@ -198,6 +222,9 @@ function validateProject(data) {
     _normalizeFloors(data);
     _normalizeSections(data);
     _normalizeRoomPillarFloors(data);
+    _normalizeNozzles(data);
+    _normalizePipingCriteria(data);
+    _normalizeRaisedFloors(data);
     return { ok: true, errors: [], migrated, data };
   }
 
@@ -228,8 +255,31 @@ function validateProject(data) {
     _normalizeFloors(migrated);
     _normalizeSections(migrated);
     _normalizeRoomPillarFloors(migrated);
+    _normalizeRaisedFloors(migrated);
     return { ok: true, errors: [], migrated: true, data: migrated };
   }
 
   return { ok: false, errors: ['無法辨識的檔案格式'] };
+}
+
+function _normalizeRaisedFloors(data) {
+  (data.objects || []).forEach(o => {
+    if (!o) return;
+    if (o.type === 'raised_floor') {
+      if (typeof o.label !== 'string') o.label = '高架地板';
+      o.heightMm = (o.heightMm != null && isFinite(+o.heightMm) && +o.heightMm > 0) ? +o.heightMm : null;
+      o.gridMm = (o.gridMm != null && isFinite(+o.gridMm) && +o.gridMm > 0) ? +o.gridMm : null;
+      o.thicknessMm = (o.thicknessMm != null && isFinite(+o.thicknessMm) && +o.thicknessMm > 0) ? +o.thicknessMm : null;
+      if (Array.isArray(o.points)) {
+        o.points = o.points.filter(p => p && isFinite(+p.x) && isFinite(+p.y)).map(p => ({ x: +p.x, y: +p.y }));
+      }
+    } else if (o.type === 'perf_tile') {
+      o.openAreaPct = (o.openAreaPct != null && isFinite(+o.openAreaPct) && +o.openAreaPct >= 0) ? +o.openAreaPct : null;
+    } else if (o.type === 'ramp' || o.type === 'step') {
+      o.heightMm = (o.heightMm != null && isFinite(+o.heightMm) && +o.heightMm > 0) ? +o.heightMm : null;
+    }
+    if (o.onRaisedFloor !== undefined) {
+      o.onRaisedFloor = !!o.onRaisedFloor;
+    }
+  });
 }

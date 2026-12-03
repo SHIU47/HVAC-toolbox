@@ -7,7 +7,7 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win portable",
-    "test": "node tests/smoke-test.js && node tests/metrics-test.js && node tests/project-roundtrip-test.js && node tests/ifc-import-test.js && node tests/ifc-classify-test.js && node tests/schedule-export-test.js && node tests/mep-phase4-test.js",
+    "test": "node tests/smoke-test.js && node tests/metrics-test.js && node tests/project-roundtrip-test.js && node tests/ifc-import-test.js && node tests/ifc-classify-test.js && node tests/schedule-export-test.js && node tests/mep-phase4-test.js && node tests/nozzles-test.js && node tests/multi-hall-regression-test.js",
     "build:sea": "node tools/bundle.js && node --experimental-sea-config sea-config.json && node tools/compile_exe.js",
     "test:ifc-sample": "node tests/ifc-real-sample-test.js"
   },

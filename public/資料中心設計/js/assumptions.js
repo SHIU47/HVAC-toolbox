@@ -58,6 +58,8 @@ const ASSUMPTIONS = {
   mepPairSpacingMm:   { value: 400,  unit: 'mm',    label: '成對管線／母線預設中心間距', source: '⚠ 待確認（暫取 400 mm，請依管徑保溫與支架規範於選項列調整）' },
   rackRowMepOffsetMm: { value: 600,  unit: 'mm',    label: '沿機櫃排佈設預設垂直偏移距離', source: '⚠ 待確認（暫取 600 mm，對話框可依案場調整）' },
   rackRowMepOverhangMm: { value: 500, unit: 'mm',   label: '沿機櫃排佈設兩端預設延伸長度', source: '⚠ 待確認（暫取 500 mm，對話框可依案場調整）' },
+  mepOffsetClearanceMm: { value: 200, unit: 'mm',   label: '管線交叉避讓預設淨距', source: '⚠ 待確認（暫取 200 mm，對話框可由使用者輸入）' },
+  mepOffsetSlopeRunMm:  { value: 300, unit: 'mm',   label: '管線避讓兩側展開距離', source: '⚠ 待確認（暫取 300 mm，對話框可由使用者輸入）' },
 };
 
 // 取值捷徑：assume('rackDefaultKw') → 10

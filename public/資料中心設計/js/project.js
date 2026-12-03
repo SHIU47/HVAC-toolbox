@@ -92,6 +92,12 @@ function _buildProjectFile() {
       layers: App.getLayerState(),
       floors: st.floors,
       currentFloor: st.currentFloor,
+      equipmentTypes: st.extensions?.equipmentTypes || [],
+      customEquipTypes: typeof getCustomEquipTypes === 'function' ? getCustomEquipTypes() : [],
+      equipmentDefaults: typeof getAllUserTypeDefaults === 'function' ? getAllUserTypeDefaults() : {},
+      pipingCriteria: st.extensions?.pipingCriteria || null,
+      pipingLoops: st.extensions?.pipingLoops || [],
+      pipingDecisions: st.extensions?.pipingDecisions || [],
     },
   };
 }
@@ -201,7 +207,12 @@ function _applyProjectData(data, migrated) {
   if (typeof data.scene.whitespacePowerDensityLimitKwM2 === 'number') scene.whitespacePowerDensityLimitKwM2 = data.scene.whitespacePowerDensityLimitKwM2;
   // 圖層狀態要在第一次重繪前套用，否則隱藏的圖層會先畫出來
   App.setLayerState(data.extensions?.layers || {});
-  App.loadProjectData({ objects: data.objects, cut: data.cut, sections: data.extensions?.sections, activeSectionId: data.extensions?.activeSectionId });
+  if (data.extensions?.equipmentDefaults && typeof setUserTypeDefaults === 'function') {
+    Object.entries(data.extensions.equipmentDefaults).forEach(([t, v]) => {
+      if (v && typeof v === 'object') setUserTypeDefaults(t, v);
+    });
+  }
+  App.loadProjectData({ objects: data.objects, cut: data.cut, sections: data.extensions?.sections, activeSectionId: data.extensions?.activeSectionId, equipmentTypes: data.extensions?.equipmentTypes, customEquipTypes: data.extensions?.customEquipTypes });
   if (data.extensions?.floors) {
     const st = App.getState();
     // 專案一開啟一律回到 id 最小的樓層（使用者要求每次開檔都從 1F 開始）

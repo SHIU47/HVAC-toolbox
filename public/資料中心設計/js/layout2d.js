@@ -32,6 +32,23 @@ const App = (() => {
   // { categoryKey: { visible, locked } }，存進專案 JSON 的 extensions.layers
   let layerState = {};
   let _panelTab = 'prop'; // 右側面板目前分頁：'prop' | 'layers'
+  let _elevDisplayRef = 'SL'; // 高程顯示基準：'SL' (結構樓板) | 'FL' (高架地板完成面)
+  let _showSubfloorPipes = true;
+  function _isSubfloorPipe(o) {
+    if (!o || o.type !== 'pipe') return false;
+    if (o.routingLayer === 'subfloor') return true;
+    if (typeof getRaisedFloorAt !== 'function' || !Array.isArray(o.points) || !o.points.length) return false;
+    const rf = getRaisedFloorAt({ x: o.points[0].x, y: o.points[0].y, floor: o.floor }, state.objects);
+    if (!rf || !(rf.heightMm > 0)) return false;
+    const z0 = o.points[0].z != null ? o.points[0].z : (o.elevation ?? 2400);
+    return z0 < rf.heightMm;
+  }
+  function _rfOffsetForElev(obj) {
+    if (!obj || typeof getRaisedFloorAt !== 'function') return 0;
+    const pt = (Array.isArray(obj.points) && obj.points.length) ? { x: obj.points[0].x, y: obj.points[0].y, floor: obj.floor } : obj;
+    const rf = getRaisedFloorAt(pt, state.objects);
+    return (rf && rf.heightMm > 0) ? rf.heightMm : 0;
+  }
   function _isLayerVisible(type) {
     const cat = getObjDef(type)?.category || 'mechanical';
     return layerState[cat]?.visible !== false;
@@ -103,6 +120,7 @@ const App = (() => {
   let _pipeHoverPt = null;    // 滑鼠移動時的即時預覽節點
   let _pipeLenInput = '';     // CAD 動態長度輸入緩衝（例如 "5000"）
   let _formatBrushSrc = null; // 格式刷來源物件（V1.7 Phase 2）
+  let _rfPickTargetId = null; // 點選房間／貨櫃邊框套用至高架地板（V1.9d）
 
   // ── 繪圖效能：RAF 節流，避免 mousemove 連續觸發重複重繪 ──
   let _rafPending = false;
@@ -254,6 +272,7 @@ const App = (() => {
 
   // ── 工具選擇 ─────────────────────────────────────
   function setTool(t) {
+    state.activeEquipTypeId = null;
     state.tool = (state.tool === t) ? null : t;
     if (state.tool !== 'measure') _measure = null;
     if (state.tool !== 'dim') _dimDraft = null;
@@ -274,10 +293,31 @@ const App = (() => {
     _selectObj(null);
   }
 
+  function setEquipTypeTool(typeId) {
+    const t = typeof EquipTypes !== 'undefined' ? EquipTypes.getTypeById(typeId) : null;
+    if (!t) return;
+    setTool(null);
+    state.tool = t.category;
+    state.activeEquipTypeId = t.id;
+    MepDraw.renderOptionsBar(state.tool);
+    document.querySelectorAll('.tool-btn[data-tool-action]').forEach(btn => btn.classList.remove('active'));
+    Library.syncActive(state.tool);
+    Library.render();
+    canvas2d.style.cursor = 'crosshair';
+    document.getElementById('status-tool').textContent = `放置型號：${t.code} ${t.name}`;
+  }
+
   // ── 建立左側設備庫（分類 / 搜尋 / 最愛 / 最近使用 / 拖放） ─────────
   function _buildToolbar() {
     const sidebar = document.getElementById('sidebar-left');
     sidebar.innerHTML = `
+      <div style="padding:6px 8px 2px;display:flex;flex-direction:column;gap:4px;">
+        <button id="btn-open-equip-schedule" onclick="EquipTypes.open()"
+          title="一次編輯全部設備的預設長寬高、容量與耗電，或新增自訂設備"
+          style="width:100%;padding:5px 8px;background:rgba(255,255,255,0.04);color:#cbd5e1;border:1px solid rgba(255,255,255,0.12);border-radius:6px;cursor:pointer;font-size:12px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:6px;">
+          <i class="ph ph-sliders"></i> 設備預設規格
+        </button>
+      </div>
       <div class="lib-mode-row">
         <button class="tool-btn active" data-tool-action="select"
           onclick="App.setTool(null)" data-tip="選取 (S)">
@@ -312,10 +352,6 @@ const App = (() => {
         <button class="tool-btn" data-tool-action="templates" onclick="Templates.open()" data-tip="快速配置範本">
           <i class="ph ph-magic-wand"></i>
           <span class="tool-label" data-i18n="toolbar.templates">範本</span>
-        </button>
-        <button class="tool-btn" data-tool-action="ailayout" onclick="AILayout.open()" data-tip="AI Layout 自動配置">
-          <i class="ph ph-sparkle"></i>
-          <span class="tool-label" data-i18n="toolbar.aiLayout">AI配置</span>
         </button>
       </div>
 
@@ -585,6 +621,9 @@ const App = (() => {
             x: Math.round(nx),
             y: Math.round(ny),
             rot: ((Math.round(Math.atan2(dy, dx) * 180 / Math.PI) % 360) + 360) % 360,
+            segIdx: s,
+            u,
+            elevAt: typeof lineElevAt === 'function' ? lineElevAt(t, s, u) : t.elevation,
             target: t
           };
         }
@@ -633,8 +672,8 @@ const App = (() => {
   // 3: 通道隔間 hot_contain（需要疊在設備上才看得清楚）
   // 4: 標註 dim / note（永遠在最上層）
   const SORT_PRIORITY = {
-    room: 0, zone: 0,
-    container20: 1, container40: 1,
+    room: 0, zone: 0, raised_floor: 0,
+    container20: 1, container40: 1, perf_tile: 1, ramp: 1, step: 1,
     hot_contain: 3,
     dim: 4, note: 4,
   };
@@ -727,13 +766,45 @@ const App = (() => {
       const isSel   = isSelected(o.id);
       const isHover = (sameId(o.id, hoverObjId) && !isSel);
       drawObject(ctx2d, o, zoom, isSel, isHover);
+      if (typeof Nozzles !== 'undefined') {
+        const nozs = Nozzles.getEffectiveNozzles(o);
+        if (nozs.length) {
+          const rPx = Math.max(3, Math.min(6, 55 * zoom));
+          nozs.forEach(nz => {
+            const p = Nozzles.nozzleWorldPos(o, nz);
+            const { x: sx, y: sy } = worldToScreen(p.x, p.y);
+            ctx2d.save();
+            ctx2d.beginPath();
+            ctx2d.arc(sx, sy, rPx, 0, Math.PI * 2);
+            ctx2d.fillStyle = nz.flowDir === 'in' ? '#38bdf8' : (nz.flowDir === 'out' ? '#f87171' : '#fbbf24');
+            ctx2d.fill();
+            ctx2d.lineWidth = 1.2;
+            ctx2d.strokeStyle = '#0f172a';
+            ctx2d.stroke();
+            if (p.dirX || p.dirY) {
+              ctx2d.beginPath();
+              ctx2d.moveTo(sx, sy);
+              ctx2d.lineTo(sx + p.dirX * (rPx + 5), sy + p.dirY * (rPx + 5));
+              ctx2d.strokeStyle = ctx2d.fillStyle;
+              ctx2d.lineWidth = 1.6;
+              ctx2d.stroke();
+            }
+            ctx2d.restore();
+          });
+        }
+      }
     });
 
     // ── 管路繪製（折線多段，不走 drawObject） ───────────
     const PIPE_COLORS = {
       chws: '#4fa3cb', chwr: '#ef8773', cdws: '#34d399', cdwr: '#e0b97f',
+      tcs_s: '#06b6d4', tcs_r: '#f43f5e',
+      htfw_s: '#fb923c', htfw_r: '#f97316',
+      mtfw_s: '#60a5fa', mtfw_r: '#3b82f6',
       cable: '#a78bfa', power: '#e0b97f', gas: '#86efac', other: '#cccccc',
     };
+    const _elevBounds = (typeof ElevEdit !== 'undefined') ? ElevEdit.getFloorElevBounds(state.objects.filter(o => o.floor == null || String(o.floor) === String(state.currentFloor))) : { min: 2000, max: 3500 };
+    const _useElevColor = (typeof ElevEdit !== 'undefined') && ElevEdit.getViewState().colorByElev;
     state.objects.forEach(o => {
       if (o.type !== 'pipe') return;
       if (!_isLayerVisible(o.type)) return;
@@ -741,14 +812,19 @@ const App = (() => {
       const onCurrentFloor = (o.floor == null) || (String(o.floor) === String(state.currentFloor));
       if (!onCurrentFloor) return;
       if (!Array.isArray(o.points) || o.points.length < 2) return;
+      const isSubfloor = _isSubfloorPipe(o);
+      if (isSubfloor && !_showSubfloorPipes) return;
 
       const isSel = isSelected(o.id);
       const isHov = sameId(o.id, hoverObjId) && !isSel;
-      const color = PIPE_COLORS[o.pipeType] || '#22d3ee';
+      const inRange = (typeof ElevEdit === 'undefined') || ElevEdit.isInViewRange(o);
+      const startZ = typeof lineElevRange === 'function' ? lineElevRange(o).start : (o.elevation ?? 2400);
+      const color = _useElevColor ? ElevEdit.elevColor(startZ, _elevBounds.min, _elevBounds.max) : (PIPE_COLORS[o.pipeType] || '#22d3ee');
       const lw = (o.lineWidth || 3) * (isSel ? 1.6 : isHov ? 1.3 : 1);
       const diamPx = (o.diamMm || 100) * zoom;
 
       ctx2d.save();
+      if (!inRange) ctx2d.globalAlpha = 0.15;
       ctx2d.lineJoin = 'round';
       ctx2d.lineCap = 'round';
       const tracePipe = () => {
@@ -760,11 +836,13 @@ const App = (() => {
       };
 
       if (diamPx >= 4) {
-        // 雙線實徑顯示（外管壁＋內填＋中心線）
+        // 雙線實徑顯示（外管壁＋內填＋中心線；地板下管線改虛線）
         ctx2d.strokeStyle = isSel ? '#ffffff' : color;
         ctx2d.lineWidth = diamPx;
+        if (isSubfloor) ctx2d.setLineDash([8, 6]);
         tracePipe();
         ctx2d.stroke();
+        ctx2d.setLineDash([]);
 
         ctx2d.strokeStyle = '#181a1c';
         ctx2d.lineWidth = Math.max(1.5, diamPx - 2.4);
@@ -782,7 +860,7 @@ const App = (() => {
       } else {
         ctx2d.strokeStyle = isSel ? '#ffffff' : color;
         ctx2d.lineWidth = Math.max(2, lw);
-        if (isSel) ctx2d.setLineDash([8, 4]);
+        if (isSel || isSubfloor) ctx2d.setLineDash([8, 5]);
         tracePipe();
         ctx2d.stroke();
         ctx2d.setLineDash([]);
@@ -790,33 +868,19 @@ const App = (() => {
 
       // 節點圓點與升降符號
       ctx2d.fillStyle = isSel ? '#ffffff' : color;
-      o.points.forEach((p, idx) => {
+      o.points.forEach(p => {
         const px = p.x * zoom, py = p.y * zoom;
         ctx2d.beginPath();
         ctx2d.arc(px, py, Math.max(2.5, lw * 0.8), 0, Math.PI * 2);
         ctx2d.fill();
-        if (idx > 0 && typeof p.z === 'number') {
-          const prevZ = typeof o.points[idx - 1].z === 'number' ? o.points[idx - 1].z : (o.elevation ?? 2400);
-          if (Math.abs(p.z - prevZ) > 1) {
-            const up = p.z > prevZ;
-            ctx2d.save();
-            ctx2d.strokeStyle = '#ffffff';
-            ctx2d.lineWidth = 1.4;
-            ctx2d.beginPath();
-            ctx2d.arc(px, py, 7, 0, Math.PI * 2);
-            ctx2d.stroke();
-            ctx2d.fillStyle = '#ffffff';
-            ctx2d.font = 'bold 10px sans-serif';
-            ctx2d.textAlign = 'center';
-            ctx2d.fillText(`${up ? '↑' : '↓'}${(p.z / 1000).toFixed(2)}m`, px, py - 9);
-            ctx2d.restore();
-          }
-        }
       });
 
       // 標籤（短段顯示中點；長段超過 180px 沿線重複）
       if (zoom > 0.3) {
-        const elevM = ((o.elevation ?? 2400) / 1000).toFixed(2);
+        const er = typeof lineElevRange === 'function' ? lineElevRange(o) : { start: o.elevation ?? 2400, min: o.elevation ?? 2400, max: o.elevation ?? 2400, hasRiser: false };
+        const elevM = er.hasRiser
+          ? `${(er.min / 1000).toFixed(2)}~${(er.max / 1000).toFixed(2)}`
+          : (er.start / 1000).toFixed(2);
         const tag = `${o.label || ''} Ø${o.diamMm} ▽${elevM}m`;
         ctx2d.save();
         ctx2d.font = 'bold 11px sans-serif';
@@ -860,36 +924,48 @@ const App = (() => {
       const onCurrentFloor = (o.floor == null) || (String(o.floor) === String(state.currentFloor));
       if (!onCurrentFloor) return;
       if (!Array.isArray(o.points) || o.points.length < 2) return;
+      const isSubfloor = _isSubfloorPipe(o);
+      if (isSubfloor && !_showSubfloorPipes) return;
 
       const isBus = o.type === 'busway';
       const isDuct = o.type === 'duct';
       const isSel = isSelected(o.id);
       const isHov = sameId(o.id, hoverObjId) && !isSel;
-      const color = isDuct ? (DUCT_COLORS[o.ductSystem] || '#38bdf8') : isBus ? (BUS_COLORS[o.busSystem] || '#eab308') : (TRAY_COLORS[o.traySystem] || '#f97316');
+      const inRange = (typeof ElevEdit === 'undefined') || ElevEdit.isInViewRange(o);
+      const startZ = typeof lineElevRange === 'function' ? lineElevRange(o).start : (o.elevation ?? 2700);
+      const baseColor = isDuct ? (DUCT_COLORS[o.ductSystem] || '#38bdf8') : isBus ? (BUS_COLORS[o.busSystem] || '#eab308') : (TRAY_COLORS[o.traySystem] || '#f97316');
+      const color = _useElevColor ? ElevEdit.elevColor(startZ, _elevBounds.min, _elevBounds.max) : baseColor;
       const ductW = isDuct ? (o.shape === 'round' ? (o.diamMm || 400) : (o.widthMm || 800)) : 0;
       const halfW = ((isDuct ? ductW : (o.widthMm || (isBus ? 200 : 600))) / 2) * zoom;
 
       ctx2d.save();
-      // 1. 計算含轉彎斜接 (Miter Elbow) 的左右邊界點群
+      if (!inRange) ctx2d.globalAlpha = 0.15;
+      // 1. 計算含轉彎斜接 (Miter Elbow) 的左右邊界點群（忽略同 XY 的垂直立管重複節點，避免 2D 變形）
+      const pts2d = [];
+      for (const p of o.points) {
+        const prev = pts2d[pts2d.length - 1];
+        if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) >= 1) pts2d.push(p);
+      }
+      if (pts2d.length < 2) { ctx2d.restore(); return; }
       const leftPts = [], rightPts = [];
-      const nPts = o.points.length;
+      const nPts = pts2d.length;
       for (let i = 0; i < nPts; i++) {
-        const p = o.points[i];
+        const p = pts2d[i];
         const px = p.x * zoom, py = p.y * zoom;
         if (i === 0) {
-          const b = o.points[1];
+          const b = pts2d[1];
           const dx = b.x - p.x, dy = b.y - p.y, len = Math.hypot(dx, dy) || 1;
           const nx = (-dy / len) * halfW, ny = (dx / len) * halfW;
           leftPts.push({ x: px + nx, y: py + ny });
           rightPts.push({ x: px - nx, y: py - ny });
         } else if (i === nPts - 1) {
-          const a = o.points[i - 1];
+          const a = pts2d[i - 1];
           const dx = p.x - a.x, dy = p.y - a.y, len = Math.hypot(dx, dy) || 1;
           const nx = (-dy / len) * halfW, ny = (dx / len) * halfW;
           leftPts.push({ x: px + nx, y: py + ny });
           rightPts.push({ x: px - nx, y: py - ny });
         } else {
-          const a = o.points[i - 1], b = o.points[i + 1];
+          const a = pts2d[i - 1], b = pts2d[i + 1];
           const d1x = p.x - a.x, d1y = p.y - a.y, l1 = Math.hypot(d1x, d1y) || 1;
           const d2x = b.x - p.x, d2y = b.y - p.y, l2 = Math.hypot(d2x, d2y) || 1;
           const n1x = -d1y / l1, n1y = d1x / l1;
@@ -967,7 +1043,7 @@ const App = (() => {
         ctx2d.globalAlpha = isSel ? 0.85 : 0.55;
         ctx2d.lineWidth = 1;
         for (let i = 0; i < nPts - 1; i++) {
-          const a = o.points[i], b = o.points[i + 1];
+          const a = pts2d[i], b = pts2d[i + 1];
           const ax = a.x * zoom, ay = a.y * zoom;
           const bx = b.x * zoom, by = b.y * zoom;
           const dx = bx - ax, dy = by - ay;
@@ -994,7 +1070,10 @@ const App = (() => {
       if (zoom > 0.25) {
         const mx = (o.points[0].x + o.points[1].x) / 2 * zoom;
         const my = (o.points[0].y + o.points[1].y) / 2 * zoom;
-        const elevTxt = o.elevation != null ? ` +${(o.elevation / 1000).toFixed(1)}m` : '';
+        const er = typeof lineElevRange === 'function' ? lineElevRange(o) : { start: o.elevation, min: o.elevation, max: o.elevation, hasRiser: false };
+        const elevTxt = er.hasRiser
+          ? ` +${(er.min / 1000).toFixed(1)}~${(er.max / 1000).toFixed(1)}m`
+          : (er.start != null ? ` +${(er.start / 1000).toFixed(1)}m` : '');
         const tag = isDuct
           ? `${o.label || 'DUCT'} ${o.shape === 'round' ? `Ø${o.diamMm || 400}` : `${o.widthMm || 800}×${o.h || 400}`}${elevTxt}`
           : isBus
@@ -1269,7 +1348,13 @@ const App = (() => {
       const ch = canvas2d.clientHeight || canvas2d.height;
       const floorObjs = state.objects.filter(o => o.floor == null || String(o.floor) === String(state.currentFloor));
       MepDraw.drawLegend(ctx2d, cw, ch, floorObjs);
+      if (typeof ElevEdit !== 'undefined') {
+        const eb = ElevEdit.getFloorElevBounds(floorObjs);
+        ElevEdit.drawElevColorLegend(ctx2d, cw, ch, eb.min, eb.max);
+        ElevEdit.renderGripPopover();
+      }
     }
+    _renderViewRangeHud();
 
     _drawMinimap();
 
@@ -1745,14 +1830,25 @@ const App = (() => {
       backdrop-filter: blur(8px);
     `;
 
-    const rows = warnings.map((w, i) => `
+    const rows = warnings.map((w, i) => {
+      const canOffset = w.code === 'pipe-clash' && Array.isArray(w.objIds) && w.objIds.length === 2
+        && String(w.objIds[0]) !== String(w.objIds[1])
+        && typeof ElevEdit !== 'undefined'
+        && ElevEdit.isLine(findObject(w.objIds[0])) && ElevEdit.isLine(findObject(w.objIds[1]));
+      const offBtn = canOffset
+        ? `<button onclick="document.getElementById('warn-modal')?.remove(); App.crossoverOffsetDialog('${w.objIds[0]}','${w.objIds[1]}')"
+             style="padding:4px 10px;background:#297aa0;color:#fff;border:1px solid #3994bc;border-radius:6px;font-size:11px;cursor:pointer;flex-shrink:0;">避讓…</button>`
+        : '';
+      return `
       <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid rgba(255,255,255,0.06);">
         <i class="ph-fill ${w.severity === 'error' ? 'ph-x-circle' : 'ph-warning-circle'}"
           style="color:${w.severity === 'error' ? '#ef8773' : '#e0b97f'};font-size:18px;flex-shrink:0;"></i>
         <span style="flex:1;font-size:12px;color:#d6d6d6;">${w.message}</span>
+        ${offBtn}
         <button onclick="App.jumpToWarning(${i})"
           style="padding:4px 10px;background:#2a2b2c;color:#8cc4de;border:1px solid #3c3d3e;border-radius:6px;font-size:11px;cursor:pointer;flex-shrink:0;">檢視</button>
-      </div>`).join('');
+      </div>`;
+    }).join('');
 
     modal.innerHTML = `
       <div class="glass-panel" style="width:100%;max-width:560px;max-height:70vh;display:flex;flex-direction:column;
@@ -2160,7 +2256,13 @@ const App = (() => {
             obj.name = `房間-${String(sameType+1).padStart(2,'0')}`;
           }
         }
-        state.objects.push(obj);
+        if (obj && state.activeEquipTypeId && typeof EquipTypes !== 'undefined') {
+        const eqType = EquipTypes.getTypeById(state.activeEquipTypeId);
+        if (eqType && eqType.category === obj.type) {
+          EquipTypes.applyTypeToObject(obj, eqType, true);
+        }
+      }
+      state.objects.push(obj);
         _selectObj(obj.id);
         _redraw();
         return;
@@ -2219,13 +2321,24 @@ const App = (() => {
         if (state.tool === 'valve') {
           obj.pipeType = bestSnap.target.pipeType || obj.pipeType;
           obj.diamMm = bestSnap.target.diamMm || obj.diamMm;
-          obj.elevation = bestSnap.target.elevation != null ? bestSnap.target.elevation : _defaultPipeElevation(obj.pipeType);
+          obj.elevation = bestSnap.elevAt != null ? bestSnap.elevAt : _defaultPipeElevation(obj.pipeType);
+          obj.hostId = String(bestSnap.target.id);
+          obj.hostT = typeof ElevEdit !== 'undefined' ? ElevEdit.computeHostT(bestSnap.target, obj.x, obj.y) : 0.5;
           Toast.show(`已吸附至管線 ${bestSnap.target.label || ''}`, 'success');
         } else {
           obj.busSystem = bestSnap.target.busSystem || 'feed_a';
-          obj.elevation = Math.max(0, (bestSnap.target.elevation ?? 2800) - (obj.h || 350));
+          const busElev = bestSnap.elevAt != null ? bestSnap.elevAt : (bestSnap.target.elevation ?? 2800);
+          obj.elevation = Math.max(0, busElev - (obj.h || 350));
+          obj.hostId = String(bestSnap.target.id);
+          obj.hostT = typeof ElevEdit !== 'undefined' ? ElevEdit.computeHostT(bestSnap.target, obj.x, obj.y) : 0.5;
           obj.label = `TAP-${String(sameType + 1).padStart(2, '0')}`;
           Toast.show(`已吸附至 ${bestSnap.target.label || 'Busway'}`, 'success');
+        }
+      }
+      if (obj && state.activeEquipTypeId && typeof EquipTypes !== 'undefined') {
+        const eqType = EquipTypes.getTypeById(state.activeEquipTypeId);
+        if (eqType && eqType.category === obj.type) {
+          EquipTypes.applyTypeToObject(obj, eqType, true);
         }
       }
       state.objects.push(obj);
@@ -2239,6 +2352,48 @@ const App = (() => {
 
     // dim 物件端點拖曳與 MEP 夾點／格式刷：選取模式下優先觸發
     if (!state.tool) {
+      if (_rfPickTargetId) {
+        const cur = String(state.currentFloor);
+        const candidates = state.objects.filter(r =>
+          r && (r.type === 'room' || r.type === 'container20' || r.type === 'container40') &&
+          (r.floor == null || String(r.floor) === cur)
+        );
+        const tol = Math.max(200, 14 / zoom);
+        let bestBorder = null, bestBorderDist = Infinity;
+        let bestInside = null, bestInsideArea = Infinity;
+        for (const r of candidates) {
+          const rad = -(r.rot || 0) * Math.PI / 180;
+          const dx = w.x - r.x, dy = w.y - r.y;
+          const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+          const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+          const hw = (r.w || 0) / 2, hd = (r.d || 0) / 2;
+          if (Math.abs(lx) <= hw + tol && Math.abs(ly) <= hd + tol) {
+            const distEdge = Math.min(Math.abs(Math.abs(lx) - hw), Math.abs(Math.abs(ly) - hd));
+            if (distEdge <= tol && distEdge < bestBorderDist) {
+              bestBorderDist = distEdge;
+              bestBorder = r;
+            }
+            if (Math.abs(lx) <= hw && Math.abs(ly) <= hd) {
+              const area = (r.w || 0) * (r.d || 0);
+              if (area < bestInsideArea) { bestInsideArea = area; bestInside = r; }
+            }
+          }
+        }
+        const hitTarget = bestBorder || bestInside;
+        const rfId = _rfPickTargetId;
+        _rfPickTargetId = null;
+        canvas2d.style.cursor = 'default';
+        if (hitTarget) {
+          App.alignRaisedFloorToRoom(rfId, hitTarget.id);
+          _selectObj(rfId);
+          Toast.show(`已套用「${hitTarget.name || hitTarget.label || hitTarget.type}」範圍`, 'success');
+        } else {
+          Toast.show('未點到房間或貨櫃，已取消套用', 'info');
+        }
+        _buildPropPanel();
+        _redraw();
+        return;
+      }
       if (_formatBrushSrc) {
         const target = _hitTest(w.x, w.y);
         if (target && typeof MepDraw !== 'undefined' && MepDraw.copyStyle(_formatBrushSrc, target)) {
@@ -2251,6 +2406,23 @@ const App = (() => {
           return;
         }
         _formatBrushSrc = null;
+        canvas2d.style.cursor = 'default';
+      }
+      // V1.8 Phase 2：對齊高程到參考線模式
+      if (typeof ElevEdit !== 'undefined' && ElevEdit.getAlignPending()) {
+        const pend = ElevEdit.getAlignPending();
+        const refHit = _hitTest(w.x, w.y);
+        if (refHit && ElevEdit.isLine(refHit)) {
+          const tObjs = pend.targetIds.map(findObject).filter(Boolean);
+          const n = ElevEdit.alignLinesElevationTo(tObjs, refHit, pend);
+          ElevEdit.cancelAlignPick();
+          canvas2d.style.cursor = 'default';
+          if (n > 0 && typeof Toast !== 'undefined') Toast.show(`已將 ${n} 條線對齊至 ${refHit.label || refHit.type}`, 'success');
+          _redraw();
+          if (activeTab === 't3') Render3D.build();
+          return;
+        }
+        ElevEdit.cancelAlignPick();
         canvas2d.style.cursor = 'default';
       }
       const selIds = getSelectedIds();
@@ -2287,6 +2459,7 @@ const App = (() => {
 
     // 選取 / 拖移物件
     const hit = _hitTest(w.x, w.y);
+    if (typeof ElevEdit !== 'undefined') ElevEdit.setActiveGrip(null);
     if (hit) {
       if (e.shiftKey || e.ctrlKey) {
         // Shift/Ctrl 點擊：切換選取（不開始拖曳，避免誤觸移動）
@@ -2648,14 +2821,22 @@ const App = (() => {
           if (obj.type === 'valve') {
             obj.pipeType = inlineDragSnap.target.pipeType || obj.pipeType;
             obj.diamMm = inlineDragSnap.target.diamMm || obj.diamMm;
-            obj.elevation = inlineDragSnap.target.elevation != null ? inlineDragSnap.target.elevation : _defaultPipeElevation(obj.pipeType);
+            obj.elevation = inlineDragSnap.elevAt != null ? inlineDragSnap.elevAt : _defaultPipeElevation(obj.pipeType);
+            obj.hostId = String(inlineDragSnap.target.id);
+            obj.hostT = typeof ElevEdit !== 'undefined' ? ElevEdit.computeHostT(inlineDragSnap.target, obj.x, obj.y) : 0.5;
           } else if (obj.type === 'busway_tap') {
-            obj.elevation = Math.max(0, (inlineDragSnap.target.elevation ?? 2800) - (obj.h || 350));
+            const busElev = inlineDragSnap.elevAt != null ? inlineDragSnap.elevAt : (inlineDragSnap.target.elevation ?? 2800);
+            obj.elevation = Math.max(0, busElev - (obj.h || 350));
+            obj.hostId = String(inlineDragSnap.target.id);
+            obj.hostT = typeof ElevEdit !== 'undefined' ? ElevEdit.computeHostT(inlineDragSnap.target, obj.x, obj.y) : 0.5;
           }
+        } else if (obj.hostId != null && (obj.type === 'valve' || obj.type === 'busway_tap')) {
+          delete obj.hostId;
+          delete obj.hostT;
         }
 
-        // 若拖曳物件為管路、電纜橋架或 Busway，同步平移所有節點點位
-        if ((obj.type === 'pipe' || obj.type === 'cable_tray' || obj.type === 'busway') && Array.isArray(obj.points)) {
+        // 若拖曳物件為管路、電纜橋架、Busway 或風管，同步平移所有節點點位
+        if ((obj.type === 'pipe' || obj.type === 'cable_tray' || obj.type === 'busway' || obj.type === 'duct') && Array.isArray(obj.points)) {
           obj.points.forEach(p => { p.x += dx; p.y += dy; });
         }
 
@@ -2758,7 +2939,13 @@ const App = (() => {
           History.pushSnapshot('create-dim');
           const rot = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180 / Math.PI + 360) % 360;
           const obj = createObject('dim', (p1.x + p2.x) / 2, (p1.y + p2.y) / 2, { w: length, rot });
-          state.objects.push(obj);
+          if (obj && state.activeEquipTypeId && typeof EquipTypes !== 'undefined') {
+        const eqType = EquipTypes.getTypeById(state.activeEquipTypeId);
+        if (eqType && eqType.category === obj.type) {
+          EquipTypes.applyTypeToObject(obj, eqType, true);
+        }
+      }
+      state.objects.push(obj);
           setTool(null); // 畫完一條標註線退回選取模式；setTool 內部會清空選取，必須先呼叫再選取新物件
           _selectObj(obj.id);
           _redraw();
@@ -2814,6 +3001,10 @@ const App = (() => {
       _redraw();
     }
 
+    if (_dragMutated && _draggingObjId && typeof ElevEdit !== 'undefined') {
+      const dObj = findObject(_draggingObjId);
+      if (dObj && ElevEdit.isLine(dObj)) ElevEdit.syncHostedAccessories([dObj.id], false);
+    }
     isDragObj = false;
     isPanning = false;
     dragStartW = null;
@@ -3095,6 +3286,18 @@ const App = (() => {
       )) {
         html += item('ph-rows', '沿這排佈設…', 'App.layoutAlongRacksDialog()');
       }
+      if (typeof ElevEdit !== 'undefined' && ids.some(id => ElevEdit.isLine(findObject(id)))) {
+        html += divider;
+        html += item('ph-arrows-vertical', '上移／下移高程…', 'App.shiftElevationDialog()');
+        html += item('ph-align-center-vertical', '對齊高程到…', 'App.alignElevationDialog()');
+        if (ids.length === 1 && ElevEdit.isLine(first)) {
+          html += item('ph-selection-all', '選取同高程的線', `App.selectSameElevation('${first.id}')`);
+          const crossOther = state.objects.find(o => ElevEdit.isLine(o) && String(o.id) !== String(first.id) && ElevEdit.findCrossing(first, o));
+          if (crossOther) {
+            html += item('ph-arrow-bend-right-up', '上翻／下翻避讓…', `App.crossoverOffsetDialog('${first.id}','${crossOther.id}')`);
+          }
+        }
+      }
       html += divider;
       html += item('ph-arrow-line-up', '移到最前', 'App.bringToFront()');
       html += item('ph-arrow-line-down', '移到最後', 'App.sendToBack()');
@@ -3289,6 +3492,7 @@ const App = (() => {
     }
 
     if (e.key === 'Escape') {
+      if (_rfPickTargetId) { _rfPickTargetId = null; canvas2d.style.cursor = 'default'; _buildPropPanel(); _redraw(); return; }
       if (_formatBrushSrc) { _formatBrushSrc = null; canvas2d.style.cursor = 'default'; _redraw(); return; }
       if (typeof MepDraw !== 'undefined' && MepDraw.getLenInput().length > 0) { MepDraw.setLenInput(''); _redraw(); return; }
       // 若在畫管路中途，Escape 只取消草稿，不退出工具
@@ -3301,6 +3505,16 @@ const App = (() => {
     if (e.key === 'F7') { e.preventDefault(); toggleGrid(); return; }
     if (e.key === 'F8') { e.preventDefault(); toggleOrtho(); return; }
     if (e.key === 'F9') { e.preventDefault(); toggleSnap(); return; }
+    if ((e.key === 'PageUp' || e.key === 'PageDown') && typeof ElevEdit !== 'undefined' && ElevEdit.getActiveGrip()) {
+      e.preventDefault();
+      const stepMm = (e.shiftKey ? 10 : 100) * (e.key === 'PageUp' ? 1 : -1);
+      if (ElevEdit.stepActiveGripElev(stepMm)) {
+        _redraw();
+        _buildPropPanel();
+        if (activeTab === 't3') Render3D.build();
+      }
+      return;
+    }
     if (e.key === 'F10') { e.preventDefault(); togglePolar(); return; }
     if (e.key === 'Enter') {
       if (mepDraft && mepDraft.points.length >= 1) {
@@ -3385,6 +3599,7 @@ const App = (() => {
 
       // 管路／電纜橋架／Busway／風管：對折線每一段做點到線段距離判斷
       if ((o.type === 'pipe' || o.type === 'cable_tray' || o.type === 'busway' || o.type === 'duct') && Array.isArray(o.points) && o.points.length >= 2) {
+        if (typeof ElevEdit !== 'undefined' && !ElevEdit.isInViewRange(o)) continue;
         const clickR = (o.type === 'cable_tray' || o.type === 'busway' || o.type === 'duct')
           ? Math.max(((o.type === 'duct' && o.shape === 'round' ? (o.diamMm || 400) : (o.widthMm || (o.type === 'busway' ? 200 : o.type === 'duct' ? 800 : 600)))) / 2, 10 / zoom)
           : Math.max(8, (o.lineWidth || 3) * 2) / zoom;
@@ -3537,10 +3752,46 @@ const App = (() => {
           </div>`;
       }).join('');
 
+    const elevHtml = (typeof ElevEdit !== 'undefined') ? (() => {
+      const vs = ElevEdit.getViewState();
+      return `<div class="prop-group">
+        <div class="prop-group-title"><i class="ph ph-arrows-vertical"></i> 高程顯示與預設層</div>
+        <label class="prop-row" style="justify-content:space-between;cursor:pointer;">
+          <span class="prop-label">顯示節點高程 (▽)</span>
+          <input type="checkbox" ${vs.showNodeElev ? 'checked' : ''} onchange="App.toggleElevViewOpt('showNodeElev', this.checked)">
+        </label>
+        <label class="prop-row" style="justify-content:space-between;cursor:pointer;">
+          <span class="prop-label">依高程著色</span>
+          <input type="checkbox" ${vs.colorByElev ? 'checked' : ''} onchange="App.toggleElevViewOpt('colorByElev', this.checked)">
+        </label>
+        <button onclick="App.editElevPresetsDialog()" class="panel-link-btn"><i class="ph ph-sliders"></i> 設定高程預設層…</button>
+      </div>`;
+    })() : '';
+
+    const pedHtml = (typeof Render3D !== 'undefined' && Render3D.getShowPedestals) ? `
+      <div class="prop-group">
+        <div class="prop-group-title"><i class="ph ph-grid-four"></i> 高架地板</div>
+        <label class="prop-row" style="justify-content:space-between;cursor:pointer;">
+          <span class="prop-label">3D 顯示基座（示意）</span>
+          <input type="checkbox" ${Render3D.getShowPedestals() ? 'checked' : ''} onchange="App.toggleShowPedestals(this.checked)">
+        </label>
+        <label class="prop-row" style="justify-content:space-between;cursor:pointer;">
+          <span class="prop-label">顯示地板下管線</span>
+          <input type="checkbox" ${_showSubfloorPipes ? 'checked' : ''} onchange="App.setShowSubfloorPipes(this.checked)">
+        </label>
+        <div class="prop-row" style="justify-content:space-between;">
+          <span class="prop-label">高程基準</span>
+          <select class="prop-select" style="width:auto;" onchange="App.setElevDisplayRef(this.value)">
+            <option value="SL" ${_elevDisplayRef === 'SL' ? 'selected' : ''}>SL (結構樓板)</option>
+            <option value="FL" ${_elevDisplayRef === 'FL' ? 'selected' : ''}>FL (完成面)</option>
+          </select>
+        </div>
+      </div>` : '';
+
     panel.innerHTML = `<div class="prop-group">
       <div class="prop-group-title">依分類顯示/鎖定</div>
       ${rows || '<p class="empty-hint">目前場景沒有物件</p>'}
-    </div>`;
+    </div>${pedHtml}${elevHtml}`;
   }
 
   /** 產生右側面板的「樓層管理」HTML */
@@ -3814,6 +4065,28 @@ const App = (() => {
     titleEl.textContent = def ? def.label : obj.type;
 
     let html = '';
+    if (typeof EquipTypes !== 'undefined') {
+      const catTypes = EquipTypes.getTypesForCategory(obj.type);
+      if (catTypes.length || obj.typeId) {
+        const modified = obj.typeId && EquipTypes.isInstanceModified(obj);
+        const typeOpts = [
+          `<option value="">（自訂 / 未綁定）</option>`,
+          ...catTypes.map(t => `<option value="${t.id}" ${String(obj.typeId || '') === String(t.id) ? 'selected' : ''}>${t.code} - ${t.name}</option>`),
+        ].join('');
+        html += `<div class="prop-group">
+          <div class="prop-group-title">專案型號</div>
+          <div class="prop-row">
+            <span class="prop-label">型號</span>
+            <select class="prop-input" onchange="EquipTypes.setInstanceType('${obj.id}', this.value)">${typeOpts}</select>
+          </div>
+          ${modified ? `
+            <div class="prop-row" style="justify-content:space-between;align-items:center;">
+              <span style="color:#f59e0b;font-size:11px;font-weight:600;">（已修改）</span>
+              <button type="button" onclick="EquipTypes.revertInstanceToType('${obj.id}')" style="padding:2px 8px;background:#1e293b;color:#38bdf8;border:1px solid #0284c7;border-radius:4px;cursor:pointer;font-size:11px;">還原成型號數值</button>
+            </div>` : ''}
+        </div>`;
+      }
+    }
     // 若設備的 props 裡已有 w/d/h 自訂欄位，通用「長/深/高」行就不重複顯示
     const propsHasW = def && def.props.some(p => p.key === 'w');
     const propsHasD = def && def.props.some(p => p.key === 'd');
@@ -3865,9 +4138,30 @@ const App = (() => {
             ).join('')}
           </select>`;
         } else if (p.type === 'number') {
-          html += `<input class="prop-input" type="number" value="${obj[p.key] ?? p.default}"
-            min="${p.min ?? ''}" max="${p.max ?? ''}" step="${p.step ?? 1}"
-            onchange="App.updateProp('${obj.id}','${p.key}',+this.value)">`;
+          const isLineElev = p.key === 'elevation' && ['pipe', 'cable_tray', 'busway', 'duct'].includes(obj.type);
+          const elevRange = isLineElev && typeof lineElevRange === 'function' ? lineElevRange(obj) : null;
+          const rawNum = elevRange ? elevRange.start : (obj[p.key] !== undefined ? obj[p.key] : p.default);
+          const isElevField = p.key === 'elevation';
+          const rfOff = isElevField ? _rfOffsetForElev(obj) : 0;
+          const dispNum = (rawNum == null) ? '' : (isElevField && _elevDisplayRef === 'FL' ? (rawNum - rfOff) : rawNum);
+          const ph = p.placeholder ? `placeholder="${p.placeholder}"` : '';
+          if (isElevField) {
+            html += `<input class="prop-input" type="number" value="${dispNum}" ${ph}
+              step="${p.step ?? 100}"
+              onchange="App.updateElevFromDisplay('${obj.id}',this.value)">
+              <button type="button" onclick="App.setElevDisplayRef('${_elevDisplayRef === 'SL' ? 'FL' : 'SL'}')"
+                title="切換高程基準 SL (結構板) / FL (高架完成面)"
+                style="margin-left:4px;padding:2px 5px;font-size:10px;background:#1e293b;color:#38bdf8;border:1px solid #334155;border-radius:3px;cursor:pointer;">${_elevDisplayRef}</button>`;
+          } else {
+            html += `<input class="prop-input" type="number" value="${dispNum}" ${ph}
+              min="${p.min ?? ''}" max="${p.max ?? ''}" step="${p.step ?? 1}"
+              onchange="App.updateProp('${obj.id}','${p.key}',this.value===''?null:+this.value)">`;
+          }
+          if (elevRange && elevRange.hasRiser) {
+            const dMin = _elevDisplayRef === 'FL' ? elevRange.min - rfOff : elevRange.min;
+            const dMax = _elevDisplayRef === 'FL' ? elevRange.max - rfOff : elevRange.max;
+            html += `<span style="font-size:11px;color:#9ca3af;margin-left:4px;">（${(dMin / 1000).toFixed(2)}～${(dMax / 1000).toFixed(2)} m，有升降）</span>`;
+          }
         } else if (p.type === 'textarea') {
           html += `<textarea class="prop-input" style="width:140px;height:50px;resize:vertical;font-family:inherit;"
             onchange="App.updateProp('${obj.id}','${p.key}',this.value)">${obj[p.key] ?? p.default ?? ''}</textarea>`;
@@ -3881,6 +4175,69 @@ const App = (() => {
         html += `</div>`;
       });
       html += `</div>`;
+    }
+
+    // 高架地板：點選房間／貨櫃邊框套用（或下拉選單備用）
+    if (obj.type === 'raised_floor') {
+      const targets = state.objects.filter(r => r.type === 'room' || r.type === 'container20' || r.type === 'container40');
+      const picking = (_rfPickTargetId === obj.id);
+      if (targets.length) {
+        html += `<div class="prop-group"><div class="prop-group-title">套用房間／貨櫃範圍</div>
+          <button type="button" onclick="App.startPickRaisedFloorTarget('${obj.id}')" class="panel-link-btn"
+            style="width:100%;margin-bottom:6px;background:${picking ? '#0e7490' : ''};color:${picking ? '#ecfeff' : ''};border-color:${picking ? '#22d3ee' : ''};">
+            <i class="ph ph-crosshair"></i> ${picking ? '請點選房間或貨櫃邊框…（Esc 取消）' : '點選房間／貨櫃邊框套用'}
+          </button>
+          <div class="prop-row" style="gap:6px;">
+            <select id="rf-align-room-${obj.id}" class="prop-select" style="flex:1;">
+              ${targets.map(r => {
+                const tag = r.type === 'room' ? '房間' : '貨櫃';
+                const nm = r.name || r.label || tag;
+                return `<option value="${r.id}">[${tag}] ${nm} (${(r.w/1000).toFixed(1)}×${(r.d/1000).toFixed(1)}m)</option>`;
+              }).join('')}
+            </select>
+            <button type="button" onclick="App.alignRaisedFloorToRoom('${obj.id}', document.getElementById('rf-align-room-${obj.id}').value)"
+              style="padding:4px 8px;background:#0e7490;color:#ecfeff;border:none;border-radius:4px;cursor:pointer;font-size:11px;">套用</button>
+          </div></div>`;
+      }
+    }
+
+    // 出風地板：整排鋪設
+    if (obj.type === 'perf_tile') {
+      html += `<div class="prop-group"><div class="prop-group-title">批次鋪設</div>
+        <button type="button" onclick="App.arrayPerfTileRow('${obj.id}')" class="panel-link-btn">
+          <i class="ph ph-stack"></i> 整排鋪設出風地板…
+        </button></div>`;
+    }
+
+    // 設備位於高架地板內：自動墊高開關（F2）
+    if (typeof getRaisedFloorAt === 'function' && typeof NO_RAISED_FLOOR_ELEV_TYPES !== 'undefined' && !NO_RAISED_FLOOR_ELEV_TYPES.has(obj.type)) {
+      const rf = getRaisedFloorAt(obj, state.objects);
+      if (rf) {
+        const onRf = obj.onRaisedFloor !== false;
+        const hTxt = (rf.heightMm > 0) ? `FL +${rf.heightMm} mm` : '⚠ 高架地板高度未輸入';
+        html += `<div class="prop-group"><div class="prop-group-title">高架地板</div>
+          <label class="prop-row" style="justify-content:space-between;cursor:pointer;">
+            <span class="prop-label">置於高架地板上</span>
+            <input type="checkbox" ${onRf ? 'checked' : ''} onchange="App.updateProp('${obj.id}','onRaisedFloor',this.checked)">
+          </label>
+          <div style="font-size:11px;color:${rf.heightMm > 0 ? '#22d3ee' : '#fbbf24'};">${onRf ? `底座墊高：${hTxt}` : '目前落於結構樓板 (SL)'}</div>
+        </div>`;
+      }
+    }
+
+    // 樓板荷重快篩（P6-3）：只有 rack 有 weightKg 欄位，其餘類型不顯示這個區塊
+    if (typeof Nozzles !== 'undefined' && def && !['dim', 'note', 'zone', 'room', 'pillar', 'wall', 'door', 'cut', 'hot_contain', 'pipe', 'cable_tray', 'busway', 'duct'].includes(obj.type)) {
+      const nozs = Nozzles.getEffectiveNozzles(obj);
+      const hasEst = nozs.some(n => n.posEstimated);
+      const isConf = !!(obj.catalogRef && obj.catalogRef.confidential);
+      html += `<div class="prop-group">
+        <div class="prop-group-title" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>管口 (${nozs.length})${isConf ? ' <span style="padding:1px 4px;background:#7f1d1d;color:#fecaca;border-radius:3px;font-size:10px;">機密</span>' : ''}</span>
+          <button type="button" onclick="App.editObjNozzles('${obj.id}')" style="padding:2px 8px;background:#1e293b;color:#38bdf8;border:1px solid #334155;border-radius:4px;cursor:pointer;font-size:11px;">編輯管口</button>
+        </div>
+        ${hasEst ? '<div style="font-size:11px;color:#fbbf24;margin-bottom:4px;">⚠ 位置示意（依朝向自動排列）</div>' : ''}
+        ${nozs.length ? `<div style="font-size:11px;color:#94a3b8;line-height:1.4;">${Nozzles.formatNozzleSummary(nozs)}</div>` : '<div style="font-size:11px;color:#64748b;">尚未設定管口</div>'}
+      </div>`;
     }
 
     // 樓板荷重快篩（P6-3）：只有 rack 有 weightKg 欄位，其餘類型不顯示這個區塊
@@ -4104,6 +4461,16 @@ const App = (() => {
       obj.coolType = value;
       const d = CHILLER_COOLTYPE_DEFAULTS[value];
       if (d) { obj.w = d.w; obj.d = d.d; obj.h = d.h; obj.cop = d.cop; }
+    } else if (key === 'elevation' && ['pipe', 'cable_tray', 'busway', 'duct'].includes(obj.type)) {
+      const oldElev = typeof lineElevRange === 'function' ? lineElevRange(obj).start : (obj.elevation ?? 0);
+      const delta = value - oldElev;
+      obj.elevation = value;
+      if (Array.isArray(obj.points)) {
+        obj.points.forEach(pt => {
+          if (typeof pt.z === 'number') pt.z = Math.round(pt.z + delta);
+        });
+      }
+      if (typeof ElevEdit !== 'undefined') ElevEdit.syncHostedAccessories([obj.id], false);
     } else {
       obj[key] = value;
       // 手動微調 kW/尺寸/冷卻方式後，preset 不再代表目前數值 → 顯示為自訂
@@ -4275,6 +4642,7 @@ const App = (() => {
     History.pushSnapshot('delete');
     const deleteIds = new Set(deletable.map(o => o.id));
     state.objects = state.objects.filter(o => !deleteIds.has(o.id));
+    if (typeof ElevEdit !== 'undefined') ElevEdit.syncHostedAccessories(null, true);
 
     if (lockedCount > 0) {
       if (typeof Toast !== 'undefined') Toast.show(`已刪除 ${deletable.length} 個物件，保留 ${lockedCount} 個已鎖定物件`, 'info');
@@ -4523,20 +4891,195 @@ const App = (() => {
     }
   }
 
+  // ── V1.8 Phase 2：高程工具對話框、視圖範圍 HUD ──
+  function toggleElevViewOpt(key, val) {
+    if (typeof ElevEdit === 'undefined') return;
+    ElevEdit.setViewState({ [key]: !!val });
+    _redraw();
+  }
+
+  function _renderViewRangeHud() {
+    if (typeof ElevEdit === 'undefined') return;
+    const wrap = document.getElementById('canvas-wrap');
+    if (!wrap) return;
+    let hud = document.getElementById('view-range-hud');
+    const hasLines = state.objects.some(o => ElevEdit.isLine(o));
+    if (!hasLines && !ElevEdit.getViewState().viewRangeEnabled) {
+      if (hud) hud.remove();
+      return;
+    }
+    const vs = ElevEdit.getViewState();
+    if (!hud) {
+      hud = document.createElement('div');
+      hud.id = 'view-range-hud';
+      hud.style.cssText = 'position:absolute;right:12px;bottom:148px;z-index:20;background:rgba(25,26,27,0.88);border:1px solid var(--border,#2A2B2C);border-radius:6px;padding:5px 8px;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--fg,#BFBFBF);';
+      hud.innerHTML = `
+        <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="vr-enable" type="checkbox"> 視圖高程範圍
+        </label>
+        <input id="vr-min" type="number" step="0.1" min="0" max="15" style="width:48px;background:var(--bg-input,#191A1B);border:1px solid var(--border-input,#333536);color:var(--fg-strong,#E6E6E6);padding:1px 3px;font-size:11px;">
+        <span>～</span>
+        <input id="vr-max" type="number" step="0.1" min="0" max="15" style="width:48px;background:var(--bg-input,#191A1B);border:1px solid var(--border-input,#333536);color:var(--fg-strong,#E6E6E6);padding:1px 3px;font-size:11px;">
+        <span>m</span>`;
+      wrap.appendChild(hud);
+      const en = hud.querySelector('#vr-enable');
+      const mn = hud.querySelector('#vr-min');
+      const mx = hud.querySelector('#vr-max');
+      const sync = () => {
+        ElevEdit.setViewState({
+          viewRangeEnabled: !!en.checked,
+          viewRangeMinMm: Math.round((parseFloat(mn.value) || 0) * 1000),
+          viewRangeMaxMm: Math.round((parseFloat(mx.value) || 12) * 1000),
+        });
+        _redraw();
+      };
+      en.addEventListener('change', sync);
+      mn.addEventListener('change', sync);
+      mx.addEventListener('change', sync);
+    }
+    const enEl = hud.querySelector('#vr-enable');
+    const mnEl = hud.querySelector('#vr-min');
+    const mxEl = hud.querySelector('#vr-max');
+    if (enEl && document.activeElement !== enEl) enEl.checked = !!vs.viewRangeEnabled;
+    if (mnEl && document.activeElement !== mnEl) mnEl.value = (vs.viewRangeMinMm / 1000).toFixed(1);
+    if (mxEl && document.activeElement !== mxEl) mxEl.value = (vs.viewRangeMaxMm / 1000).toFixed(1);
+  }
+
+  async function shiftElevationDialog() {
+    if (typeof ElevEdit === 'undefined' || typeof Dialog === 'undefined' || !Dialog.form) return false;
+    const objs = getSelectedIds().map(findObject).filter(o => o && ElevEdit.isLine(o));
+    if (!objs.length) return false;
+    const res = await Dialog.form({
+      title: `上移／下移高程（已選 ${objs.length} 條）`,
+      fields: [
+        { key: 'deltaMm', label: '移動距離 (mm，正數上移／負數下移)', type: 'number', value: 300 },
+      ],
+    });
+    if (!res) return false;
+    const n = ElevEdit.shiftLinesElevation(objs, Number(res.deltaMm) || 0);
+    if (n > 0) {
+      _buildPropPanel();
+      _redraw();
+      if (activeTab === 't3') Render3D.build();
+      if (typeof Toast !== 'undefined') Toast.show(`已調整 ${n} 條線高程 ${res.deltaMm} mm`, 'success');
+    }
+    return n > 0;
+  }
+
+  async function alignElevationDialog() {
+    if (typeof ElevEdit === 'undefined' || typeof Dialog === 'undefined' || !Dialog.form) return false;
+    const ids = getSelectedIds().filter(id => ElevEdit.isLine(findObject(id)));
+    if (!ids.length) return false;
+    const res = await Dialog.form({
+      title: '對齊高程到參考線',
+      fields: [
+        { key: 'mode', label: '對齊方式', type: 'select', value: 'above', options: [
+          { value: 'match', label: '與參考線同高程' },
+          { value: 'above', label: '在參考線頂面上方 + 間距' },
+          { value: 'below', label: '在參考線底面下方 - 間距' },
+        ]},
+        { key: 'gapMm', label: '淨間距 (mm)', type: 'number', value: 300 },
+      ],
+    });
+    if (!res) return false;
+    ElevEdit.startAlignPick(ids, res.mode, Number(res.gapMm) || 0);
+    canvas2d.style.cursor = 'crosshair';
+    if (typeof Toast !== 'undefined') Toast.show('請點擊要對齊的目標參考線', 'info');
+    return true;
+  }
+
+  function selectSameElevation(id) {
+    if (typeof ElevEdit === 'undefined') return [];
+    const obj = findObject(id);
+    if (!obj) return [];
+    const matched = ElevEdit.selectSameElevation(obj, state.objects, 10);
+    if (matched.length) {
+      selectObjects(matched);
+      _buildPropPanel();
+      _redraw();
+      if (typeof Toast !== 'undefined') Toast.show(`已選取 ${matched.length} 條同高程線段`, 'info');
+    }
+    return matched;
+  }
+
+  async function editElevPresetsDialog() {
+    if (typeof ElevEdit === 'undefined' || typeof Dialog === 'undefined' || !Dialog.form) return false;
+    const list = ElevEdit.getPresets();
+    const res = await Dialog.form({
+      title: '設定高程預設層（僅供新建預設，不連動既有線）',
+      fields: list.map((p, idx) => ({
+        key: `p_${idx}`,
+        label: `${p.name} (mm) — ${p.note || '使用者設定'}`,
+        type: 'number',
+        value: p.elevMm,
+      })),
+    });
+    if (!res) return false;
+    const next = list.map((p, idx) => ({ ...p, elevMm: Math.round(Number(res[`p_${idx}`]) || p.elevMm) }));
+    ElevEdit.setPresets(next);
+    if (typeof MepDraw !== 'undefined' && MepDraw.isTool(state.tool)) MepDraw.renderOptionsBar(state.tool);
+    if (typeof Toast !== 'undefined') Toast.show('已更新高程預設層', 'success');
+    return true;
+  }
+
+  async function crossoverOffsetDialog(idA, idB) {
+    if (typeof ElevEdit === 'undefined' || typeof Dialog === 'undefined' || !Dialog.form) return false;
+    const objA = findObject(idA), objB = findObject(idB);
+    if (!objA || !objB) return false;
+    const res = await Dialog.form({
+      title: '管線交叉避讓（上翻／下翻）',
+      fields: [
+        { key: 'moveWhich', label: '要調整哪一條線', type: 'select', value: String(objA.id), options: [
+          { value: String(objA.id), label: objA.label || objA.type },
+          { value: String(objB.id), label: objB.label || objB.type },
+        ]},
+        { key: 'direction', label: '避讓方向', type: 'select', value: 'up', options: [
+          { value: 'up', label: '上翻避讓 (⊓)' },
+          { value: 'down', label: '下翻避讓 (⊔)' },
+        ]},
+        { key: 'clearanceMm', label: '淨距 (mm)', type: 'number', value: typeof assume === 'function' ? assume('mepOffsetClearanceMm') : 200 },
+        { key: 'sideDistMm', label: '兩側展開距離 (mm)', type: 'number', value: typeof assume === 'function' ? assume('mepOffsetSlopeRunMm') : 300 },
+      ],
+    });
+    if (!res) return false;
+    const lineObj = String(res.moveWhich) === String(objB.id) ? objB : objA;
+    const refObj = String(res.moveWhich) === String(objB.id) ? objA : objB;
+    const ok = ElevEdit.applyCrossoverOffset(lineObj, refObj, {
+      direction: res.direction,
+      clearanceMm: Number(res.clearanceMm),
+      sideDistMm: Number(res.sideDistMm),
+    });
+    if (ok) {
+      _buildPropPanel();
+      _redraw();
+      if (activeTab === 't3') Render3D.build();
+      if (typeof Toast !== 'undefined') Toast.show(`已為 ${lineObj.label || lineObj.type} 建立避讓段`, 'success');
+    } else if (typeof Toast !== 'undefined') {
+      Toast.show('兩條線長度不足或已鎖定，無法建立避讓', 'warn');
+    }
+    return ok;
+  }
+
   // ── 專案載入（ProjectManager 呼叫，取代舊的 importJSON/exportJSON） ──
   // data: { objects, cut } —— ProjectManager 已完成 validateProject/版本遷移，
   // 這裡只負責把資料套進畫布並重繪。
   function loadProjectData(data) {
+    if (typeof loadCustomEquipTypesFromList === 'function' && Array.isArray(data.customEquipTypes)) {
+      loadCustomEquipTypesFromList(data.customEquipTypes);
+    }
     replaceAll(data.objects, data.cut ?? null);
     state.sections = Array.isArray(data.sections) ? structuredClone(data.sections) : [];
     state.activeSectionId = data.activeSectionId ?? state.sections[0]?.id ?? null;
+    if (!state.extensions) state.extensions = {};
+    state.extensions.equipmentTypes = Array.isArray(data.equipmentTypes) ? structuredClone(data.equipmentTypes) : [];
+    if (typeof Library !== 'undefined' && Library.render) Library.render();
     _selectObj(null);
     _redraw();
     if (activeTab === 't3') Render3D.build();
   }
 
   return {
-    init, setStep, setLayer, setTool,
+    init, setStep, setLayer, setTool, setEquipTypeTool,
     updateProp, updatePropBatch, toggleLockSelected, flipSelected, detachPipe, reattachPipe, unlockAll, selectLocked, lockSameType, rotateSelected, deleteSelected, clearAll,
     arraySelected, toggleClearance, toggleGrid, toggleSnap, toggleOsnap, togglePolar, toggleOrtho,
     showRuleWarnings, jumpToWarning,
@@ -4546,6 +5089,209 @@ const App = (() => {
     switchPanelTab, toggleLayerVisible, toggleLayerLocked, getLayerState, setLayerState,
     toggleUnit, hideContextMenu, bringToFront, sendToBack, showShortcutHelp, setFloorLoadLimit, showRoomStats,
     continueMepEndpoint, deleteMepVertex, splitMepVertex, mergeSelectedMep, startFormatBrush, layoutAlongRacksDialog,
+    startPickRaisedFloorTarget(rfId) {
+      setTool(null);
+      _rfPickTargetId = rfId;
+      if (canvas2d) canvas2d.style.cursor = 'crosshair';
+      if (typeof Toast !== 'undefined') Toast.show('請在畫布上點選「房間」或「貨櫃」邊框（按 Esc 取消）', 'info');
+      _buildPropPanel();
+    },
+    alignRaisedFloorToRoom(rfId, roomId) {
+      const rf = findObject(rfId), rm = findObject(roomId);
+      if (!rf || !rm) return;
+      const isCtn = (rm.type === 'container20' || rm.type === 'container40');
+      rf.x = rm.x; rf.y = rm.y; rf.rot = rm.rot || 0;
+      rf.w = isCtn ? Math.max(600, (rm.w || 6100) - 120) : rm.w;
+      rf.d = isCtn ? Math.max(600, (rm.d || 2440) - 120) : rm.d;
+      if (!rf.label || rf.label === '高架地板') rf.label = `${rm.name || rm.label || (isCtn ? '貨櫃' : '房間')} 高架地板`;
+      History.push(state);
+      _buildPropPanel();
+      _redraw();
+    },
+    toggleShowPedestals(val) {
+      if (typeof Render3D !== 'undefined' && Render3D.setShowPedestals) {
+        Render3D.setShowPedestals(!!val);
+      }
+    },
+    getElevDisplayRef() { return _elevDisplayRef; },
+    getShowSubfloorPipes() { return _showSubfloorPipes; },
+    setShowSubfloorPipes(v) { _showSubfloorPipes = !!v; _redraw(); },
+    setElevDisplayRef(ref) {
+      _elevDisplayRef = (ref === 'FL') ? 'FL' : 'SL';
+      _buildPropPanel();
+      _redraw();
+    },
+    updateElevFromDisplay(id, rawVal) {
+      const obj = findObject(id);
+      if (!obj || rawVal === '') return;
+      const v = +rawVal;
+      if (!isFinite(v)) return;
+      const rfOff = (_elevDisplayRef === 'FL') ? _rfOffsetForElev(obj) : 0;
+      updateProp(id, 'elevation', v + rfOff);
+    },
+    arrayPerfTileRow(id) {
+      const src = findObject(id);
+      if (!src || src.type !== 'perf_tile') return;
+      const cntStr = prompt('要往右側 (+X) 或下方 (+Y) 連續鋪設幾片？（含本片）', '8');
+      const count = parseInt(cntStr, 10);
+      if (!(count > 1) || count > 200) return;
+      const dir = (prompt('鋪設方向：輸入 X (水平) 或 Y (垂直)', 'X') || 'X').trim().toUpperCase();
+      const dx = dir === 'Y' ? 0 : (src.w || 600);
+      const dy = dir === 'Y' ? (src.d || 600) : 0;
+      for (let i = 1; i < count; i++) {
+        const cloneObj = createObject('perf_tile', src.x + dx * i, src.y + dy * i, {
+          w: src.w, d: src.d, rot: src.rot || 0, openAreaPct: src.openAreaPct ?? null, floor: src.floor
+        });
+        if (cloneObj) state.objects.push(cloneObj);
+      }
+      History.push(state);
+      _redraw();
+      showToast(`已鋪設 ${count} 片出風地板`, 'success');
+    },
+    editObjNozzles(id) {
+      const obj = findObject(id);
+      if (!obj || typeof Nozzles === 'undefined' || typeof EquipTypes === 'undefined') return;
+      const cur = Nozzles.getEffectiveNozzles(obj);
+      EquipTypes.openNozzleModal({
+        title: obj.label || obj.type,
+        dimsMm: { w: obj.w, d: obj.d, h: obj.h },
+        equipType: obj.type,
+        nozzles: cur,
+        onSave: list => {
+          obj.nozzles = list;
+          History.push(state);
+          _buildPropPanel();
+          _redraw();
+        },
+      });
+    },
+    autoRouteCurrentFloor() {
+      if (typeof AutoRoute === 'undefined') return;
+      const runNow = () => {
+        const crit = state.extensions?.pipingCriteria || null;
+        const res = AutoRoute.routeTcsV2(state.objects, { floor: state.currentFloor, criteria: crit, allowTopologyOnly: true });
+        if (!res.ok && res.missing?.length) {
+          const names = res.missing.slice(0, 8).map(m => `${m.label}: ${m.reason}`).join('\n');
+          if (typeof Toast !== 'undefined') Toast.show(`自動配管已停止：尚有 ${res.missing.length} 項缺漏\n${names}`, 'warn');
+          return res;
+        }
+        if (!res.pipes.length) {
+          if (typeof Toast !== 'undefined') Toast.show('目前樓層沒有可自動配管的管口', 'info');
+          return res;
+        }
+        state.objects = state.objects.filter(o => !(o.autoRoute && !o.userEdited && (o.floor == null || String(o.floor) === String(state.currentFloor))));
+        insertGeneratedObjects(res.pipes, { clearExistingAuto: false });
+        const rp = res.report;
+        if (typeof Toast !== 'undefined') Toast.show(`TCS 自動配管完成：接上 ${rp.connectedRacks} 台機櫃，死路 ${rp.deadEnds}，碰撞 ${rp.collisions.pipeHac}`, 'info');
+        return res;
+      };
+      if (typeof PipingLoops !== 'undefined' && PipingLoops.openSummaryCard) {
+        PipingLoops.openSummaryCard(runNow);
+        return;
+      }
+      return runNow();
+    },
+    checkPipingCurrentFloor() {
+      if (typeof AutoRoute === 'undefined') return null;
+      const floorObjs = state.objects.filter(o => o.floor == null || String(o.floor) === String(state.currentFloor));
+      const res = AutoRoute.checkPiping(floorObjs, { criteria: state.extensions?.pipingCriteria || null });
+      if (typeof Toast !== 'undefined') {
+        const subErr = (res.subfloorClearanceErrors?.length || 0) + (res.subfloorBoundaryErrors?.length || 0);
+        Toast.show(`檢查配管：死路 ${res.deadEnds.length}、碰撞 ${res.collisions.length}、系統不符 ${res.roleMismatches.length}${subErr ? `、地板下違規 ${subErr}` : ''}`, res.ok ? 'info' : 'warn');
+      }
+      return res;
+    },
+    exportAiRoutingInput() {
+      if (typeof AutoRoute === 'undefined') return null;
+      const payload = AutoRoute.exportRoutingInput(state.objects, {
+        floor: state.currentFloor,
+        criteria: state.extensions?.pipingCriteria || null,
+        loops: state.extensions?.pipingLoops || [],
+      });
+      const json = JSON.stringify(payload, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `aidc_auto_route_input_v2_F${state.currentFloor ?? 0}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (typeof Toast !== 'undefined') {
+        Toast.show(`已匯出交換檔 v2：${payload.nozzles.length} 個管口、${payload.racks.length} 台機櫃、${payload.cduGroups.length} 組 CDU`, 'info');
+      }
+      return payload;
+    },
+    importAiRoutingResult(rawJsonOpt) {
+      if (typeof AutoRoute === 'undefined') return null;
+      const handleParsed = (parsed) => {
+        const res = AutoRoute.importRoutingResult(parsed, state.objects, {
+          floor: state.currentFloor,
+          criteria: state.extensions?.pipingCriteria || null,
+        });
+        if (!res.ok) {
+          const dead = res.check?.deadEnds?.length ?? 0;
+          const col = res.check?.collisions?.length ?? 0;
+          const msg = `匯入被拒絕：${res.error || '檢查未通過'}（死路 ${dead}、碰撞 ${col}）`;
+          if (typeof Toast !== 'undefined') Toast.show(msg, 'warn');
+          return res;
+        }
+        const old = document.getElementById('ai-route-review-modal');
+        if (old) old.remove();
+        const modal = document.createElement('div');
+        modal.id = 'ai-route-review-modal';
+        modal.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,23,0.72);z-index:9999;display:flex;align-items:center;justify-content:center;';
+        const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const rows = (res.decisions || []).map(d =>
+          `<tr style="border-bottom:1px solid #334155;">
+            <td style="padding:5px 8px;color:#cbd5e1;">${esc(d.key)}</td>
+            <td style="padding:5px 8px;color:#38bdf8;font-weight:600;">${esc(d.value)} ${esc(d.unit || '')}</td>
+            <td style="padding:5px 8px;color:#94a3b8;">${esc(d.reason)}</td>
+          </tr>`
+        ).join('') || '<tr><td colspan="3" style="padding:8px;color:#94a3b8;">（無附帶自動判斷項目）</td></tr>';
+        modal.innerHTML = `<div style="width:620px;max-width:94vw;max-height:86vh;overflow:auto;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:10px;padding:16px;font-size:13px;">
+          <h3 style="margin:0 0 8px;font-size:15px;">審核 AI 配管結果（通過自動檢查）</h3>
+          <div style="margin-bottom:10px;padding:8px;background:#1e293b;border-radius:6px;color:#5eead4;">
+            管段數：${res.pipes.length} 條｜死路：${res.check.deadEnds.length}｜碰撞：${res.check.collisions.length}｜系統不符：${res.check.roleMismatches.length}
+          </div>
+          <div style="font-weight:600;margin-bottom:4px;">AI 判斷理由（${(res.decisions || []).length} 項）</div>
+          <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px;">
+            <thead><tr style="background:#1e293b;text-align:left;"><th style="padding:5px 8px;">項目</th><th style="padding:5px 8px;">採用值</th><th style="padding:5px 8px;">判斷理由</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button id="ai-review-cancel" style="padding:6px 14px;background:#334155;color:#e2e8f0;border:none;border-radius:6px;cursor:pointer;">取消</button>
+            <button id="ai-review-accept" style="padding:6px 14px;background:#0f766e;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;">接受並寫入</button>
+          </div>
+        </div>`;
+        document.body.appendChild(modal);
+        modal.querySelector('#ai-review-cancel').onclick = () => modal.remove();
+        modal.querySelector('#ai-review-accept').onclick = () => {
+          state.objects = state.objects.filter(o => !(o.autoRoute && !o.userEdited && (o.floor == null || String(o.floor) === String(state.currentFloor))));
+          insertGeneratedObjects(res.pipes, { clearExistingAuto: false });
+          if (!state.extensions) state.extensions = {};
+          state.extensions.pipingDecisions = (res.decisions || []).map(d => ({ ...d }));
+          if (typeof ProjectManager !== 'undefined' && ProjectManager.markDirty) ProjectManager.markDirty();
+          modal.remove();
+          if (typeof Toast !== 'undefined') Toast.show(`已寫入 AI 配管 ${res.pipes.length} 條管段並記錄 ${(res.decisions || []).length} 項判斷理由`, 'info');
+        };
+        return res;
+      };
+      if (rawJsonOpt) return handleParsed(rawJsonOpt);
+      const inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = '.json';
+      inp.onchange = () => {
+        const f = inp.files?.[0];
+        if (!f) return;
+        f.text().then(txt => {
+          try { handleParsed(JSON.parse(txt)); }
+          catch (err) { if (typeof Toast !== 'undefined') Toast.show(`JSON 解析失敗：${err.message}`, 'warn'); }
+        });
+      };
+      inp.click();
+      return null;
+    },
+    toggleElevViewOpt, shiftElevationDialog, alignElevationDialog, selectSameElevation, editElevPresetsDialog, crossoverOffsetDialog,
     // 樓層管理
     setCurrentFloor, addFloor, removeFloor, editFloorDialog, toggleUnderlay,
     getState: () => ({ ...state, step }),

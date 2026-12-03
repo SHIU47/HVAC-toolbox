@@ -64,13 +64,17 @@ const Library = (() => {
   function _rowHtml(type, def, currentTool) {
     const fav = isFavorite(type);
     const active = currentTool === type;
+    const hasCustom = typeof hasUserTypeDefaults === 'function' && hasUserTypeDefaults(type);
     return `
       <div class="lib-item${active ? ' active' : ''}" draggable="true" data-tool="${type}"
         ondragstart="Library.onDragStart(event,'${type}')"
         onclick="App.setTool('${type}')"
-        data-tip="${def.label}">
+        data-tip="${def.label}${hasCustom ? '（已自訂預設規格）' : ''}">
         <i class="ph ${def.icon} lib-item-icon"></i>
-        <span class="lib-item-label">${def.label}</span>
+        <span class="lib-item-label">${def.label}${hasCustom ? ' <span style="color:#38bdf8;font-size:10px;">●</span>' : ''}</span>
+        <button class="lib-fav-btn${hasCustom ? ' active' : ''}" onclick="event.stopPropagation(); EquipTypes.openSingle('${type}')" title="設定此設備預設規格（長寬高／容量／耗電）">
+          <i class="ph ph-sliders"></i>
+        </button>
         <button class="lib-fav-btn${fav ? ' active' : ''}" onclick="event.stopPropagation(); Library.toggleFavorite('${type}')" title="收藏">
           <i class="ph ${fav ? 'ph-fill' : ''} ph-star"></i>
         </button>

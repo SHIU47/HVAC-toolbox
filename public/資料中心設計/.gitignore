@@ -38,3 +38,7 @@ docs/*.ifc
 docs/*.dxf
 docs/*.dwg
 docs/*.rvt
+
+# 含外部機密文件內容的本機筆記（例如 NVIDIA DSX 準則），不進 git
+*.local.md
+*.local.json

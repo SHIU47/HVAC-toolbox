@@ -261,14 +261,15 @@ const IfcExport = (() => {
           const dx = p2.x - p1.x, dy = p2.y - p1.y;
           const len = Math.hypot(dx, dy);
           if (len < 10) continue;
+          const segElev = typeof lineElevAt === 'function' ? lineElevAt(o, i, 0.5) : elev;
           const rotDeg = Math.atan2(dy, dx) * 180 / Math.PI;
-          addBoxElem(ifcClass, `${o.label || o.type}_${i + 1}`, storeyInfo, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2, elev, len, wSeg, hSeg, rotDeg, segColor, {
+          addBoxElem(ifcClass, `${o.label || o.type}_${i + 1}`, storeyInfo, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2, segElev, len, wSeg, hSeg, rotDeg, segColor, {
             DeviceType: o.type,
             Label: o.label || '',
             System: isBus ? (o.busSystem || 'feed_a') : isTray ? (o.traySystem || 'power') : (o.pipeType || 'chws'),
             TrayType: isTray ? (o.trayType || 'ladder') : '',
             RatedAmps: isBus ? (o.ratedAmps || 3200) : '',
-            Width_mm: wSeg, Height_mm: hSeg, Length_mm: Math.round(len), Elevation_mm: elev
+            Width_mm: wSeg, Height_mm: hSeg, Length_mm: Math.round(len), Elevation_mm: segElev
           });
         }
         return;

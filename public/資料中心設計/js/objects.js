@@ -1711,6 +1711,12 @@ const OBJ_TYPES = {
           { v: 'chwr',   l: '冷水回水 (CHWR)' },
           { v: 'cdws',   l: '冷卻水供水 (CDWS)' },
           { v: 'cdwr',   l: '冷卻水回水 (CDWR)' },
+          { v: 'tcs_s',  l: '技術冷卻供水 (TCS-S)' },
+          { v: 'tcs_r',  l: '技術冷卻回水 (TCS-R)' },
+          { v: 'htfw_s', l: '高溫設施供水 (HTFW-S)' },
+          { v: 'htfw_r', l: '高溫設施回水 (HTFW-R)' },
+          { v: 'mtfw_s', l: '中溫設施供水 (MTFW-S)' },
+          { v: 'mtfw_r', l: '中溫設施回水 (MTFW-R)' },
           { v: 'cable',  l: '電纜橋架', deprecated: true },
           { v: 'power',  l: '電力幹管', deprecated: true },
           { v: 'gas',    l: '氣體管路' },
@@ -1808,6 +1814,189 @@ const OBJ_TYPES = {
         ctx.fillText(`${ROOM_TYPE_LABELS[o.roomType] || ''}・${areaM2.toFixed(1)} m²`, 0, 9);
       }
       ctx.globalAlpha = 1;
+    }
+  },
+
+  // ── 高架地板 Raised Floor（V1.9d：資料廳/區域高架地板，不預填高度與模數） ───
+  raised_floor: {
+    label: '高架地板 Raised Floor',
+    icon: 'ph-grid-four',
+    color: '#06b6d4',
+    category: 'building',
+    defaultW: 10000,
+    defaultD: 8000,
+    defaultH: 1,
+    props: [
+      { key: 'label',       label: '名稱',         type: 'text',   default: '高架地板' },
+      { key: 'heightMm',    label: '完成面高 (mm)', type: 'number', default: null, min: 100, max: 3000, step: 50, placeholder: '請輸入' },
+      { key: 'gridMm',      label: '模數 (mm)',    type: 'number', default: null, min: 300, max: 1200, step: 50, placeholder: '請輸入' },
+      { key: 'thicknessMm', label: '面板厚 (mm)',  type: 'number', default: null, min: 10,  max: 150,  step: 5,  placeholder: '選填（淨空用）' },
+    ],
+    draw2d(ctx, o, scale, isSel, isHov) {
+      const w = o.w * scale, d = o.d * scale;
+      const col = '#06b6d4';
+      ctx.save();
+      ctx.globalAlpha = isSel ? 0.14 : 0.06;
+      ctx.fillStyle = col;
+      ctx.fillRect(-w / 2, -d / 2, w, d);
+
+      // 2D 淡格線（依模數繪製，縮放過小時略過以維持效能）
+      const gridMm = (o.gridMm != null && o.gridMm > 0) ? o.gridMm : null;
+      if (gridMm && gridMm * scale >= 6) {
+        const gPx = gridMm * scale;
+        ctx.globalAlpha = isSel ? 0.35 : 0.22;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 0.75;
+        ctx.beginPath();
+        for (let gx = -w / 2 + gPx; gx < w / 2; gx += gPx) {
+          ctx.moveTo(gx, -d / 2); ctx.lineTo(gx, d / 2);
+        }
+        for (let gy = -d / 2 + gPx; gy < d / 2; gy += gPx) {
+          ctx.moveTo(-w / 2, gy); ctx.lineTo(w / 2, gy);
+        }
+        ctx.stroke();
+      }
+
+      ctx.globalAlpha = isSel ? 1 : 0.85;
+      ctx.strokeStyle = isSel ? '#ffffff' : col;
+      ctx.lineWidth = isSel ? 2 : 1.2;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(-w / 2, -d / 2, w, d);
+      ctx.setLineDash([]);
+
+      if (w > 48 && d > 24) {
+        const hTxt = (o.heightMm != null && o.heightMm > 0) ? `FL +${o.heightMm}mm` : '⚠ 請輸入高度';
+        const gTxt = gridMm ? ` · ${gridMm}mm` : '';
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = (o.heightMm > 0) ? '#22d3ee' : '#fbbf24';
+        ctx.font = `600 ${Math.max(9, Math.min(12, Math.min(w, d) * 0.045))}px sans-serif`;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillText(`${o.label || '高架地板'} (${hTxt}${gTxt})`, -w / 2 + 6, -d / 2 + 6);
+      }
+      ctx.restore();
+    }
+  },
+
+  // ── 出風地板 Perforated Tile（V1.9d：只記位置與數量，不計算風量；開孔率不預填） ─
+  perf_tile: {
+    label: '出風地板 Perf Tile',
+    icon: 'ph-square-half',
+    color: '#38bdf8',
+    category: 'building',
+    defaultW: 600,
+    defaultD: 600,
+    defaultH: 1,
+    props: [
+      { key: 'label',       label: '名稱',       type: 'text',   default: '出風地板' },
+      { key: 'openAreaPct', label: '開孔率 (%)', type: 'number', default: null, min: 1, max: 95, step: 1, placeholder: '請輸入' },
+    ],
+    draw2d(ctx, o, scale, isSel, isHov) {
+      const w = o.w * scale, d = o.d * scale;
+      ctx.save();
+      ctx.globalAlpha = isSel ? 0.35 : 0.2;
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(-w / 2, -d / 2, w, d);
+
+      // 斜線網格（區別一般高架地板）
+      ctx.beginPath();
+      ctx.rect(-w / 2, -d / 2, w, d);
+      ctx.clip();
+      ctx.globalAlpha = isSel ? 0.85 : 0.6;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1;
+      const step = Math.max(4, Math.min(w, d) / 4);
+      ctx.beginPath();
+      for (let t = -w - d; t < w + d; t += step) {
+        ctx.moveTo(-w / 2 + t, -d / 2);
+        ctx.lineTo(-w / 2 + t - d, d / 2);
+      }
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = isSel ? '#ffffff' : '#38bdf8';
+      ctx.lineWidth = isSel ? 2 : 1.2;
+      ctx.strokeRect(-w / 2, -d / 2, w, d);
+      if (w > 28 && d > 18 && o.openAreaPct != null) {
+        ctx.fillStyle = '#e0f2fe';
+        ctx.font = `600 ${Math.max(8, Math.min(11, Math.min(w, d) * 0.25))}px sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(`${o.openAreaPct}%`, 0, 0);
+      }
+      ctx.restore();
+    }
+  },
+
+  // ── 坡道 Ramp（V1.9d：高架地板上下坡道） ────────────────────────────────
+  ramp: {
+    label: '坡道 Ramp',
+    icon: 'ph-arrow-line-up',
+    color: '#94a3b8',
+    category: 'building',
+    defaultW: 1200,
+    defaultD: 1800,
+    defaultH: 600,
+    props: [
+      { key: 'label',      label: '名稱',       type: 'text',   default: '坡道' },
+      { key: 'heightMm',   label: '高差 (mm)',  type: 'number', default: null, min: 50, max: 3000, step: 50, placeholder: '請輸入' },
+      { key: 'slopeRatio', label: '坡度標註',   type: 'text',   default: '' },
+    ],
+    draw2d(ctx, o, scale, isSel, isHov) {
+      const w = o.w * scale, d = o.d * scale;
+      ctx.save();
+      ctx.globalAlpha = isSel ? 0.3 : 0.16;
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(-w / 2, -d / 2, w, d);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = isSel ? '#ffffff' : '#94a3b8';
+      ctx.lineWidth = isSel ? 2 : 1.2;
+      ctx.strokeRect(-w / 2, -d / 2, w, d);
+      // 箭頭指向 -y（上坡方向）
+      ctx.beginPath();
+      ctx.moveTo(0, d * 0.32); ctx.lineTo(0, -d * 0.32);
+      ctx.moveTo(-w * 0.18, -d * 0.12); ctx.lineTo(0, -d * 0.32); ctx.lineTo(w * 0.18, -d * 0.12);
+      ctx.stroke();
+      if (w > 34 && d > 24) {
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = `600 ${Math.max(8, Math.min(11, w * 0.14))}px sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.fillText(o.heightMm > 0 ? `坡道 ${o.heightMm}mm` : '坡道', 0, d / 2 - 3);
+      }
+      ctx.restore();
+    }
+  },
+
+  // ── 台階 Step（V1.9d：高架地板台階） ────────────────────────────────────
+  step: {
+    label: '台階 Step',
+    icon: 'ph-stack',
+    color: '#cbd5e1',
+    category: 'building',
+    defaultW: 1200,
+    defaultD: 900,
+    defaultH: 600,
+    props: [
+      { key: 'label',      label: '名稱',      type: 'text',   default: '台階' },
+      { key: 'heightMm',   label: '高差 (mm)', type: 'number', default: null, min: 50, max: 3000, step: 50, placeholder: '請輸入' },
+      { key: 'stepsCount', label: '階數',      type: 'number', default: null, min: 1,  max: 30,   step: 1,  placeholder: '請輸入' },
+    ],
+    draw2d(ctx, o, scale, isSel, isHov) {
+      const w = o.w * scale, d = o.d * scale;
+      ctx.save();
+      ctx.globalAlpha = isSel ? 0.3 : 0.16;
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-w / 2, -d / 2, w, d);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = isSel ? '#ffffff' : '#cbd5e1';
+      ctx.lineWidth = isSel ? 2 : 1.2;
+      ctx.strokeRect(-w / 2, -d / 2, w, d);
+      const n = Math.max(2, Math.min(12, o.stepsCount || 3));
+      ctx.beginPath();
+      for (let i = 1; i < n; i++) {
+        const y = -d / 2 + (d * i) / n;
+        ctx.moveTo(-w / 2, y); ctx.lineTo(w / 2, y);
+      }
+      ctx.stroke();
+      ctx.restore();
     }
   },
 
@@ -1912,14 +2101,17 @@ function _drawContainer(ctx, o, scale, isSel, isHov, sizeTag) {
 
 // ── 工具列清單 ────────────────────────────────────────────────────────
 function getToolPalette(sceneType) {
-  return [
+  const base = [
     'rack', 'netrack', 'crac', 'cdu', 'inrow', 'fanwall', 'sidecar',
     'l2a_cdu', 'row_manifold', 'valve',
     'chiller', 'cooling_tower', 'drycooler', 'pump_station', 'plate_hex', 'buffer_tank', 'duct',
     'ups', 'battery', 'pdu', 'genset', 'transformer', 'cable_tray', 'busway', 'busway_tap',
-    'hot_contain', 'container20', 'container40', 'pillar', 'wall', 'door', 'room', 'tank', 'firecab',
+    'hot_contain', 'container20', 'container40', 'pillar', 'wall', 'door', 'room',
+    'raised_floor', 'perf_tile', 'ramp', 'step', 'tank', 'firecab',
     'dim', 'note', 'zone',
   ];
+  const customKeys = Object.keys(_loadCustomEquipTypes());
+  return [...base, ...customKeys];
 }
 
 // ── 標籤流水號：延續場景中同型物件目前最大編號 ──────────────────────────
@@ -1936,10 +2128,197 @@ function nextLabelCounter(type) {
   return { next: () => `${prefix}${String(++n).padStart(2, '0')}` };
 }
 
+// ── 使用者自訂設備預設規格（持久化於 localStorage，建立新物件時自動套用） ──
+const USER_TYPE_DEFAULTS_KEY = 'dctwin:userTypeDefaults';
+let _userTypeDefaultsCache = null;
+
+function _loadUserTypeDefaults() {
+  if (_userTypeDefaultsCache) return _userTypeDefaultsCache;
+  if (typeof localStorage === 'undefined') {
+    _userTypeDefaultsCache = {};
+    return _userTypeDefaultsCache;
+  }
+  try {
+    const raw = localStorage.getItem(USER_TYPE_DEFAULTS_KEY);
+    _userTypeDefaultsCache = raw ? JSON.parse(raw) : {};
+    if (!_userTypeDefaultsCache || typeof _userTypeDefaultsCache !== 'object') _userTypeDefaultsCache = {};
+  } catch {
+    _userTypeDefaultsCache = {};
+  }
+  return _userTypeDefaultsCache;
+}
+
+function _saveUserTypeDefaults() {
+  if (typeof localStorage === 'undefined' || !_userTypeDefaultsCache) return;
+  try {
+    localStorage.setItem(USER_TYPE_DEFAULTS_KEY, JSON.stringify(_userTypeDefaultsCache));
+  } catch {}
+}
+
+function getUserTypeDefaults(type) {
+  const all = _loadUserTypeDefaults();
+  return all[type] ? { ...all[type] } : {};
+}
+
+function hasUserTypeDefaults(type) {
+  const all = _loadUserTypeDefaults();
+  return !!(all[type] && Object.keys(all[type]).length > 0);
+}
+
+function setUserTypeDefaults(type, patch) {
+  const all = _loadUserTypeDefaults();
+  all[type] = { ...(all[type] || {}), ...(patch || {}) };
+  _saveUserTypeDefaults();
+}
+
+function resetUserTypeDefaults(type) {
+  const all = _loadUserTypeDefaults();
+  delete all[type];
+  _saveUserTypeDefaults();
+}
+
+function resetAllUserTypeDefaults() {
+  _userTypeDefaultsCache = {};
+  _saveUserTypeDefaults();
+}
+
+function getAllUserTypeDefaults() {
+  return structuredClone(_loadUserTypeDefaults());
+}
+
+// ── 使用者自訂設備種類（動態註冊到 OBJ_TYPES，支援 2D/3D/BOM/存檔） ──
+const CUSTOM_EQUIP_TYPES_KEY = 'dctwin:customEquipTypes';
+let _customEquipCache = null;
+
+function _loadCustomEquipTypes() {
+  if (_customEquipCache) return _customEquipCache;
+  if (typeof localStorage === 'undefined') {
+    _customEquipCache = {};
+    return _customEquipCache;
+  }
+  try {
+    const raw = localStorage.getItem(CUSTOM_EQUIP_TYPES_KEY);
+    _customEquipCache = raw ? JSON.parse(raw) : {};
+    if (!_customEquipCache || typeof _customEquipCache !== 'object') _customEquipCache = {};
+  } catch {
+    _customEquipCache = {};
+  }
+  return _customEquipCache;
+}
+
+function _saveCustomEquipTypes() {
+  if (typeof localStorage === 'undefined' || !_customEquipCache) return;
+  try {
+    localStorage.setItem(CUSTOM_EQUIP_TYPES_KEY, JSON.stringify(_customEquipCache));
+  } catch {}
+}
+
+function _registerCustomDef(spec) {
+  if (!spec || !spec.type || !spec.label) return null;
+  const capUnit = spec.capUnit || 'kW';
+  const capKey = spec.capKey || (capUnit === 'kVA' ? 'kva' : capUnit === 'm³/h' ? 'flowM3h' : capUnit === 'm³' ? 'volM3' : 'kw');
+  const col = spec.color || '#38bdf8';
+  OBJ_TYPES[spec.type] = {
+    label: spec.label,
+    icon: 'ph-cube',
+    color: col,
+    category: spec.category || 'mechanical',
+    defaultW: Math.max(100, Number(spec.w) || 800),
+    defaultD: Math.max(100, Number(spec.d) || 800),
+    defaultH: Math.max(100, Number(spec.h) || 2000),
+    isCustom: true,
+    capUnit,
+    capKey,
+    props: [
+      { key: 'label', label: '標籤', type: 'text', default: spec.label },
+      { key: capKey, label: `額定容量 (${capUnit})`, type: 'number', default: Number(spec.capacity) || 0, min: 0, step: 1 },
+      { key: 'ratedPowerKw', label: '額定耗電 (kW)', type: 'number', default: Number(spec.ratedPowerKw) || 0, min: 0, step: 0.1 },
+      { key: 'weightKg', label: '運轉重量 (kg)', type: 'number', default: Number(spec.weightKg) || 0, min: 0, step: 10 },
+      { key: 'elevation', label: '離地高度 (mm)', type: 'number', default: 0, min: 0, max: 20000, step: 100 },
+    ],
+    draw2d(ctx, o, scale, isSel) {
+      const w = (o.w || 800) * scale, d = (o.d || 800) * scale;
+      ctx.save();
+      ctx.globalAlpha = isSel ? 0.95 : 0.85;
+      ctx.fillStyle = col + '28';
+      ctx.strokeStyle = isSel ? '#ffffff' : col;
+      ctx.lineWidth = isSel ? 2 : 1.2;
+      ctx.fillRect(-w / 2, -d / 2, w, d);
+      ctx.strokeRect(-w / 2, -d / 2, w, d);
+      // 正面方向標記
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.2, -d / 2);
+      ctx.lineTo(0, -d / 2 + Math.min(8, d * 0.18));
+      ctx.lineTo(w * 0.2, -d / 2);
+      ctx.stroke();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = `${Math.max(9, Math.min(12, w * 0.18))}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(o.label || spec.label, 0, 0);
+      ctx.restore();
+    },
+  };
+  return OBJ_TYPES[spec.type];
+}
+
+function registerCustomEquipType(spec, persist = true) {
+  const cleanType = spec.type || ('custom_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5));
+  const entry = {
+    type: cleanType,
+    label: String(spec.label || '自訂設備').trim(),
+    category: spec.category || 'mechanical',
+    color: spec.color || '#38bdf8',
+    w: Math.max(100, Number(spec.w) || 800),
+    d: Math.max(100, Number(spec.d) || 800),
+    h: Math.max(100, Number(spec.h) || 2000),
+    weightKg: Number(spec.weightKg) || 0,
+    capacity: Number(spec.capacity) || 0,
+    capUnit: spec.capUnit || 'kW',
+    capKey: spec.capKey || (spec.capUnit === 'kVA' ? 'kva' : spec.capUnit === 'm³/h' ? 'flowM3h' : spec.capUnit === 'm³' ? 'volM3' : 'kw'),
+    ratedPowerKw: Number(spec.ratedPowerKw) || 0,
+  };
+  const all = _loadCustomEquipTypes();
+  all[cleanType] = entry;
+  if (persist) _saveCustomEquipTypes();
+  _registerCustomDef(entry);
+  return entry;
+}
+
+function removeCustomEquipType(type) {
+  const all = _loadCustomEquipTypes();
+  if (!all[type]) return false;
+  delete all[type];
+  _saveCustomEquipTypes();
+  delete OBJ_TYPES[type];
+  resetUserTypeDefaults(type);
+  return true;
+}
+
+function getCustomEquipTypes() {
+  return Object.values(_loadCustomEquipTypes()).map(x => ({ ...x }));
+}
+
+function loadCustomEquipTypesFromList(list) {
+  if (!Array.isArray(list)) return;
+  const all = _loadCustomEquipTypes();
+  list.forEach(item => {
+    if (item && item.type && item.label && !all[item.type]) {
+      all[item.type] = item;
+      _registerCustomDef(item);
+    }
+  });
+  _saveCustomEquipTypes();
+}
+
+// 啟動時載入已儲存的自訂設備
+Object.values(_loadCustomEquipTypes()).forEach(_registerCustomDef);
+
 // ── 建立新物件實例 ────────────────────────────────────────────────────
 function createObject(type, xMm, yMm, overrides = {}) {
   const def = OBJ_TYPES[type];
   if (!def) return null;
+  const userDef = getUserTypeDefaults(type);
   const obj = {
     // 字串 id（R0）：舊版用 Date.now()+Math.random() 產生 Number id，屬性面板
     // 的 inline onchange 透過模板字串把 id 塞進 HTML 屬性時會被轉成字串，
@@ -1963,20 +2342,20 @@ function createObject(type, xMm, yMm, overrides = {}) {
       : ((typeof state !== 'undefined') ? (state.currentFloor ?? 0) : 0),
   };
   def.props.forEach(p => { obj[p.key] = p.default; });
-  Object.assign(obj, overrides);
+  Object.assign(obj, userDef, overrides);
 
   // rack 的 preset 欄位永遠反映目前的 kw/尺寸/冷卻方式組合，除非呼叫端
   // 明確指定了 preset（例如未來範本要指名套用某個規格）
   if (type === 'rack' && !('preset' in overrides)) {
     obj.preset = matchRackPreset(obj.kw, obj.w, obj.d, obj.cooling);
     // 一併帶入該 preset 的滿載重量（樓板荷重快篩用，P6-3），除非呼叫端自己指定了重量
-    if (!('weightKg' in overrides)) {
+    if (!('weightKg' in overrides) && !('weightKg' in userDef)) {
       const matched = getRackPreset(obj.preset);
       if (matched && matched.weightKg != null) obj.weightKg = matched.weightKg;
     }
   }
   // rack 液冷比例：呼叫端沒指定時依冷卻方式帶預設值（範本、AI Layout 產生的液冷機櫃才不會是 0%）
-  if (type === 'rack' && !('liquidPct' in overrides)) {
+  if (type === 'rack' && !('liquidPct' in overrides) && !('liquidPct' in userDef)) {
     obj.liquidPct = defaultLiquidPct(obj.cooling);
   }
 
@@ -2009,6 +2388,17 @@ function createObject(type, xMm, yMm, overrides = {}) {
       }
     }
     obj.h = targetH;
+  }
+
+  // perf_tile：若落在具模數的高架地板內且未指定尺寸，自動對齊該模數
+  if (type === 'perf_tile' && !('w' in overrides) && !('d' in overrides)) {
+    if (typeof state !== 'undefined' && Array.isArray(state.objects)) {
+      const rf = getRaisedFloorAt(obj, state.objects);
+      if (rf && rf.gridMm > 0) {
+        obj.w = rf.gridMm;
+        obj.d = rf.gridMm;
+      }
+    }
   }
 
   return obj;
@@ -2060,8 +2450,9 @@ function drawObject(ctx, o, scale, isSelected, isHover) {
 }
 
 // 自動將「離地高度 (elevation)」屬性添加至所有實體設備/結構物中，以支援貨櫃堆疊等 3D 疊放設計
+const _NO_AUTO_ELEV_TYPES = new Set(['dim', 'note', 'zone', 'room', 'raised_floor', 'perf_tile', 'ramp', 'step']);
 Object.entries(OBJ_TYPES).forEach(([type, def]) => {
-  if (type !== 'dim' && type !== 'note' && type !== 'zone' && type !== 'room') {
+  if (!_NO_AUTO_ELEV_TYPES.has(type)) {
     if (!def.props.some(p => p.key === 'elevation')) {
       def.props.push({
         key: 'elevation',
@@ -2075,3 +2466,48 @@ Object.entries(OBJ_TYPES).forEach(([type, def]) => {
     }
   }
 });
+
+// ── 高架地板幾何查詢（V1.9d）────────────────────────────────────────
+const NO_RAISED_FLOOR_ELEV_TYPES = new Set([
+  'room', 'zone', 'dim', 'note', 'pillar', 'wall', 'door', 'cut',
+  'raised_floor', 'perf_tile', 'ramp', 'step',
+  'pipe', 'cable_tray', 'busway', 'duct', 'busduct', 'valve', 'row_manifold', 'busway_tap',
+  'container20', 'container40',
+]);
+
+function pointInRaisedFloor(x, y, rf) {
+  if (!rf || rf.type !== 'raised_floor') return false;
+  if (Array.isArray(rf.points) && rf.points.length >= 3) {
+    let inside = false;
+    const pts = rf.points;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const xi = pts[i].x, yi = pts[i].y, xj = pts[j].x, yj = pts[j].y;
+      if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi + 1e-12) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+  const rad = -(rf.rot || 0) * Math.PI / 180;
+  const dx = x - rf.x, dy = y - rf.y;
+  const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+  const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+  return Math.abs(lx) <= (rf.w || 0) / 2 && Math.abs(ly) <= (rf.d || 0) / 2;
+}
+
+function getRaisedFloorAt(obj, objects) {
+  if (!obj || !Array.isArray(objects)) return null;
+  return objects.find(rf =>
+    rf && rf.type === 'raised_floor' &&
+    (rf.floor == null || obj.floor == null || String(rf.floor) === String(obj.floor)) &&
+    pointInRaisedFloor(obj.x, obj.y, rf)
+  ) || null;
+}
+
+function getEffectiveRaisedFloorHeightMm(obj, objects) {
+  if (!obj || NO_RAISED_FLOOR_ELEV_TYPES.has(obj.type)) return 0;
+  if (obj.onRaisedFloor === false) return 0;
+  const rf = getRaisedFloorAt(obj, objects);
+  if (!rf || !(rf.heightMm > 0)) return 0;
+  return rf.heightMm;
+}

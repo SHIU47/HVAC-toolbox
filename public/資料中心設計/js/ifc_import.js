@@ -884,6 +884,33 @@ const IfcImport = (() => {
   }
 
   // ── 將解析出來的 IFC 構件直接寫入 state.objects（可完全編輯） ──
+  // V1.9e：沒有變成物件的構件（管線、管件、只統計、未分類、排除以外）附掛到「包住它的物件」，3D 跟著宿主移動。
+  // 宿主條件：物件平面外框（含旋轉）包住構件平面中心，且構件高度中點落在物件高度範圍內；取平面面積最小者。
+  // 找不到再放寬為只看平面；仍找不到則維持原位。只處理有外框的 parsed.items（Revit 只統計的管段沒有外框，維持原位）。
+  function _attachLooseItems(parsed, created, targetOf, minX, maxY, unitScale, offsetX, offsetY) {
+    if (!created.length) return 0;
+    const hosts = created.map(o => {
+      const r = -(o.rot || 0) * Math.PI / 180;   // 物件本地座標 → 平面座標的反向旋轉
+      return { o, cos: Math.cos(r), sin: Math.sin(r), area: (o.w || 0) * (o.d || 0),
+        z0: o.elevation || 0, z1: (o.elevation || 0) + (o.h || 0) };
+    }).sort((a, b) => a.area - b.area);
+    const inside = (h, x, y) => {
+      const dx = x - h.o.x, dy = y - h.o.y;
+      const u = dx * h.cos - dy * h.sin, v = dx * h.sin + dy * h.cos;
+      return Math.abs(u) <= (h.o.w || 0) / 2 + 1 && Math.abs(v) <= (h.o.d || 0) / 2 + 1;
+    };
+    let n = 0;
+    parsed.items.forEach(it => {
+      const t = targetOf.get(it);
+      if (t === 'exclude' || IfcClassify.isImportTarget(t)) return;
+      const x = (it.x - minX) * unitScale + offsetX, y = (maxY - it.y) * unitScale + offsetY;
+      const zc = (it.z + it.h / 2) * unitScale;
+      const host = hosts.find(h => inside(h, x, y) && zc >= h.z0 - 1 && zc <= h.z1 + 1) || hosts.find(h => inside(h, x, y));
+      if (host) { host.o.ifcRef.attached.push(it.id); n++; }
+    });
+    return n;
+  }
+
   function importAsObjects(parsed, opts = {}) {
     const unitScale = opts.unitScale ?? parsed.unitScale ?? 1;
     const skipSlabs = opts.skipSlabs !== false;
@@ -977,6 +1004,8 @@ const IfcImport = (() => {
       if (it.kw > 0) overrides.kw = it.kw;
       const obj = createObject(appType, wx, wy, overrides);
       if (obj) {
+        // V1.9e：記下對應的 IFC 構件與匯入當下的位置，3D 細部幾何依「目前 − 匯入」的位移跟著物件移動
+        obj.ifcRef = { eid: it.id, x0: obj.x, y0: obj.y, e0: obj.elevation || 0, r0: obj.rot || 0, attached: [] };
         state.objects.push(obj);
         created.push(obj);
         if (it.meshTris && opts.keepRawMesh !== false) {
@@ -984,6 +1013,10 @@ const IfcImport = (() => {
         }
       }
     });
+
+    _attachLooseItems(parsed, created, targetOf, minX, maxY, unitScale, offsetX, offsetY);
+    // V1.9e：匯入時有對應物件（或附掛）的構件；物件之後被刪除時，3D 依此把幾何隱藏。存在 _overlay → 隨 IndexedDB 快取保存
+    _overlay.importedEids = created.flatMap(o => [o.ifcRef.eid, ...o.ifcRef.attached]);
 
     _overlay.minX = minX;
     _overlay.maxY = maxY;
@@ -1594,11 +1627,12 @@ const IfcImport = (() => {
           const ck = `${gid}|${isCeil ? 1 : 0}|${Math.round(c.x * 255)},${Math.round(c.y * 255)},${Math.round(c.z * 255)},${Math.round(c.w * 255)}`;
           let b = batches.get(ck);
           if (!b) {
-            b = { geomId: gid, isCeil, color: { r: c.x, g: c.y, b: c.z, a: c.w }, matrices: [] };
+            b = { geomId: gid, isCeil, color: { r: c.x, g: c.y, b: c.z, a: c.w }, matrices: [], eids: [] };
             batches.set(ck, b);
           }
           const m = placed.flatTransformation;
           for (let k = 0; k < 16; k++) b.matrices.push(m[k]);
+          b.eids.push(mesh.expressID);   // V1.9e：每個實例屬於哪個構件
         }
       });
       api.CloseModel(modelID);
@@ -1614,19 +1648,43 @@ const IfcImport = (() => {
 
   function hasWebIfc3D() { return !!(_webIfcModel && _webIfcModel.batches && _webIfcModel.batches.size > 0); }
 
+  // V1.9e：依物件 ifcRef 建立「構件 expressID → 位移矩陣」對照
+  function _buildIfcDeltas(THREE) {
+    const map = new Map();
+    const objs = (typeof state !== 'undefined' && state.objects) || [];
+    const seen = new Set();
+    objs.forEach(o => {
+      const r = o.ifcRef;
+      if (!r || r.eid == null || seen.has(r.eid)) return;   // 複製出來的物件帶同一個 eid，只認第一個
+      seen.add(r.eid);
+      const dRot = -(((o.rot || 0) - (r.r0 || 0)) * Math.PI / 180);
+      const px = r.x0 / 1000, pz = r.y0 / 1000;
+      const M = new THREE.Matrix4().makeTranslation(-px, 0, -pz)
+        .premultiply(new THREE.Matrix4().makeRotationY(dRot))
+        .premultiply(new THREE.Matrix4().makeTranslation(o.x / 1000, ((o.elevation || 0) - (r.e0 || 0)) / 1000, o.y / 1000));
+      map.set(r.eid, M);
+      (r.attached || []).forEach(id => { if (!map.has(id)) map.set(id, M); });
+    });
+    // 匯入時有對應、但物件已被刪除的構件 → null（不畫）
+    (_overlay.importedEids || []).forEach(id => { if (!map.has(id)) map.set(id, null); });
+    return map;
+  }
+
   function _buildWebIfc3D(THREE, scene) {
     if (!hasWebIfc3D() || !THREE || !scene) return false;
     const { minX, maxY, unitScale, offsetX, offsetY } = _overlay;
     const shiftX = (-minX * unitScale + offsetX) / 1000;
     const shiftZ = (maxY * unitScale + offsetY) / 1000;
 
+    // V1.9e：構件 → 物件位移矩陣（3D 世界座標，公尺）。位移＝以匯入位置為軸心轉 −(rot−r0)，再平移（目前−匯入）。
+    //   null＝對應物件已刪除（不畫）；undefined＝沒有對應物件（原位）。
+    const deltaOf = _buildIfcDeltas(THREE);
+    const shiftM = new THREE.Matrix4().makeTranslation(shiftX, 0, shiftZ);
     const grp = new THREE.Group();
     grp.name = 'web-ifc-bim-model';
-    grp.position.set(shiftX, 0, shiftZ);
 
     const ceilGrp = new THREE.Group();
     ceilGrp.name = 'web-ifc-ceiling';
-    ceilGrp.position.set(shiftX, 0, shiftZ);
     ceilGrp.userData = { layer: 'ceiling', originY: 0 };
 
     const threeGeos = new Map();
@@ -1673,14 +1731,22 @@ const IfcImport = (() => {
         });
         matCache.set(mk, mat);
       }
-      const count = b.matrices.length / 16;
+      // 先篩掉物件已刪除的實例
+      const keep = [];
+      for (let i = 0; i < b.matrices.length / 16; i++) if (deltaOf.get(b.eids ? b.eids[i] : -1) !== null) keep.push(i);
+      const count = keep.length;
+      if (!count) return;
       const im = new THREE.InstancedMesh(geo, mat, count);
+      im.userData.eids = keep.map(i => b.eids ? b.eids[i] : -1);   // V1.9e：實例 → 構件 expressID（點選、測試用）
       im.castShadow = !isTrans;
       im.receiveShadow = true;
       const eArr = !b.isCeil ? edgeCache.get(b.geomId) : null;
-      for (let i = 0; i < count; i++) {
-        m4.fromArray(b.matrices, i * 16);
-        im.setMatrixAt(i, m4);
+      for (let k = 0; k < count; k++) {
+        const i = keep[k];
+        m4.fromArray(b.matrices, i * 16).premultiply(shiftM);
+        const dM = b.eids ? deltaOf.get(b.eids[i]) : undefined;
+        if (dM) m4.premultiply(dM);
+        im.setMatrixAt(k, m4);
         if (eArr && edgePositions.length < 1200000) {
           for (let j = 0; j + 2 < eArr.length; j += 3) {
             vTmp.set(eArr[j], eArr[j + 1], eArr[j + 2]).applyMatrix4(m4);
@@ -1822,6 +1888,7 @@ const IfcImport = (() => {
     _webIfcModel = null;
     _overlay.pipes = [];
     _overlay.fittings = [];
+    _overlay.importedEids = [];
     _lastSummary = null;
     _rawIfcText = '';
     if (!pid) return false;

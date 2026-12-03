@@ -325,12 +325,14 @@ const Export = (() => {
       const def = getObjDef(o.type);
       const categoryLabel = (typeof Library !== 'undefined') ? Library.categoryLabel(def?.category || 'mechanical') : (def?.category || '');
       const typeLabel = def?.label || o.type;
-      const manufacturer = o.manufacturer || '';
-      const model = o.model || '';
+      const eqType = (o.typeId && typeof EquipTypes !== 'undefined') ? EquipTypes.getTypeById(o.typeId) : null;
+      const manufacturer = o.manufacturer || eqType?.brand || '';
+      const model = o.model || (eqType ? [eqType.code, eqType.model].filter(Boolean).join(' ') : '') || '';
       const dimensions = `${Math.round(o.w || 600)}×${Math.round(o.d || 1000)}×${Math.round(o.h || 2000)}`;
       const spec = _keyAttr(o);
       const unitKw = (typeof o.kw === 'number') ? o.kw : null; // 只有真的是 kW 的設備才有意義做小計
-      const remark = o.remark || '';
+      const modNote = (eqType && typeof EquipTypes !== 'undefined' && EquipTypes.isInstanceModified(o)) ? '（已修改）' : '';
+      const remark = [o.remark || '', modNote].filter(Boolean).join(' ');
       const key = [o.type, manufacturer, model, dimensions, spec, remark].join('|');
       if (!groups[key]) {
         groups[key] = { categoryLabel, typeLabel, manufacturer, model, dimensions, spec, unitKw, remark, qty: 0 };
