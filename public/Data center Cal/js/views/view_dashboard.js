@@ -805,12 +805,12 @@
 
                             <div class="p-3 bg-red-50/60 border border-red-200 rounded-xl">
                                 <div class="text-[11px] font-medium text-red-800 flex items-center gap-1.5">
-                                    <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.mechCooling', null, '機械壓縮冷卻 (DX Mechanical)')}
+                                    <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.mechCooling', null, '冰機機械製冷 (Chiller Mode)')}
                                 </div>
                                 <div class="text-lg font-bold text-red-900 mt-1 tabular-nums">
                                     ${(overall.mechModeHours || 0).toLocaleString()} <span class="text-xs font-normal text-red-700">${_t('dash.hoursUnit', null, '小時')} (${(((overall.mechModeHours || 0) / 8760) * 100).toFixed(1)}%)</span>
                                 </div>
-                                <div class="text-[10px] text-red-600 mt-0.5">${_t('dash.mechCoolingDesc', null, '高溫高濕時段壓縮機全速散熱')}</div>
+                                <div class="text-[10px] text-red-600 mt-0.5">${_t('dash.mechCoolingDesc', null, '高溫高濕時段冰機全額製冷')}</div>
                             </div>
 
                             <div class="p-3 bg-bg border border-border-subtle rounded-xl">
@@ -1669,7 +1669,7 @@
                     </div>
                     <div class="p-3 bg-red-50/60 border border-red-200 rounded-xl">
                         <div class="text-[11px] font-medium text-red-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.cduMechKpi', null, 'CDU 機械壓縮冷卻')}
+                            <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.cduMechKpi', null, '液冷冰機製冷')}
                         </div>
                         <div class="text-lg font-bold text-red-900 mt-1 tabular-nums">
                             ${(cdu.mechHours || 0).toLocaleString()} <span class="text-xs font-normal text-red-700">${_t('dash.hoursUnit', null, '小時')} (${cdu.mechHoursPct || 0}%)</span>
@@ -1906,7 +1906,7 @@
                             <span class="font-bold text-primary">${_t('dash.cduLegendTitle', null, 'CDU 液冷排熱圖例:')}</span>
                             <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#10B981]"></span> ${_t('dash.cduLegendFree', null, '全自然冷卻 (Free Cooling - 絕熱塔/乾冷器零冰機)')}</span>
                             <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#F59E0B]"></span> ${_t('dash.cduLegendTrim', null, '部分自然冷卻 / 噴霧預冷 (Trim Mode / Attention)')}</span>
-                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#EF4444]"></span> ${_t('dash.cduLegendMech', null, '機械壓縮冷卻 (DX Mode)')}</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#EF4444]"></span> ${_t('dash.cduLegendMech', null, '冰機全額製冷 (Chiller Mode)')}</span>
                         </div>
                         <div class="text-[11px] text-tertiary flex items-center gap-1.5"><i data-lucide="info" class="w-3 h-3 text-slate-400 shrink-0"></i><span>${_t('dash.hoverHint', null, '移動滑鼠至像素格可查看該小時完整數據')}</span></div>
                     `;
@@ -2001,7 +2001,7 @@
                     if (!item) return;
 
                     const md = getMonthAndDay(d);
-                    const cduModeText = item.cduMode === 'free' ? _t('dash.cduModeFree', null, '自然排熱 (零冰機)') : (item.cduMode === 'partial' ? _t('dash.cduModePartial', null, '噴霧預冷/修整') : _t('dash.cduModeMech', null, '機械壓縮'));
+                    const cduModeText = item.cduMode === 'free' ? _t('dash.cduModeFree', null, '自然排熱 (零冰機)') : (item.cduMode === 'partial' ? _t('dash.cduModePartial', null, '噴霧預冷/修整') : _t('dash.cduModeMech', null, '冰機製冷'));
                     const fwModeText = item.fwMode === 'free' ? _t('dash.fwModeFree', null, '氣側自然冷卻 (Economizer)') : _t('dash.fwModeMech', null, '氣冷冰機運轉製冷');
 
                     tooltip.innerHTML = `
