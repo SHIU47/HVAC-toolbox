@@ -10,7 +10,7 @@ const ctx = {
   structuredClone: o => JSON.parse(JSON.stringify(o)),
 };
 vm.createContext(ctx);
-for (const f of ['js/presets.js', 'js/nozzles.js', 'js/schema.js']) vm.runInContext(fs.readFileSync(f, 'utf8'), ctx);
+for (const f of ['js/presets.js', 'js/nozzles.js', 'js/schema.js', 'js/assumptions.js']) vm.runInContext(fs.readFileSync(f, 'utf8'), ctx);
 // schema.js 的 const 宣告不會掛到 context，用 runInContext 取值
 const run = code => vm.runInContext(code, ctx);
 const validateProject = run('validateProject');
@@ -79,6 +79,29 @@ const r4b = validateProject(clone(withRef));
 ok(r4b.ok && !r4b.migrated && r4b.data.formatVersion === 9, 'formatVersion 仍為 9、不需遷移');
 ok(JSON.stringify(r4b.data.objects.find(o => o.id === 'c40').ifcRef) === JSON.stringify(ref), 'ifcRef 內容完整保留');
 ok(r4b.data.objects.filter(o => o.id !== 'c40').every(o => o.ifcRef === undefined), '沒有 ifcRef 的物件不會被補欄位');
+
+console.log('案例 4c：V1.9f 牆 penetrable（可穿牆）存讀不變，不升版號');
+const withWall = clone(withRef);
+withWall.objects.push({ id: 'w-obs', type: 'wall', x: 0, y: 0, w: 1800, d: 200, h: 3000, rot: 0, floor: 0, penetrable: 'false' });
+const r4c = validateProject(clone(withWall));
+ok(r4c.ok && !r4c.migrated && r4c.data.formatVersion === 9, 'formatVersion 仍為 9、不需遷移');
+ok(r4c.data.objects.find(o => o.id === 'w-obs').penetrable === 'false', 'penetrable 值完整保留');
+
+console.log('案例 4d：V1.9g extensions.layoutCriteria（檢核準則）存讀，不升版號');
+const withLc = clone(withRef);
+withLc.extensions = withLc.extensions || {};
+withLc.extensions.layoutCriteria = {
+  presetName: '示範範本',
+  preset: { schema: 'aidc-layout-criteria-preset', version: 1, name: '示範範本', values: { coldAisleMinMm: { value: 3000, src: '示範範本 §1' } } },
+  overrides: { hotAisleMinMm: 2500, junk: 9, rackFacingMinMm: -5 },
+};
+const r4d = validateProject(clone(withLc));
+const lc = r4d.data.extensions.layoutCriteria;
+ok(r4d.ok && !r4d.migrated && r4d.data.formatVersion === 9, 'formatVersion 仍為 9、不需遷移');
+ok(lc && lc.preset.values.coldAisleMinMm.value === 3000 && lc.preset.values.coldAisleMinMm.src === '示範範本 §1', '範本值與出處完整保留');
+ok(lc.overrides.hotAisleMinMm === 2500 && Object.keys(lc.overrides).length === 1, '覆蓋值保留，未知鍵與負值被丟掉');
+const r4dOld = validateProject(clone(withRef));
+ok(r4dOld.data.extensions.layoutCriteria === undefined, '沒有 layoutCriteria 的舊檔不會被補欄位');
 
 console.log('案例 5：錯誤檔案');
 ok(!validateProject({ formatVersion: 99, meta: { id: 'x' }, scene: v4.scene, objects: [] }).ok, '較新版本檔案拒絕載入');

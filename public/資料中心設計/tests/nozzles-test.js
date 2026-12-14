@@ -308,4 +308,33 @@ console.log('案例 14：V1.9d Phase 7 高架地板下配管淨空/邊界檢查�
   ok(Array.isArray(exp.raisedFloors) && exp.raisedFloors.length === 1 && exp.raisedFloors[0].heightMm === 600, '交換檔 v2 包含 raisedFloors');
 }
 
+console.log('案例 15：V1.9f 穿牆套管辨識（穿牆不算碰撞、真碰撞照報）');
+{
+  // 牆：沿 Y 方向長 6000、厚 200，中心 (5000, 0)，高 0～3000
+  const wall = { id: 'W1', type: 'wall', label: 'WALL-01', x: 5000, y: 0, w: 200, d: 6000, h: 3000, rot: 0 };
+  const P = (id, pts, dn) => ({ id, type: 'pipe', pipeType: 'tcs_s', diamMm: dn || 100, elevation: pts[0].z, points: pts });
+  const run = (pipe, w) => AutoRoute.checkPiping([w || wall, pipe]);
+  const r1 = run(P('p1', [{ x: 0, y: 0, z: 2400 }, { x: 10000, y: 0, z: 2400 }]));
+  ok(r1.penetrations.length === 1 && r1.collisionCounts.pipeEquip === 0, '①垂直貫穿 → 穿牆 1 處、碰撞 0');
+  ok(r1.penetrations[0].x === 5000 && r1.penetrations[0].z === 2400 && r1.penetrations[0].wallLabel === 'WALL-01' && r1.penetrations[0].dnMm === 100, '穿牆點位置、高程、牆名、DN 正確');
+  ok(Math.abs(r1.penetrations[0].odMm - 114.3) < 0.01 && r1.penetrationNote, '外徑取 DN100 標準外徑 114.3 mm，並附套管尺寸未計算註記');
+  const r1b = AutoRoute.checkPiping([wall, P('p1b', [{ x: 0, y: 0, z: 2400 }, { x: 10000, y: 0, z: 2400 }])], { criteria: { insulationMm: { tcs: 25 } } });
+  ok(Math.abs(r1b.penetrations[0].needOdMm - 164.3) < 0.01, '需容納外徑＝外徑＋2×保溫（114.3＋50）');
+  const r2 = run(P('p2', [{ x: 5000, y: -2000, z: 2400 }, { x: 5000, y: 2000, z: 2400 }]));
+  ok(r2.penetrations.length === 0 && r2.collisionCounts.pipeEquip === 1, '②順著牆內走 → 碰撞');
+  const r3 = run(P('p3', [{ x: 0, y: 0, z: 2400 }, { x: 5000, y: 0, z: 2400 }]));
+  ok(r3.penetrations.length === 0 && r3.collisionCounts.pipeEquip === 1, '③端點停在牆內 → 碰撞');
+  const r4 = run(P('p4', [{ x: 0, y: 0, z: 2980 }, { x: 10000, y: 0, z: 2980 }]));
+  ok(r4.penetrations.length === 0 && r4.collisionCounts.pipeEquip === 1, '④擦過牆頂（管頂高於牆頂）→ 碰撞');
+  const r5 = run(P('p5', [{ x: 0, y: 0, z: 2400 }, { x: 10000, y: 0, z: 2400 }]), { ...wall, penetrable: 'false' });
+  ok(r5.penetrations.length === 0 && r5.collisionCounts.pipeEquip === 1, '⑤牆設為不可穿（障礙物）→ 碰撞');
+  const r6 = run(P('p6', [{ x: 0, y: 0, z: 3500 }, { x: 10000, y: 0, z: 3500 }]));
+  ok(r6.penetrations.length === 0 && r6.collisionCounts.pipeEquip === 0, '⑥管線高於牆頂 → 無關');
+  const wallRot = { ...wall, x: 5000, y: 5000, w: 6000, d: 200, rot: 90 };
+  const r7 = run(P('p7', [{ x: 0, y: 5000, z: 2400 }, { x: 10000, y: 5000, z: 2400 }]), wallRot);
+  ok(r7.penetrations.length === 1 && r7.collisionCounts.pipeEquip === 0, '⑦旋轉 90° 的牆（w 為長邊）同樣判定穿牆');
+  const r8 = run(P('p8', [{ x: 0, y: 3030, z: 2400 }, { x: 10000, y: 3030, z: 2400 }]));
+  ok(r8.penetrations.length === 0 && r8.collisionCounts.pipeEquip === 1, '⑧擦過牆端（穿越點在牆長範圍外但管徑重疊）→ 碰撞');
+}
+
 console.log(`\nALL NOZZLES TESTS PASSED（${pass} 項）`);

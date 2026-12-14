@@ -996,6 +996,9 @@ const OBJ_TYPES = {
     props: [
       { key: 'label', label: '標籤',      type: 'text',   default: 'WALL' },
       { key: 'h',     label: '高度 (mm)', type: 'number', default: 3000, min: 100, max: 6000, step: 100 },
+      // V1.9f：可穿牆＝管線貫穿列入套管清單；當障礙物用時改「否」，照碰撞處理
+      { key: 'penetrable', label: '可穿牆（管線）', type: 'select', default: 'true',
+        options: [{ v: 'true', l: '是（列套管清單）' }, { v: 'false', l: '否（障礙物）' }] },
     ],
     draw2d(ctx, o, scale, isSel, isHov) {
       const w = o.w * scale, d = o.d * scale;

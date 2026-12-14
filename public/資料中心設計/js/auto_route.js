@@ -27,6 +27,51 @@
     };
   }
 
+  // ── V1.9f：管段穿牆判定 ──────────────────────────────────────────────
+  // 回傳 { kind: 'none' | 'penetration' | 'clash', x, y, z }。
+  // 穿牆：管段兩端分別在牆厚兩側之外、穿越點落在牆長範圍內、穿越點管中心高程 ± effR
+  // 完全在牆的高程範圍內。牆 penetrable === false 時一律照碰撞判定。
+  // 轉角慣例同 geom.js distSegObb（r = -rot）。
+  function wallZRange(wall) {
+    const z0 = Number(wall.elevation != null ? wall.elevation : (wall.z || 0)) || 0;
+    return [z0, z0 + (Number(wall.h) || 3000)];
+  }
+  function classifyWallCrossing(a, b, za, zb, effR, wall, clearMm) {
+    const clear = Number(clearMm) || 0;
+    const r = -(wall.rot || 0) * Math.PI / 180, cs = Math.cos(r), sn = Math.sin(r);
+    const loc = p => ({ x: (p.x - wall.x) * cs - (p.y - wall.y) * sn, y: (p.x - wall.x) * sn + (p.y - wall.y) * cs });
+    const A = loc(a), B = loc(b);
+    const hw = (Number(wall.w) || 0) / 2, hd = (Number(wall.d) || 0) / 2;
+    const [wz0, wz1] = wallZRange(wall);
+    // 高程完全不重疊 → none
+    if (Math.max(za, zb) + effR + clear <= wz0 || Math.min(za, zb) - effR - clear >= wz1) return { kind: 'none' };
+    // 平面距離（Liang–Barsky 相交判定 + 端點/角點距離）
+    let u0 = 0, u1 = 1; const dx = B.x - A.x, dy = B.y - A.y;
+    const clip = (p, q) => { if (Math.abs(p) < 1e-12) return q >= 0; const t = q / p; if (p < 0) { if (t > u1) return false; if (t > u0) u0 = t; } else { if (t < u0) return false; if (t < u1) u1 = t; } return true; };
+    let dist;
+    if (clip(-dx, A.x + hw) && clip(dx, hw - A.x) && clip(-dy, A.y + hd) && clip(dy, hd - A.y) && u0 <= u1) dist = 0;
+    else {
+      const ptSeg = (p, s, e) => { const ex = e.x - s.x, ey = e.y - s.y, L2 = ex * ex + ey * ey; const t = L2 ? Math.max(0, Math.min(1, ((p.x - s.x) * ex + (p.y - s.y) * ey) / L2)) : 0; return Math.hypot(p.x - (s.x + ex * t), p.y - (s.y + ey * t)); };
+      const rectD = p => Math.hypot(Math.max(Math.abs(p.x) - hw, 0), Math.max(Math.abs(p.y) - hd, 0));
+      dist = Math.min(rectD(A), rectD(B), ...[{ x: -hw, y: -hd }, { x: hw, y: -hd }, { x: hw, y: hd }, { x: -hw, y: hd }].map(c => ptSeg(c, A, B)));
+    }
+    if (dist >= effR + clear) return { kind: 'none' };
+    if (wall.penetrable === false || wall.penetrable === 'false') return { kind: 'clash' };
+    // 厚度軸（t）＝較薄方向；長度軸（l）
+    const thinX = hw <= hd;
+    const At = thinX ? A.x : A.y, Bt = thinX ? B.x : B.y;
+    const Al = thinX ? A.y : A.x, Bl = thinX ? B.y : B.x;
+    const hT = thinX ? hw : hd, hL = thinX ? hd : hw;
+    const crosses = (At <= -hT && Bt >= hT) || (At >= hT && Bt <= -hT);
+    if (!crosses) return { kind: 'clash' };
+    const u = (0 - At) / (Bt - At);
+    const lc = Al + u * (Bl - Al);
+    if (Math.abs(lc) > hL) return { kind: 'clash' };
+    const zc = za + u * (zb - za);
+    if (zc - effR < wz0 || zc + effR > wz1) return { kind: 'clash' };
+    return { kind: 'penetration', x: a.x + u * (b.x - a.x), y: a.y + u * (b.y - a.y), z: zc };
+  }
+
   function routeAStar2D(start, end, obstacles, gridMm = 500) {
     if (Math.abs(start.x - end.x) < 1 || Math.abs(start.y - end.y) < 1) {
       const minX = Math.min(start.x, end.x), maxX = Math.max(start.x, end.x);
@@ -645,7 +690,8 @@
       }
     }
 
-    // 管與設備 (pipeEquip) ＋ 管與 HAC (pipeHac)
+    // 管與設備 (pipeEquip) ＋ 管與 HAC (pipeHac)；穿牆另列 penetrations（V1.9f）
+    const penetrations = [];
     const NozzlesApi = root.Nozzles || (typeof require === 'function' ? require('./nozzles.js') : null);
     for (const p of pipes) {
       const rr = pipeRadii.get(p.id);
@@ -662,6 +708,24 @@
         const minZ = Math.min(az, bz), maxZ = Math.max(az, bz);
         for (const { obj: eq, box } of equipBoxes) {
           if (linked.has(String(eq.id))) continue;
+          if (eq.type === 'wall') {
+            // V1.9f：牆用精確判定，穿牆列入套管清單、不算碰撞
+            if (!(maxX + padE > box.minX && minX - padE < box.maxX && maxY + padE > box.minY && minY - padE < box.maxY)) continue;
+            const wc = classifyWallCrossing(a, b, az, bz, rr.effR, eq, clearEquip);
+            if (wc.kind === 'penetration') {
+              penetrations.push({
+                pipeId: p.id, pipeLabel: p.label || p.id, pipeType: p.pipeType || '',
+                dnMm: Number(p.diamMm || p.dnMm) || null, odMm: Math.round(rr.rOd * 2 * 10) / 10, insMm: rr.insMm,
+                needOdMm: Math.round(rr.effR * 2 * 10) / 10,
+                wallId: eq.id, wallLabel: eq.label || eq.id,
+                x: Math.round(wc.x), y: Math.round(wc.y), z: Math.round(wc.z),
+              });
+            } else if (wc.kind === 'clash') {
+              collisions.push({ kind: 'pipeEquip', aId: p.id, aLabel: p.label || p.id, bId: eq.id, bLabel: eq.label || eq.id });
+              linked.add(String(eq.id));
+            }
+            continue;
+          }
           if (maxX + padE > box.minX && minX - padE < box.maxX && maxY + padE > box.minY && minY - padE < box.maxY && maxZ + padE > box.minZ && minZ - padE < box.maxZ) {
             collisions.push({ kind: 'pipeEquip', aId: p.id, aLabel: p.label || p.id, bId: eq.id, bLabel: eq.label || eq.id });
             linked.add(String(eq.id)); // 每對管-設備只報一次
@@ -761,6 +825,8 @@
       deadEnds,
       collisions,
       collisionCounts,
+      penetrations,
+      penetrationNote: penetrations.length ? '套管尺寸未計算（無出處）；防火區劃牆的防火填塞請相關專業另行審查' : null,
       roleMismatches,
       sizeMismatches,
       insulationWarning,
@@ -973,7 +1039,7 @@
     return { ok: true, pipes: parsed.pipes, decisions: Array.isArray(parsed.decisions) ? parsed.decisions : [], report: parsed.report || null, check: checkRes };
   }
 
-  const AutoRoute = { routeAStar2D, routeTcsV2, routeHtfwMtfw, checkPiping, exportRoutingInput, importRoutingResult };
+  const AutoRoute = { routeAStar2D, routeTcsV2, routeHtfwMtfw, checkPiping, exportRoutingInput, importRoutingResult, classifyWallCrossing, wallZRange };
   root.AutoRoute = AutoRoute;
   if (typeof module !== 'undefined' && module.exports) module.exports = AutoRoute;
 })(typeof window !== 'undefined' ? window : globalThis);

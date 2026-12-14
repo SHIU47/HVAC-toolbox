@@ -157,6 +157,8 @@ tailwind.config = {
           <button onclick="FileMenu.run(() => IfcExport.download())">匯出 IFC (Revit) 模型…</button>
           <button onclick="FileMenu.run(() => ScheduleExport.download())">匯出排程交換檔（專案管理）…</button>
           <div class="file-menu-sep"></div>
+          <button onclick="FileMenu.run(() => LayoutCriteriaUI.open())">檢核準則（通道／淨空／容量門檻）…</button>
+          <div class="file-menu-sep"></div>
           <button onclick="FileMenu.run(() => App.autoRouteCurrentFloor())">依管口自動配管…</button>
           <button onclick="FileMenu.run(() => typeof PipingLoops!=='undefined'&&PipingLoops.openDialog())">迴路與準則表…</button>
           <button onclick="FileMenu.run(() => App.checkPipingCurrentFloor())">檢查配管</button>
@@ -443,6 +445,7 @@ tailwind.config = {
 <script src="./js/elev_edit.js"></script>
 <script src="./js/equip_types.js"></script>
 <script src="./js/layout2d.js"></script>
+<script src="./js/layout_criteria_ui.js"></script>
 <script src="./js/templates.js"></script>
 <script src="./js/ailayout.js"></script>
 <script src="./js/export.js"></script>

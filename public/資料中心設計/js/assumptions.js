@@ -62,11 +62,84 @@ const ASSUMPTIONS = {
   mepOffsetSlopeRunMm:  { value: 300, unit: 'mm',   label: '管線避讓兩側展開距離', source: '⚠ 待確認（暫取 300 mm，對話框可由使用者輸入）' },
 };
 
-// 取值捷徑：assume('rackDefaultKw') → 10
-function assume(key) {
+// ── 檢核準則範本（V1.9g）────────────────────────────────────────────
+// 下列判斷門檻可由專案的 extensions.layoutCriteria 覆寫：
+//   取值順序：使用者覆蓋 → 範本值 → 內建值（上表）。
+// 專案準則由 provider 即時提供（layout2d 註冊 () => state.extensions.layoutCriteria），
+// 這裡不存副本，切換專案或 Undo 都不會過期。
+const LAYOUT_CRITERIA_KEYS = [
+  'doorClearanceMm', 'coldAisleMinMm', 'hotAisleMinMm', 'rackFacingMinMm', 'rackFrontClearanceMm',
+  'sectionHeadroomMinMm', 'capacityWarnPct', 'heatRejectionMargin', 'upsPowerFactor',
+];
+const LAYOUT_CRITERIA_PRESET_SCHEMA = 'aidc-layout-criteria-preset';
+const GENERIC_LAYOUT_PRESET = {
+  schema: LAYOUT_CRITERIA_PRESET_SCHEMA, version: 1, name: '通用（無數值）', confidential: false,
+  note: '內建空白範本：不提供數值，全部沿用內建值（標 ⚠ 待確認）。請載入案場範本 JSON 或手動覆蓋。',
+  values: {}, notSpecified: [],
+};
+let _layoutCriteriaProvider = null;
+function setLayoutCriteriaProvider(fn) { _layoutCriteriaProvider = typeof fn === 'function' ? fn : null; }
+
+function _validNum(v) { return typeof v === 'number' && isFinite(v) && v > 0; }
+
+// 範本 JSON 檢查（字串或物件）；不合格丟出錯誤
+function parseLayoutPreset(json) {
+  const p = typeof json === 'string' ? JSON.parse(json) : json;
+  if (!p || p.schema !== LAYOUT_CRITERIA_PRESET_SCHEMA || typeof p.values !== 'object' || !p.values) {
+    throw new Error(`無效的檢核準則範本 JSON（缺少 schema: ${LAYOUT_CRITERIA_PRESET_SCHEMA} 或 values）`);
+  }
+  const values = {};
+  Object.entries(p.values).forEach(([k, v]) => {
+    if (!LAYOUT_CRITERIA_KEYS.includes(k) || !v || !_validNum(Number(v.value))) return;
+    values[k] = { value: Number(v.value), src: String(v.src || p.name || '範本') };
+  });
+  return {
+    schema: LAYOUT_CRITERIA_PRESET_SCHEMA, version: Number(p.version) || 1,
+    name: String(p.name || '自訂範本'), confidential: !!p.confidential, note: String(p.note || ''),
+    values, notSpecified: Array.isArray(p.notSpecified) ? p.notSpecified.map(String) : [],
+  };
+}
+
+// 專案存檔用的正規化：不認得的鍵、非正數一律丟掉；null／缺 → null（＝沒有設定）
+function normalizeLayoutCriteria(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  let preset = null;
+  try { preset = raw.preset ? parseLayoutPreset(raw.preset) : null; } catch { preset = null; }
+  const overrides = {};
+  if (raw.overrides && typeof raw.overrides === 'object') {
+    Object.entries(raw.overrides).forEach(([k, v]) => {
+      if (LAYOUT_CRITERIA_KEYS.includes(k) && _validNum(Number(v))) overrides[k] = Number(v);
+    });
+  }
+  return { presetName: preset ? preset.name : GENERIC_LAYOUT_PRESET.name, preset, overrides };
+}
+
+// 解析單一門檻：{ key, value, unit, label, tag: 'user'|'preset'|'builtin', source, builtinValue }
+function resolveAssumption(key, critOpt) {
   const a = ASSUMPTIONS[key];
   if (!a) throw new Error(`未定義的工程假設：${key}`);
-  return a.value;
+  const base = { key, unit: a.unit, label: a.label, builtinValue: a.value };
+  if (!LAYOUT_CRITERIA_KEYS.includes(key)) return { ...base, value: a.value, tag: 'builtin', source: a.source };
+  let crit = critOpt;
+  if (crit === undefined && _layoutCriteriaProvider) { try { crit = _layoutCriteriaProvider(); } catch { crit = null; } }
+  if (crit && crit.overrides && _validNum(crit.overrides[key])) {
+    return { ...base, value: crit.overrides[key], tag: 'user', source: '使用者輸入' };
+  }
+  const pv = crit && crit.preset && crit.preset.values && crit.preset.values[key];
+  if (pv && _validNum(pv.value)) return { ...base, value: pv.value, tag: 'preset', source: pv.src };
+  return { ...base, value: a.value, tag: 'builtin', source: a.source };
+}
+
+// 檢核訊息用的簡短依據，例：「DSX BOD p.1-13」「使用者輸入」「內建值 ⚠ 待確認」
+function assumptionBasis(key) {
+  const r = resolveAssumption(key);
+  if (r.tag === 'builtin') return '內建值 ⚠ 待確認';
+  return r.tag === 'user' ? '使用者輸入' : r.source;
+}
+
+// 取值捷徑：assume('rackDefaultKw') → 10
+function assume(key) {
+  return resolveAssumption(key).value;
 }
 
 // ── 機櫃熱量分配（metrics / render3d / ailayout 共用，確保三處一致）──

@@ -389,6 +389,41 @@ const Export = (() => {
     Toast.show('設備清單 BOM 已匯出', 'success');
   }
 
+  // V1.9f：穿牆套管清單（各樓層跑 AutoRoute.checkPiping 的 penetrations）
+  // 套管尺寸不計算（無出處）；防火填塞屬消防範圍
+  function exportSleeveList() {
+    document.getElementById('export-modal')?.remove();
+    if (typeof AutoRoute === 'undefined') { Toast.show('配管模組未載入，無法產生套管清單', 'warn'); return; }
+    const state = App.getState();
+    const objs = state.objects || [];
+    const floors = [...new Set(objs.map(o => (o.floor == null ? 0 : o.floor)).map(String))].sort((a, b) => Number(a) - Number(b));
+    const crit = state.extensions?.pipingCriteria || null;
+    const list = [];
+    floors.forEach(f => {
+      const floorObjs = objs.filter(o => o.floor == null ? f === '0' : String(o.floor) === f);
+      const res = AutoRoute.checkPiping(floorObjs, { criteria: crit });
+      (res.penetrations || []).forEach(p => list.push({ floor: f, ...p }));
+    });
+    if (!list.length) { Toast.show('沒有管線穿牆', 'info'); return; }
+    const rows = [
+      ['穿牆套管清單 Wall Penetration Schedule'],
+      ['編號', '樓層', '牆', '管線', '系統', 'DN', '管外徑 (mm)', '保溫厚 (mm)', '需容納外徑 (mm)', 'X (mm)', 'Y (mm)', '管中心高程 (mm)', '套管尺寸'],
+      ...list.map((p, i) => [`SL-${String(i + 1).padStart(3, '0')}`, p.floor, p.wallLabel, p.pipeLabel, p.pipeType, p.dnMm ?? '',
+        p.odMm, p.insMm || '⚠ 未填保溫（以裸管計）', p.needOdMm, p.x, p.y, p.z, '未計算（無出處，依案場規範）']),
+      [],
+      ['註 1：需容納外徑＝管外徑＋2×保溫厚；套管尺寸請依案場規範或設計準則決定。'],
+      ['註 2：防火區劃牆的防火填塞請相關專業另行審查。'],
+    ];
+    const csv = rows.map(r => r.map(_csvEscape).join(',')).join('\r\n');
+    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${_safeName()}-穿牆套管清單-${Date.now()}.csv`;
+    a.click();
+    Toast.show(`穿牆套管清單已匯出（${list.length} 處）`, 'success');
+    return list;
+  }
+
   function _bomTableHtml() {
     const groups = _buildBomGroups();
     const rows = groups.map(g => `
@@ -590,6 +625,7 @@ const Export = (() => {
           <button onclick="Export.exportPNG()" style="${btnStyle}"><i class="ph ph-image"></i> <span data-i18n="export.png">平面圖 PNG</span></button>
           <button onclick="Export.exportPDF()" style="${btnStyle}"><i class="ph ph-file-pdf"></i> <span data-i18n="export.pdf">完整報告 PDF（平面圖＋摘要＋BOM）</span></button>
           <button onclick="Export.exportBOM()" style="${btnStyle}"><i class="ph ph-table"></i> <span data-i18n="export.bom">設備清單 BOM (CSV)</span></button>
+          <button onclick="Export.exportSleeveList()" style="${btnStyle}"><i class="ph ph-table"></i> <span>穿牆套管清單 (CSV)</span></button>
           <button onclick="Export.showSummary()" style="${btnStyle}"><i class="ph ph-clipboard-text"></i> <span data-i18n="export.summary">檢視 Layout Summary</span></button>
           <button onclick="ProjectManager.exportProject(); document.getElementById('export-modal').remove();" style="${btnStyle}"><i class="ph ph-brackets-curly"></i> <span data-i18n="export.json">專案 JSON</span></button>
         </div>
@@ -600,6 +636,6 @@ const Export = (() => {
     I18n.applyToDom();
   }
 
-  return { open, exportPNG, exportPDF, exportBOM, showSummary, buildMepBom };
+  return { open, exportPNG, exportPDF, exportBOM, exportSleeveList, showSummary, buildMepBom };
 
 })();

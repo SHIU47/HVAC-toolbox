@@ -64,8 +64,17 @@ AI／HPC 與傳統資料中心的設備佈局工具：2D 平面配置、3D 檢�
 │   ├── ifc_import.js          # IFC (BIM) 匯入：解析、確認畫面、匯入摘要
 │   ├── ifc_classify.js        # IFC 設備分類規則與記住的對應
 │   ├── icons.js               # SVG 圖示（由 tools/build_icons.js 產生，勿手改）
-│   ├── templates.js           # 內建預設機房格局樣板
-│   ├── presets.js             # 設備規格預設值
+│   ├── templates.js           # 快速配置產生器（範本＋列數／間距參數）
+│   ├── presets.js             # 機櫃快速選型
+│   ├── equip_types.js         # 專案設備表（各類設備預設規格）
+│   ├── mep_draw.js            # 管線／Cable Tray／Busway 繪製（V1.7）
+│   ├── elev_edit.js           # 高程編輯與視圖範圍（V1.8）
+│   ├── nozzles.js             # 設備管口資料與規格庫匯入（V1.9）
+│   ├── piping_loops.js        # 迴路表與配管準則範本（V1.9c）
+│   ├── auto_route.js          # 自動配管引擎與 checkPiping 單一檢查（V1.9c/d）
+│   ├── pipe_sizing.js         # 管徑估算（Darcy-Weisbach）
+│   ├── fluid_props.js         # PG25 物性表（附出處）
+│   ├── schedule_export.js     # 排程交換檔匯出（給專案管理工具）
 │   ├── scenes.js              # 示範場景配置
 │   ├── toast.js               # 提示訊息通知元件
 │   └── i18n.js                # 繁中／英文多國語系字典
@@ -75,6 +84,7 @@ AI／HPC 與傳統資料中心的設備佈局工具：2D 平面配置、3D 檢�
 │   ├── OrbitControls.js       # Three.js 視角軌道控制
 │   ├── tailwind.js            # Tailwind CSS 本機編譯運行腳本
 │   ├── tween.umd.js           # 動畫補間平滑過渡函式庫
+│   ├── web-ifc-*.js           # IFC 細部 3D 幾何（由 tools/build_web_ifc.js 產生）
 │   └── phosphor/              # Phosphor Icons 原始 SVG（regular / bold / fill）
 │
 ├── 📂 tools/                  # 開發輔助與打包工具
@@ -90,12 +100,17 @@ AI／HPC 與傳統資料中心的設備佈局工具：2D 平面配置、3D 檢�
 │   ├── project-roundtrip-test.js # 存檔格式遷移
 │   ├── ifc-import-test.js     # IFC 解析
 │   ├── ifc-classify-test.js   # IFC 設備分類
+│   ├── schedule-export-test.js # 排程交換檔
+│   ├── mep-phase4-test.js     # 管線繪製
+│   ├── nozzles-test.js        # 管口、配管檢查、管徑、PG25
+│   ├── multi-hall-regression-test.js # 多廳自動配管回歸（0 碰撞、0 死路）
 │   ├── ifc-real-sample-test.js # 真實 Revit 樣本驗收（npm run test:ifc-sample）
 │   └── ui_probe/              # Edge headless 畫面測試與截圖（情境在 scenarios/）
 │
 ├── 📂 docs/                   # 規格說明與測試文件
 │   ├── SMOKE_TEST.md          # 平台冒煙測試與功能驗證清單
-│   └── plans/                 # 改版計畫（V1.2、V1.3；history_ 開頭為舊計畫，僅供參考）
+│   ├── AI配管說明.md          # 給外部 AI 的配管交換檔 v2 說明
+│   └── plans/                 # 改版計畫（V1.2～V1.9e；history_ 開頭為舊計畫，僅供參考）
 │
 ├── 📂 _archive/               # 歷史原型與已整合封存模組 (僅供備查)
 │   ├── README.md              # 封存模組清單與對照說明
@@ -115,7 +130,7 @@ AI／HPC 與傳統資料中心的設備佈局工具：2D 平面配置、3D 檢�
    本系統採用原生 JavaScript 模組鏈方式，所有腳本引用統一在 [index.html](file:///c:/Users/30468/Desktop/資料中心設計/index.html) 的尾端依相依性依序引入（`js/toast.js` -> `js/i18n.js` -> ... -> `js/main.js`）。新增或調整模組時請同步確認載入順序。
 
 2. **多語系支援**：
-   所有介面字串皆透過 [js/i18n.js](file:///c:/Users/30468/Desktop/資料中心設計/js/i18n.js) 管理，支援即時切換繁體中文與英文。
+   [js/i18n.js](file:///c:/Users/30468/Desktop/資料中心設計/js/i18n.js) 只翻上方列、工具列、匯出選單（簡報常用）；其他介面（配管、高程、設備表、剖面框等）直接寫繁體中文，切英文時維持中文。
 
 3. **離線相容性**：
    所有相依資源（Three.js、Tailwind、Tween、Phosphor Icons 字型）皆收錄於 `vendor/` 目錄中，在無外網環境仍可穩定運作。Phosphor 只收 regular / bold / fill 三種字重。

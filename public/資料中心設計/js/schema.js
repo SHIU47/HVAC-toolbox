@@ -189,6 +189,10 @@ function _normalizePipingCriteria(data) {
   if (data.extensions.pipingCriteria && typeof PipingLoops !== 'undefined' && PipingLoops.normalizeCriteria) {
     data.extensions.pipingCriteria = PipingLoops.normalizeCriteria(data.extensions.pipingCriteria);
   }
+  // V1.9g：檢核準則（選填）；不合格的鍵／值丟掉，不升版
+  if (data.extensions.layoutCriteria !== undefined && typeof normalizeLayoutCriteria === 'function') {
+    data.extensions.layoutCriteria = normalizeLayoutCriteria(data.extensions.layoutCriteria);
+  }
   if (data.extensions.pipingDecisions !== undefined && !Array.isArray(data.extensions.pipingDecisions)) {
     delete data.extensions.pipingDecisions;
   }

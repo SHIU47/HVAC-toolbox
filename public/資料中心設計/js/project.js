@@ -98,6 +98,7 @@ function _buildProjectFile() {
       pipingCriteria: st.extensions?.pipingCriteria || null,
       pipingLoops: st.extensions?.pipingLoops || [],
       pipingDecisions: st.extensions?.pipingDecisions || [],
+      layoutCriteria: st.extensions?.layoutCriteria || null,
     },
   };
 }
@@ -212,7 +213,7 @@ function _applyProjectData(data, migrated) {
       if (v && typeof v === 'object') setUserTypeDefaults(t, v);
     });
   }
-  App.loadProjectData({ objects: data.objects, cut: data.cut, sections: data.extensions?.sections, activeSectionId: data.extensions?.activeSectionId, equipmentTypes: data.extensions?.equipmentTypes, customEquipTypes: data.extensions?.customEquipTypes });
+  App.loadProjectData({ objects: data.objects, cut: data.cut, sections: data.extensions?.sections, activeSectionId: data.extensions?.activeSectionId, equipmentTypes: data.extensions?.equipmentTypes, customEquipTypes: data.extensions?.customEquipTypes, layoutCriteria: data.extensions?.layoutCriteria, pipingCriteria: data.extensions?.pipingCriteria, pipingLoops: data.extensions?.pipingLoops, pipingDecisions: data.extensions?.pipingDecisions });
   if (data.extensions?.floors) {
     const st = App.getState();
     // 專案一開啟一律回到 id 最小的樓層（使用者要求每次開檔都從 1F 開始）

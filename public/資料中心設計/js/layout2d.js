@@ -132,6 +132,14 @@ const App = (() => {
 
     // 重置狀態（換場景重新 init 時，避免 demo 物件/路由與舊場景疊加）
     resetState();
+    // V1.9g：檢核準則屬於專案；換專案先清空，開檔時由 loadProjectData 還原
+    if (!state.extensions) state.extensions = {};
+    state.extensions.layoutCriteria = null;
+    // 配管準則／迴路表／AI 配管決策也屬於專案：換專案先清空（修正：原本會沿用上一個專案的設定）
+    state.extensions.pipingCriteria = null;
+    state.extensions.pipingLoops = [];
+    state.extensions.pipingDecisions = [];
+    if (typeof setLayoutCriteriaProvider === 'function') setLayoutCriteriaProvider(() => state.extensions?.layoutCriteria || null);
     step = 'layout';
     collidingIds = new Set();
     clearanceIds = new Set();
@@ -1861,6 +1869,8 @@ const App = (() => {
             <div>
               <div style="font-size:15px;font-weight:800;color:#e6e6e6;">佈局規則檢查 Rule Check</div>
               <div style="font-size:11px;color:#8c8c8c;margin-top:2px;">${warnings.length} 項警告（碰撞/淨距另外用紅/黃外框標示，不重複列在這裡）</div>
+              ${typeof LayoutCriteriaUI !== 'undefined' ? `<div style="font-size:11px;color:#a6a6a6;margin-top:2px;">${LayoutCriteriaUI.summaryText()} <a href="#" onclick="document.getElementById('warn-modal')?.remove(); LayoutCriteriaUI.open(); return false;" style="color:#8cc4de;">調整…</a></div>` : ''}
+              ${ruleCheckResult.pipePenetrations?.length ? `<div style="font-size:11px;color:#8cc4de;margin-top:2px;">管線穿牆 ${ruleCheckResult.pipePenetrations.length} 處（不算碰撞；套管清單請用「匯出 → 穿牆套管清單」）</div>` : ''}
             </div>
           </div>
           <button onclick="document.getElementById('warn-modal').remove()"
@@ -5072,6 +5082,13 @@ const App = (() => {
     state.activeSectionId = data.activeSectionId ?? state.sections[0]?.id ?? null;
     if (!state.extensions) state.extensions = {};
     state.extensions.equipmentTypes = Array.isArray(data.equipmentTypes) ? structuredClone(data.equipmentTypes) : [];
+    state.extensions.layoutCriteria = typeof normalizeLayoutCriteria === 'function' ? normalizeLayoutCriteria(data.layoutCriteria) : null;
+    // 修正：配管準則／迴路表／AI 配管決策原本存檔有寫、開檔沒讀回
+    state.extensions.pipingCriteria = data.pipingCriteria
+      ? (typeof PipingLoops !== 'undefined' && PipingLoops.normalizeCriteria ? PipingLoops.normalizeCriteria(data.pipingCriteria) : structuredClone(data.pipingCriteria))
+      : null;
+    state.extensions.pipingLoops = Array.isArray(data.pipingLoops) ? structuredClone(data.pipingLoops) : [];
+    state.extensions.pipingDecisions = Array.isArray(data.pipingDecisions) ? structuredClone(data.pipingDecisions) : [];
     if (typeof Library !== 'undefined' && Library.render) Library.render();
     _selectObj(null);
     _redraw();
@@ -5197,7 +5214,7 @@ const App = (() => {
       const res = AutoRoute.checkPiping(floorObjs, { criteria: state.extensions?.pipingCriteria || null });
       if (typeof Toast !== 'undefined') {
         const subErr = (res.subfloorClearanceErrors?.length || 0) + (res.subfloorBoundaryErrors?.length || 0);
-        Toast.show(`檢查配管：死路 ${res.deadEnds.length}、碰撞 ${res.collisions.length}、系統不符 ${res.roleMismatches.length}${subErr ? `、地板下違規 ${subErr}` : ''}`, res.ok ? 'info' : 'warn');
+        Toast.show(`檢查配管：死路 ${res.deadEnds.length}、碰撞 ${res.collisions.length}、系統不符 ${res.roleMismatches.length}${subErr ? `、地板下違規 ${subErr}` : ''}${res.penetrations?.length ? `；穿牆 ${res.penetrations.length} 處（不算碰撞，套管清單見「匯出」）` : ''}`, res.ok ? 'info' : 'warn');
       }
       return res;
     },
@@ -5251,7 +5268,7 @@ const App = (() => {
         modal.innerHTML = `<div style="width:620px;max-width:94vw;max-height:86vh;overflow:auto;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:10px;padding:16px;font-size:13px;">
           <h3 style="margin:0 0 8px;font-size:15px;">審核 AI 配管結果（通過自動檢查）</h3>
           <div style="margin-bottom:10px;padding:8px;background:#1e293b;border-radius:6px;color:#5eead4;">
-            管段數：${res.pipes.length} 條｜死路：${res.check.deadEnds.length}｜碰撞：${res.check.collisions.length}｜系統不符：${res.check.roleMismatches.length}
+            管段數：${res.pipes.length} 條｜死路：${res.check.deadEnds.length}｜碰撞：${res.check.collisions.length}｜系統不符：${res.check.roleMismatches.length}${res.check.penetrations?.length ? `｜穿牆：${res.check.penetrations.length} 處` : ''}
           </div>
           <div style="font-weight:600;margin-bottom:4px;">AI 判斷理由（${(res.decisions || []).length} 項）</div>
           <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px;">

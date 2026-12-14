@@ -6,10 +6,17 @@
 const Validation = (() => {
 
   // 淨距數值與出處集中在 assumptions.js
-  const DOOR_CLEARANCE_MM = assume('doorClearanceMm');
-  const AISLE_MIN_MM = { cold: assume('coldAisleMinMm'), hot: assume('hotAisleMinMm') };
-  const RACK_FACING_MIN_MM = assume('rackFacingMinMm');
-  const RACK_FRONT_CLEARANCE_MM = assume('rackFrontClearanceMm');
+  // V1.9g：門檻依專案檢核準則（範本／使用者覆蓋／內建），每次 check() 重新讀取
+  let DOOR_CLEARANCE_MM, AISLE_MIN_MM, RACK_FACING_MIN_MM, RACK_FRONT_CLEARANCE_MM;
+  const _basis = k => (typeof assumptionBasis === 'function' ? assumptionBasis(k) : '');
+  const _by = k => { const b = _basis(k); return b ? `（依據：${b}）` : ''; };
+  function _loadThresholds() {
+    DOOR_CLEARANCE_MM = assume('doorClearanceMm');
+    AISLE_MIN_MM = { cold: assume('coldAisleMinMm'), hot: assume('hotAisleMinMm') };
+    RACK_FACING_MIN_MM = assume('rackFacingMinMm');
+    RACK_FRONT_CLEARANCE_MM = assume('rackFrontClearanceMm');
+  }
+  _loadThresholds();
 
   const _effAABB = effAABB;
   const _overlap = aabbOverlap;
@@ -37,7 +44,7 @@ const Validation = (() => {
           doorId: door.id,
           blockerId: o.id,
           coords: { x: o.x, y: o.y },
-          message: `設備阻擋門前淨空範圍（需保留 ≥ ${(DOOR_CLEARANCE_MM/1000).toFixed(1)}m 逃生動線）`,
+          message: `設備阻擋門前淨空範圍（需保留 ≥ ${(DOOR_CLEARANCE_MM/1000).toFixed(1)}m 逃生動線）${_by('doorClearanceMm')}`,
           suggestion: '請將阻擋設備移出門前扇形開口與通道區域',
         }));
     });
@@ -95,8 +102,9 @@ const Validation = (() => {
   }
   const _zOverlap = (a0, a1, b0, b1) => a0 < b1 && b0 < a1;
 
-  function _checkPipeClash(objects) {
+  function _checkPipeClash(objects, penetrationsOut) {
     const clashes = [];
+    const _AR = (typeof AutoRoute !== 'undefined') ? AutoRoute : ((typeof window !== 'undefined' && window.AutoRoute) || null);
     const mepTypes = new Set(['pipe', 'cable_tray', 'busway', 'duct']);
     const meps = objects.filter(o => mepTypes.has(o.type) && Array.isArray(o.points) && o.points.length >= 2);
     const solids = objects.filter(o => !CLASH_SKIP.has(o.type));
@@ -128,6 +136,29 @@ const Validation = (() => {
         if (mb.maxX < box.x1 || mb.minX > box.x2 || mb.maxY < box.y1 || mb.minY > box.y2) return;
         if (linked.has(String(o.id))) return;
         if (p.type === 'busway' && o.type === 'busway_tap') return; // 插接箱本就掛於母線上
+        // V1.9f：管線穿牆 → 套管清單，不算碰撞（penetrable:false 的牆照舊）
+        if (p.type === 'pipe' && o.type === 'wall' && _AR && _AR.classifyWallCrossing) {
+          const r = pz.halfW;
+          const zOf = pt => (typeof pt.z === 'number' ? Math.max(pt.z, r) : pz.zc);
+          for (let i = 0; i < p.points.length - 1; i++) {
+            const a = p.points[i], b = p.points[i + 1];
+            const wc = _AR.classifyWallCrossing(a, b, zOf(a), zOf(b), r, o, 0);
+            if (wc.kind === 'penetration') {
+              if (penetrationsOut) penetrationsOut.push({
+                pipeId: p.id, pipeLabel: _lbl(p), pipeType: p.pipeType || '', dnMm: Number(p.diamMm) || null,
+                wallId: o.id, wallLabel: _lbl(o), x: Math.round(wc.x), y: Math.round(wc.y), z: Math.round(wc.z),
+              });
+            } else if (wc.kind === 'clash') {
+              clashes.push({
+                a: p.id, b: o.id, coords: { x: o.x, y: o.y },
+                message: `管線 ${_lbl(p)} 與牆 ${_lbl(o)} 碰撞（未完整貫穿牆體：順牆走、端點停在牆內或擦過牆頂／牆端）`,
+                suggestion: (o.penetrable === false || o.penetrable === 'false') ? '此牆設為不可穿越，請改路徑' : '調整路徑使管線垂直貫穿牆體，或調整高程',
+              });
+              break;
+            }
+          }
+          return;
+        }
         for (let i = 0; i < p.points.length - 1; i++) {
           const [sz0, sz1, szc] = pz.segZ(i);
           if (!_zOverlap(sz0, sz1, oz[0], oz[1])) continue;
@@ -241,6 +272,7 @@ const Validation = (() => {
       .filter(o => o.type === 'hot_contain')
       .map(o => {
         const min = o.c_type === 'hot' ? AISLE_MIN_MM.hot : AISLE_MIN_MM.cold;
+        const minKey = o.c_type === 'hot' ? 'hotAisleMinMm' : 'coldAisleMinMm';
         const width = Math.min(o.w, o.d);
         if (width < min) {
           return {
@@ -248,7 +280,7 @@ const Validation = (() => {
             actual: width,
             min,
             coords: { x: o.x, y: o.y },
-            message: `通道隔間寬度 ${(width / 1000).toFixed(2)}m 小於規範值 ${(min / 1000).toFixed(2)}m`,
+            message: `${o.c_type === 'hot' ? '熱' : '冷'}通道隔間寬度 ${(width / 1000).toFixed(2)}m 小於 ${(min / 1000).toFixed(2)}m${_by(minKey)}`,
             suggestion: `加大通道寬度至 ≥ ${(min / 1000).toFixed(1)}m 以符合氣流通道與推車空間規範`,
           };
         }
@@ -290,7 +322,7 @@ const Validation = (() => {
           violations.push({
             a: a.id, b: b.id, gap,
             coords: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-            message: `機櫃面對面冷通道間距 ${(gap / 1000).toFixed(2)}m < 建議值 ${(RACK_FACING_MIN_MM / 1000).toFixed(2)}m`,
+            message: `機櫃面對面冷通道間距 ${(gap / 1000).toFixed(2)}m < ${(RACK_FACING_MIN_MM / 1000).toFixed(2)}m${_by('rackFacingMinMm')}`,
             suggestion: '拉大機櫃排間距以確保伺服器抽換維修空間',
           });
         }
@@ -324,7 +356,7 @@ const Validation = (() => {
             rackId: r.id,
             obsId: obs.id,
             coords: { x: r.x, y: r.y },
-            message: `機櫃正面開門與維運空間 (<${RACK_FRONT_CLEARANCE_MM}mm) 受結構柱、牆或設備阻擋`,
+            message: `機櫃正面開門與維運空間 (<${RACK_FRONT_CLEARANCE_MM}mm) 受結構柱、牆或設備阻擋${_by('rackFrontClearanceMm')}`,
             suggestion: '平移機櫃或阻擋設備，保留機櫃正面維運空間',
           });
         }
@@ -358,8 +390,10 @@ const Validation = (() => {
 
   // ── 統一驗證入口 ──────────────────────────────────
   function check(objects, scene) {
+    _loadThresholds();
     const doorViolations = _checkDoorClearance(objects);
-    const pipeClashes = _checkPipeClash(objects);
+    const pipePenetrations = [];
+    const pipeClashes = _checkPipeClash(objects, pipePenetrations);
     const pipeSystemMismatches = _checkPipeSystemMismatch(objects);
     const aisleViolations = _checkAisleWidth(objects);
     const rackGapViolations = _checkRackFacingGap(objects);
@@ -406,6 +440,7 @@ const Validation = (() => {
     return {
       doorViolations: doorViolations.map(v => v.blockerId),
       pipeClashes,
+      pipePenetrations, // V1.9f：穿牆清單（不計入 warnings）
       aisleViolations,
       rackGapViolations,
       rackClearanceViolations,
