@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>DSX POD 園區檢視</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="scene" aria-label="DSX POD 園區 3D 檢視"></canvas>
+<div id="labels" aria-label="POD 清單"></div>
+
+<aside class="info" id="info" hidden aria-live="polite">
+  <h2 id="info-name"></h2>
+  <dl>
+    <dt>IT 設備</dt><dd id="info-it"></dd>
+    <dt>功率</dt><dd id="info-power"></dd>
+    <dt>重量</dt><dd id="info-weight"></dd>
+    <dt>網路</dt><dd id="info-net"></dd>
+    <dt>冷卻</dt><dd>100% 液冷，PG35、50 °C 進水；外部 Dry Cooler CDU 2 MW</dd>
+    <dt>電力</dt><dd>全 800 VDC；外部 35 kV MV SST 電力貨櫃 2.5 MW（1:1）</dd>
+  </dl>
+  <details open><summary>機櫃位置（18 位，滑鼠移到 3D 機櫃上看說明）</summary>
+    <div class="slots" id="info-slots"></div>
+    <ul class="legend-list" id="info-legend"></ul>
+  </details>
+  <details id="info-bd-wrap"><summary>功率拆解</summary><div id="info-bd"></div></details>
+  <details><summary>三個貨櫃各放什麼</summary><div id="info-cont"></div></details>
+  <details><summary>冷卻迴路</summary><ol class="loop" id="info-loop"></ol></details>
+  <details open><summary>在 AIDC 中的角色</summary><p class="role" id="info-role"></p></details>
+  <p class="src" id="info-src"></p>
+</aside>
+
+<div class="tip" id="tip" hidden role="tooltip"><b id="tip-t"></b><span id="tip-b"></span></div>
+
+<div class="modal" id="aidc" hidden>
+  <div class="modal-body" role="dialog" aria-modal="true" aria-label="組成 AIDC 說明">
+    <button class="btn close" id="aidc-close" aria-label="關閉">關閉</button>
+    <div id="aidc-content"></div>
+  </div>
+</div>
+
+<div class="panel" role="group" aria-label="檢視控制">
+  <p class="hint" id="hint">點選一台 POD（標籤或模型）近看；Esc 回全景</p>
+  <label class="slider">
+    <span>爆炸拆解</span>
+    <input type="range" id="explode" min="0" max="100" value="0">
+    <output id="explode-val">0%</output>
+  </label>
+  <div class="checks">
+    <label><input type="checkbox" data-group="shell" checked>外殼</label>
+    <label><input type="checkbox" data-group="rack" checked>機櫃</label>
+    <label><input type="checkbox" data-group="floor" checked>地板與配管</label>
+    <label><input type="checkbox" data-group="cooler" checked>冷卻器</label>
+    <label><input type="checkbox" data-group="power" checked>電力中心</label>
+  </div>
+  <div class="row">
+    <button class="btn" id="overview">全景</button>
+    <button class="btn" id="xray" aria-pressed="false">透視</button>
+    <button class="btn" id="home">重設視角</button>
+    <button class="btn" id="doors" aria-pressed="true">關門</button>
+    <button class="btn" id="assemble">組回</button>
+  </div>
+  <div class="row">
+    <button class="btn" id="aidc-btn">組成 AIDC 說明</button>
+    <a class="btn link" href="campus.html">AIDC 貨櫃群配置 →</a>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
+<!-- DSX POD 設備模型（函式庫，輸出 window.DSX） -->
+<script src="js/core/util.js"></script>
+<script src="js/equipment/pod_dims.js"></script>
+<script src="js/textures/shell.js"></script>
+<script src="js/materials.js"></script>
+<script src="js/equipment/rack_types.js"></script>
+<script src="js/equipment/container_pod.js"></script>
+<script src="js/equipment/pod_configs.js"></script>
+<script src="js/equipment/underfloor.js"></script>
+<script src="js/equipment/cable_tray.js"></script>
+<script src="js/equipment/dry_cooler_cdu.js"></script>
+<script src="js/equipment/power_center.js"></script>
+<script src="js/equipment/pod.js"></script>
+<!-- 檢視頁 -->
+<script src="js/guide.js"></script>
+<script src="js/viewer.js"></script>
+</body>
+</html>

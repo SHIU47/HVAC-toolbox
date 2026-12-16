@@ -1,0 +1,107 @@
+/* campus.html 專用（共用 style.css 的變數、.info、.panel、.tbl） — V5 Phase 5：精簡版面 */
+.mute{color:var(--mute)}
+.sw{display:inline-block;width:9px;height:9px;margin-right:7px;border-radius:50%;background:var(--c);vertical-align:1px;box-shadow:0 0 6px var(--c)}
+[hidden]{display:none!important}
+.glass{background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-highlight),var(--glass-shadow)}
+
+/* 膠囊按鈕 */
+.pill{min-height:30px;padding:0 12px;white-space:nowrap;font:600 12.5px var(--f-body);color:var(--fg);cursor:pointer;
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:999px;transition:background .16s,border-color .16s,color .16s}
+.pill:hover:not(:disabled){background:rgba(255,255,255,.13)}
+.pill:disabled{opacity:.35;cursor:default}
+.pill:focus-visible,.x:focus-visible,.chips input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.pill[aria-pressed="true"],.pill.main{background:rgba(124,207,34,.15);border-color:rgba(124,207,34,.65);color:var(--accent)}
+.pill.danger[aria-pressed="true"]{background:rgba(255,59,48,.16);border-color:#ff3b30;color:#ff8a80}
+.x{flex:none;width:24px;height:24px;margin-left:auto;padding:0;font:16px/1 var(--f-body);color:var(--mute);cursor:pointer;background:none;border:0;border-radius:50%}
+.x:hover{color:var(--fg);background:rgba(255,255,255,.1)}
+
+/* 左上：標題膠囊 */
+.brand{position:fixed;top:16px;left:16px;display:flex;align-items:center;gap:10px;padding:5px 6px 5px 6px;border-radius:999px;font-size:13px;
+  background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-highlight),var(--glass-shadow);
+  -webkit-backdrop-filter:blur(18px) saturate(145%);backdrop-filter:blur(18px) saturate(145%)}
+.brand b{font-size:14px}
+.brand span{color:var(--mute);font-variant-numeric:tabular-nums}
+.back{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;color:var(--fg);text-decoration:none;background:rgba(255,255,255,.06)}
+.back:hover{background:rgba(255,255,255,.14)}
+.stats{top:62px;width:360px;max-height:calc(100vh - 80px)}
+.stats dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:8px 0 0;font-size:12.5px;line-height:1.45}
+.warn{margin:4px 0 0;padding-left:16px;font-size:12px;color:var(--mute)}
+.warn li{margin:2px 0}
+
+/* 頂部容量卡 */
+.cap{position:fixed;top:16px;left:50%;transform:translateX(-50%);box-sizing:border-box;padding:10px 16px 8px;text-align:center;
+  background:var(--glass);border:1px solid var(--glass-border);border-radius:16px;box-shadow:var(--glass-highlight),var(--glass-shadow);
+  -webkit-backdrop-filter:blur(18px) saturate(145%);backdrop-filter:blur(18px) saturate(145%)}
+.cap-main{display:flex;align-items:center;justify-content:center;gap:16px}
+.cap-big{font:800 34px/1 var(--f-body);color:var(--accent);font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.cap-big small{margin-left:5px;font-size:13px;font-weight:600;color:var(--fg)}
+.cap-modes{display:flex;padding:2px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:999px}
+.seg{padding:4px 11px;cursor:pointer;font:600 12px var(--f-body);color:var(--mute);background:none;border:0;border-radius:999px;transition:background .16s,color .16s}
+.seg:hover{color:var(--fg)}
+.seg.on{background:rgba(124,207,34,.2);color:var(--accent)}
+.seg:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.cap-sub{display:flex;justify-content:center;gap:14px;margin-top:7px;font-size:11.5px;color:var(--mute);white-space:nowrap}
+.cap-sub b{color:var(--fg);font-variant-numeric:tabular-nums;font-weight:700}
+.cap-note{margin:3px 0 0;font-size:10.5px;color:var(--mute);opacity:.75}
+
+/* 故障橫幅 */
+.banner{position:fixed;top:122px;left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 32px));box-sizing:border-box;padding:8px 14px;
+  font-size:12px;line-height:1.5;background:rgba(60,10,8,.8);border:1px solid rgba(255,59,48,.7);border-radius:12px;animation:breathe-red 1.8s ease-in-out infinite}
+.banner b{color:#ff8a80;margin-right:6px}
+@keyframes breathe-red{0%,100%{box-shadow:0 0 6px rgba(255,59,48,.15)}50%{box-shadow:0 0 22px rgba(255,59,48,.45)}}
+
+/* 右上：點選卡 */
+.pick{left:auto;right:16px;top:16px;width:320px;max-height:calc(100vh - 220px)}
+.pick h2{display:flex;align-items:center;font-size:16px}
+.pick dl{font-size:12.5px}
+.pick small{color:var(--mute);font-size:11px}
+.bar{height:5px;margin:4px 0 2px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#7ccf22,#f2c23a)}
+
+/* 底部中央：導覽 */
+.tour{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 32px));box-sizing:border-box;padding:10px 16px 12px;
+  background:rgba(14,17,22,.88);border:1px solid var(--glass-border);border-radius:16px;box-shadow:var(--glass-shadow);
+  -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+.tour-top{display:flex;align-items:center;gap:10px}
+.tour-dots{display:flex;gap:5px}
+.tour-dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.18);transition:background .2s,transform .2s}
+.tour-dots i.done{background:rgba(124,207,34,.45)}
+.tour-dots i.on{background:var(--accent);transform:scale(1.35);box-shadow:0 0 8px var(--accent)}
+.tour-n{color:var(--mute);font-size:11px;font-variant-numeric:tabular-nums}
+.tour h3{margin:6px 0 4px;font-size:15px;color:var(--accent)}
+.tour p{margin:0 0 8px;font-size:12.5px;line-height:1.6}
+.tour-prog{height:2px;margin-bottom:9px;border-radius:1px;background:rgba(255,255,255,.08);overflow:hidden}
+.tour-prog i{display:block;height:100%;width:0;background:var(--accent)}
+.tour .row{justify-content:flex-end}
+
+/* 右下：控制列（精簡） */
+.panel.slim{width:auto;max-width:calc(100vw - 32px);padding:10px 12px;gap:8px}
+.panel.slim .row{align-items:center;flex-wrap:wrap}
+.seg2{display:flex;margin-left:auto}
+.seg2 .pill:first-child{border-radius:999px 0 0 999px}.seg2 .pill:last-child{border-radius:0 999px 999px 0;border-left:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips label{cursor:pointer}
+.chips input{position:absolute;opacity:0;pointer-events:none}
+.chips span{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;font-size:12px;color:var(--mute);border:1px solid rgba(255,255,255,.12);border-radius:999px;transition:all .16s}
+.chips span::before{content:'';width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.2)}
+.chips input:checked+span{color:var(--fg);border-color:rgba(255,255,255,.25);background:rgba(255,255,255,.06)}
+.chips input:checked+span::before{background:var(--c);box-shadow:0 0 6px var(--c);animation:breathe 2.4s ease-in-out infinite}
+@keyframes breathe{0%,100%{opacity:.45}50%{opacity:1}}
+.params-wrap summary{cursor:pointer;font-size:12px;color:var(--mute)}
+.params{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:8px;font-size:12px;color:var(--mute)}
+.params label{display:grid;grid-template-columns:1fr 58px auto;align-items:center;gap:6px}
+.params input{width:100%;box-sizing:border-box;padding:3px 6px;font:12.5px var(--f-body);color:var(--fg);
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.15);border-radius:6px;font-variant-numeric:tabular-nums}
+.params input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.params span{font-size:11px}
+
+/* 3D 標籤：短字、低調 */
+.lbl{position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;font:600 11.5px var(--f-body)}
+.lbl.zone{color:var(--c);padding:2px 8px;border-radius:999px;background:rgba(10,12,15,.55);opacity:.85}
+.lbl.zone.off{visibility:hidden}
+.lbl.pod{color:var(--fg);padding:1px 7px;border-radius:999px;background:rgba(79,141,255,.25);border:1px solid rgba(127,182,255,.6)}
+.lbl.pod.down{background:rgba(255,59,48,.35);border-color:#ff3b30;animation:breathe-red 1.8s ease-in-out infinite}
+.lbl.pod.down::after{content:' 離線'}
+
+@media (max-width:1100px){.pick{top:auto;bottom:150px}.cap{left:auto;right:16px;transform:none}.banner{left:auto;right:16px;transform:none}}
+@media (prefers-reduced-motion:reduce){.banner,.lbl.pod.down,.chips input:checked+span::before{animation:none}}
