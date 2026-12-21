@@ -52,18 +52,60 @@ const pods=ORDER.map((type,i)=>{
   pod.busbar.add(flow);
   // 每台自己的檢視狀態
   pod.state={doorsOpen:true,explodeGoal:0,explodeK:0,enabled:new Set(['structure','shell','rack','floor','piping','cabling','cooler','power'])};
-  pod.flow=flow;pod.index=i;
+  pod.flow=flow;pod.index=i;pod.type=type;
   return pod;
 });
 
-// ---------- 標籤 ----------
+// ---------- 功率解析與標籤 ----------
+const POD_COLOR={gpu:'#7ccf22',ew:'#a98bff',ns:'#d08bff',storage:'#3fd6c4',cpu:'#ff9440',lpu:'#ff7ab8'};
+const CDU_MW=2.0,SST_MW=2.5;
+function parsePower(c){
+  const s=c.power||'';
+  const mws=[...s.matchAll(/([\d.]+)\s*MW(?:\s*@(\w+))?/gi)].map(m=>({mw:parseFloat(m[1]),mode:m[2]||''}));
+  if(mws.length){
+    const max=mws[0].mw;
+    return {mw:max,label:max.toFixed(2)+' MW',badge:max.toFixed(1)+' MW',
+      sub:mws.length>1?`${mws[mws.length-1].mw.toFixed(1)}–${max.toFixed(1)} MW`:s,
+      modes:mws.length>1?mws:null};
+  }
+  const kwm=s.match(/([\d.]+)\s*kW/i);
+  if(kwm){
+    const kw=parseFloat(kwm[1]),mw=kw/1000;
+    return {mw,label:mw.toFixed(2)+' MW',badge:mw.toFixed(2)+' MW',sub:s,modes:null};
+  }
+  return {mw:null,label:'未提供',badge:'– MW',sub:'文件無規格',modes:null};
+}
+pods.forEach(p=>{p.color=POD_COLOR[p.type]||'#7ccf22';p.pwr=parsePower(p.config);});
+
 const labelsEl=document.getElementById('labels');
-pods.forEach(p=>{const b=document.createElement('button');b.className='pod-label';b.textContent=p.config.name;
+pods.forEach(p=>{const b=document.createElement('button');b.className='pod-label';
+  b.innerHTML=`<span>${p.config.name}</span><span class="lbl-mw${p.pwr.mw==null?' na':''}">${p.pwr.badge}</span>`;
   b.addEventListener('click',()=>select(p.index));labelsEl.appendChild(b);p.label=b;});
 const _v=new THREE.Vector3();
 function placeLabels(){pods.forEach(p=>{_v.copy(p.group.position);_v.y+=DSX.dims.H+DSX.dims.CH_H+0.9;_v.x-=1;_v.project(camera);
   const vis=_v.z<1&&Math.abs(_v.x)<1.1&&Math.abs(_v.y)<1.1;p.label.style.display=vis?'':'none';
   p.label.style.transform=`translate(-50%,-100%) translate(${(_v.x+1)/2*innerWidth}px,${(1-_v.y)/2*innerHeight}px)`;});}
+
+// ---------- 左側邊欄：6 種 POD 功率總覽 ----------
+const rosterList=document.getElementById('roster-list');
+const rosterCards=pods.map(p=>{
+  const btn=document.createElement('button');btn.className='roster-card';
+  const pct=p.pwr.mw!=null?Math.min(100,p.pwr.mw/SST_MW*100).toFixed(0):0;
+  const mwHtml=p.pwr.mw!=null?`${p.pwr.mw.toFixed(2)}<small>MW</small>`:'未提供';
+  btn.innerHTML=`<div class="rc-top"><span class="rc-name"><i class="pod-dot" style="--c:${p.color}"></i>${p.config.name}</span></div>`+
+    `<div class="rc-mw${p.pwr.mw==null?' na':''}">${mwHtml}</div>`+
+    `<div class="rc-sub">${p.pwr.sub}</div>`+
+    `<div class="rc-bar"><i style="width:${pct}%;--c:${p.color}"></i></div>`;
+  btn.addEventListener('click',()=>select(p.index));
+  rosterList.appendChild(btn);
+  return btn;
+});
+const rosterToggle=document.getElementById('roster-toggle');
+rosterToggle.addEventListener('click',()=>{
+  const open=rosterList.hidden;rosterList.hidden=!open;
+  rosterToggle.setAttribute('aria-expanded',open);rosterToggle.textContent=open?'收合':'展開';
+});
+document.getElementById('info-back').addEventListener('click',()=>select(-1));
 
 // ---------- 選取與鏡頭 ----------
 const $=id=>document.getElementById(id);
@@ -80,19 +122,33 @@ const GROUPS={shell:['structure','shell'],rack:['rack'],floor:['floor','piping',
 const CTRL_IDS=['doors','assemble','explode'];
 function select(i){
   sel=i;autoCam=true;
-  pods.forEach(p=>p.label.classList.toggle('on',p.index===i));
+  pods.forEach((p,idx)=>{p.label.classList.toggle('on',p.index===i);rosterCards[idx].classList.toggle('on',p.index===i);});
   // 選後排時，隱藏正前方同一欄的 POD（否則會擋住鏡頭）
   pods.forEach(p=>{const blk=i>=0&&p.index!==i&&p.index%3===i%3&&p.group.position.z>pods[i].group.position.z;p.group.visible=!blk;p.label.hidden=blk;});
   const has=i>=0;
   CTRL_IDS.forEach(id=>$(id).disabled=!has);document.querySelectorAll('[data-group]').forEach(cb=>cb.disabled=!has);
   $('overview').disabled=!has;$('hint').hidden=has;$('info').hidden=!has;
   if(!has)return;
-  const p=pods[i],s=p.state,c=p.config;
+  const p=pods[i],s=p.state,c=p.config,pw=p.pwr;
   $('doors').textContent=s.doorsOpen?'關門':'開門';$('doors').setAttribute('aria-pressed',s.doorsOpen);
   $('explode').value=Math.round(s.explodeGoal*100);$('explode-val').textContent=$('explode').value+'%';
   document.querySelectorAll('[data-group]').forEach(cb=>{cb.checked=GROUPS[cb.dataset.group].every(x=>s.enabled.has(x));});
-  $('info-name').textContent=c.name;$('info-it').textContent=c.it;$('info-power').textContent=c.power;
-  $('info-weight').textContent=c.weight;$('info-net').textContent=c.network;$('info-src').textContent='出處：NVIDIA DSX POD Technical Overview v01 '+c.source;
+  $('info-dot').style.setProperty('--c',p.color);
+  $('info-name').textContent=c.name;
+  $('info-kpi').classList.toggle('na',pw.mw==null);
+  $('info-mw').innerHTML=pw.mw!=null?`${pw.mw.toFixed(2)}<small>MW</small>`:'未提供';
+  $('info-power').textContent=pw.mw!=null&&pw.modes?'@MaxP 峰值':(c.power==='–'?'文件無規格':c.power);
+  const modesEl=$('info-modes');modesEl.hidden=!pw.modes;
+  modesEl.innerHTML=pw.modes?pw.modes.map(m=>`<span class="mode-pill">${m.mode} <b>${m.mw.toFixed(1)} MW</b></span>`).join(''):'';
+  const barsEl=$('info-bars');
+  if(pw.mw!=null){
+    const cduPct=Math.min(100,pw.mw/CDU_MW*100),sstPct=Math.min(100,pw.mw/SST_MW*100);
+    barsEl.hidden=false;
+    barsEl.innerHTML=`<div class="kbar"><div class="kbar-lbl"><span>CDU ${CDU_MW} MW</span><b>${cduPct.toFixed(0)}%</b></div><div class="kbar-track"><i class="cool" style="width:${cduPct.toFixed(0)}%"></i></div></div>`+
+      `<div class="kbar"><div class="kbar-lbl"><span>SST ${SST_MW} MW</span><b>${sstPct.toFixed(0)}%</b></div><div class="kbar-track"><i style="width:${sstPct.toFixed(0)}%"></i></div></div>`;
+  }else{barsEl.hidden=true;barsEl.innerHTML='';}
+  $('info-it').textContent=c.it;$('info-weight').textContent=c.weight;$('info-net').textContent=c.network;
+  $('info-src').textContent='出處：NVIDIA DSX POD Technical Overview v01 '+c.source;
   renderSlots(c);$('info-role').textContent=c.role||'–';
   const bd=c.breakdown;$('info-bd-wrap').hidden=!bd;
   if(bd)$('info-bd').innerHTML=`<table class="tbl sm"><thead><tr><th></th><th>數量</th>${bd.cols.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>`+

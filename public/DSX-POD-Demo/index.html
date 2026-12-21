@@ -11,25 +11,60 @@
 <canvas id="scene" aria-label="DSX POD 園區 3D 檢視"></canvas>
 <div id="labels" aria-label="POD 清單"></div>
 
-<aside class="info" id="info" hidden aria-live="polite">
-  <h2 id="info-name"></h2>
-  <dl>
-    <dt>IT 設備</dt><dd id="info-it"></dd>
-    <dt>功率</dt><dd id="info-power"></dd>
-    <dt>重量</dt><dd id="info-weight"></dd>
-    <dt>網路</dt><dd id="info-net"></dd>
-    <dt>冷卻</dt><dd>100% 液冷，PG35、50 °C 進水；外部 Dry Cooler CDU 2 MW</dd>
-    <dt>電力</dt><dd>全 800 VDC；外部 35 kV MV SST 電力貨櫃 2.5 MW（1:1）</dd>
-  </dl>
-  <details open><summary>機櫃位置（18 位，滑鼠移到 3D 機櫃上看說明）</summary>
-    <div class="slots" id="info-slots"></div>
-    <ul class="legend-list" id="info-legend"></ul>
-  </details>
-  <details id="info-bd-wrap"><summary>功率拆解</summary><div id="info-bd"></div></details>
-  <details><summary>三個貨櫃各放什麼</summary><div id="info-cont"></div></details>
-  <details><summary>冷卻迴路</summary><ol class="loop" id="info-loop"></ol></details>
-  <details open><summary>在 AIDC 中的角色</summary><p class="role" id="info-role"></p></details>
-  <p class="src" id="info-src"></p>
+<aside class="sidebar" id="sidebar" aria-live="polite">
+  <section class="roster" id="roster">
+    <div class="roster-hd">
+      <div class="roster-title">
+        <span class="dot-live"></span>
+        <b>DSX POD 功率一覽</b>
+      </div>
+      <div class="roster-actions">
+        <span class="unit-tag">IT 負載 / MW</span>
+        <button class="icon-btn" id="roster-toggle" aria-expanded="true" aria-controls="roster-list" title="收合／展開清單">收合</button>
+      </div>
+    </div>
+    <div class="roster-list" id="roster-list"></div>
+  </section>
+
+  <section class="info-detail" id="info" hidden>
+    <div class="info-hd">
+      <div class="info-title">
+        <i class="pod-dot" id="info-dot"></i>
+        <h2 id="info-name"></h2>
+      </div>
+      <button class="chip-btn" id="info-back" title="回到全景比較">← 全景</button>
+    </div>
+
+    <div class="kpi-card" id="info-kpi">
+      <div class="kpi-top">
+        <div>
+          <div class="kpi-eyebrow">額定 IT 功率</div>
+          <div class="kpi-val" id="info-mw"></div>
+        </div>
+        <div class="kpi-sub" id="info-power"></div>
+      </div>
+      <div class="kpi-modes" id="info-modes" hidden></div>
+      <div class="kpi-bars" id="info-bars"></div>
+    </div>
+
+    <div class="spec-grid">
+      <div class="spec-item wide"><span class="spec-k">IT 設備</span><span class="spec-v" id="info-it"></span></div>
+      <div class="spec-item"><span class="spec-k">重量</span><span class="spec-v" id="info-weight"></span></div>
+      <div class="spec-item"><span class="spec-k">冷卻（外部 CDU 2 MW）</span><span class="spec-v">100% 液冷 · PG35 · 50 °C 進水</span></div>
+      <div class="spec-item wide"><span class="spec-k">電力（1:1 外部 MV SST 2.5 MW）</span><span class="spec-v">全 800 VDC · 35 kV 中壓進線</span></div>
+      <div class="spec-item wide"><span class="spec-k">網路</span><span class="spec-v" id="info-net"></span></div>
+    </div>
+
+    <details open><summary>機櫃位置（18 位，滑鼠移到 3D 機櫃上看說明）</summary>
+      <div class="slots" id="info-slots"></div>
+      <ul class="legend-list" id="info-legend"></ul>
+    </details>
+    <details id="info-bd-wrap"><summary>功率拆解</summary><div id="info-bd"></div></details>
+    <details><summary>三個貨櫃各放什麼</summary><div id="info-cont"></div></details>
+    <details><summary>冷卻迴路</summary><ol class="loop" id="info-loop"></ol></details>
+    <details open><summary>在 AIDC 中的角色</summary><p class="role" id="info-role"></p></details>
+    <p class="src" id="info-src"></p>
+  </section>
 </aside>
 
 <div class="tip" id="tip" hidden role="tooltip"><b id="tip-t"></b><span id="tip-b"></span></div>
