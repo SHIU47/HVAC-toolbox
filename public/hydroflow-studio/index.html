@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <!-- 安全防護 -->
+  <script src="../security.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HydroFlow Studio Pro v10.0 — 冰水系統設備細部與管路水力設計工作台</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/studio.css">
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="tb-left">
+        <div class="logo" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="8" height="7" rx="1.5"></rect>
+            <path d="M10 7.5h4.5a2 2 0 0 1 2 2v5"></path>
+            <rect x="13" y="14.5" width="9" height="6" rx="1.5"></rect>
+            <path d="M6 11v5.5a2 2 0 0 0 2 2h5"></path>
+          </svg>
+        </div>
+        <div>
+          <div style="display:flex;align-items:center;">
+            <span class="brand-title">HydroFlow Studio</span>
+            <span class="brand-ver">v10.0</span>
+          </div>
+          <div class="brand-sub">細部設備圖 · 內建閥件 · 泵浦揚程 / 主機耗電 / 供回水溫</div>
+        </div>
+        <input type="text" id="projNameInput" class="proj-input" value="半導體無塵室冰水系統" placeholder="專案名稱">
+      </div>
+
+      <!-- 4-Scenario Switcher -->
+      <div class="scenario-bar" role="tablist" aria-label="專案情境模板">
+        <button type="button" class="scen-btn" data-scen="office" onclick="HF.switchScenario('office')">一般大樓</button>
+        <button type="button" class="scen-btn" data-scen="mall" onclick="HF.switchScenario('mall')">商場百貨</button>
+        <button type="button" class="scen-btn on" data-scen="cleanroom" onclick="HF.switchScenario('cleanroom')">無塵室</button>
+        <button type="button" class="scen-btn" data-scen="datacenter" onclick="HF.switchScenario('datacenter')">資料中心</button>
+      </div>
+
+      <div class="tb-right">
+        <select id="fluidSelect" class="tb-sel" title="冰水介質">
+          <option value="water">純水 Water (Cp 4.186)</option>
+          <option value="eg25">25% 乙二醇 (Cp 3.91)</option>
+          <option value="eg33">33% 乙二醇 (Cp 3.72)</option>
+          <option value="eg40">40% 乙二醇 (Cp 3.55)</option>
+        </select>
+        <button type="button" class="btn" id="btnUndo" onclick="HF.undo()" title="Ctrl+Z" disabled>復原</button>
+        <button type="button" class="btn" id="btnRedo" onclick="HF.redo()" title="Ctrl+Y" disabled>重做</button>
+        <button type="button" class="btn" id="fileMenuBtn" onclick="HF.toggleFileMenu(event)">檔案 ▾</button>
+        <input type="file" id="jsonFileInput" accept=".json" hidden>
+        <div class="dropdown-menu" id="fileMenu" hidden>
+          <button type="button" class="dropdown-item" onclick="HF.loadCase('dc10mw')">開啟實案：AI 資料中心 9.8 MW</button>
+          <button type="button" class="dropdown-item" onclick="HF.loadCase('fab')">開啟實案：晶圓廠雙溫冰水</button>
+          <div class="dropdown-sep"></div>
+          <button type="button" class="dropdown-item" onclick="HF.switchScenario(HF.state.scenario)">重載本案預設範本</button>
+          <button type="button" class="dropdown-item" onclick="document.getElementById('jsonFileInput').click();document.getElementById('fileMenu').hidden=true;">匯入專案 (.json)</button>
+          <button type="button" class="dropdown-item" onclick="HF.exportJson();document.getElementById('fileMenu').hidden=true;">儲存專案 (.json)</button>
+          <button type="button" class="dropdown-item" onclick="HF.exportSvg();document.getElementById('fileMenu').hidden=true;">匯出向量圖 (.svg)</button>
+          <button type="button" class="dropdown-item" style="color:var(--fail);" onclick="HF.clearCanvas();document.getElementById('fileMenu').hidden=true;">清空畫布</button>
+        </div>
+        <button type="button" class="btn excel" onclick="HF.exportExcel()">匯出計算書 Excel</button>
+      </div>
+    </header>
+
+    <!-- 3-Zone Workspace -->
+    <div class="workspace" id="workspace">
+      <!-- Left Stencil Library -->
+      <aside class="palette" id="leftPalette">
+        <div class="pane-head">
+          <span id="paletteTitle">無塵室推薦設備圖庫</span>
+          <button type="button" class="btn" style="height:24px;padding:0 7px;" onclick="HF.togglePane('left')" title="收合圖庫">◂</button>
+        </div>
+        <div class="palette-controls">
+          <input type="search" id="equipSearch" class="search-box" placeholder="搜尋中英文名稱或縮寫 (例: CDU, PHE)...">
+          <div class="seg-sm" style="display:grid;grid-template-columns:1fr 1fr 1fr;">
+            <button type="button" id="filterRecBtn" class="on" onclick="HF.setPaletteFilter('recommended')">本案推薦</button>
+            <button type="button" id="filterCommonBtn" onclick="HF.setPaletteFilter('common')">常用設備</button>
+            <button type="button" id="filterAllBtn" onclick="HF.setPaletteFilter('all')">全部設備</button>
+          </div>
+        </div>
+        <div class="pane-body" id="paletteBody"></div>
+        <div class="palette-tips">
+          <div><b>從接口拉到空白處</b>：直接選下一台設備並接好，可一次放多台</div>
+          <div><b>拖設備到管線上</b>：自動斷管插入 · <b>Shift+拖曳空白</b> 框選</div>
+          <div><b>框選後「依序串接」</b>：整排設備一次接完 · <b>T</b> 設備表 · <b>F</b> 專注畫圖</div>
+        </div>
+      </aside>
+
+      <!-- Center CAD Canvas -->
+      <main class="canvas-wrap" id="canvasWrap">
+        <button type="button" class="pane-toggle-btn left" id="btnOpenLeft" hidden onclick="HF.togglePane('left')" title="展開圖庫">▸</button>
+        <button type="button" class="pane-toggle-btn right" id="btnOpenRight" hidden onclick="HF.togglePane('right')" title="展開設計面板">◂</button>
+
+        <!-- Top-Center Explicit CAD Mode Switcher -->
+        <div class="mode-pill-bar" role="toolbar" aria-label="CAD 操作模式">
+          <button type="button" class="mode-btn on" data-mode="select" onclick="HF.setToolMode('select')" title="選取與移動 (V)">選取 <kbd>V</kbd></button>
+          <button type="button" class="mode-btn" data-mode="connect" onclick="HF.setToolMode('connect')" title="端口連線模式 (C)">連線 <kbd>C</kbd></button>
+          <button type="button" class="mode-btn" data-mode="marquee" onclick="HF.setToolMode('marquee')" title="框選多節點 (M)">框選 <kbd>M</kbd></button>
+          <button type="button" class="mode-btn" data-mode="pan" onclick="HF.setToolMode('pan')" title="畫布平移 (H / 空白鍵)">平移 <kbd>H</kbd></button>
+        </div>
+
+        <!-- Port Hover / Validation Floating Tooltip -->
+        <div class="port-tooltip" id="portTooltip" hidden></div>
+
+        <!-- Marquee Selection Rectangle -->
+        <div class="marquee-box" id="marqueeBox" hidden></div>
+
+        <svg id="cadSvg" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <pattern id="gridMinor" width="20" height="20" patternUnits="userSpaceOnUse">
+              <circle cx="1" cy="1" r="0.9" fill="#CBD5E1"/>
+            </pattern>
+            <pattern id="gridMajor" width="100" height="100" patternUnits="userSpaceOnUse">
+              <rect width="100" height="100" fill="url(#gridMinor)"/>
+              <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#E2E8F0" stroke-width="1"/>
+            </pattern>
+            <filter id="nodeShadow" x="-12%" y="-12%" width="124%" height="128%">
+              <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.08"/>
+            </filter>
+            <filter id="critGlow" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="3.5" result="blur"/>
+              <feMerge>
+                <feMergeNode in="blur"/>
+                <feMergeNode in="SourceGraphic"/>
+              </feMerge>
+            </filter>
+          </defs>
+          <g id="viewportGroup" transform="translate(0,0) scale(1)">
+            <rect id="gridBg" x="-20000" y="-20000" width="40000" height="40000" fill="url(#gridMajor)"/>
+            <g id="pipesLayer"></g>
+            <g id="labelsLayer"></g>
+            <path id="ghostPipe" d="" fill="none" stroke="#2563EB" stroke-width="4" stroke-dasharray="8 6" stroke-linecap="round" style="display:none;pointer-events:none;"/>
+            <circle id="snapRing" cx="0" cy="0" r="13" fill="none" stroke="#15803D" stroke-width="2.5" stroke-dasharray="4 3" style="display:none;pointer-events:none;"/>
+            <g id="nodesLayer"></g>
+          </g>
+        </svg>
+
+        <!-- On-Canvas Quick-Action Bar -->
+        <div class="node-quick-bar" id="nodeQuickBar" hidden></div>
+
+        <div class="legend-strip" id="legendStrip" aria-label="管線圖例"></div>
+        <div class="link-banner" id="linkBanner" hidden></div>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+        <svg class="minimap" id="miniMap" role="img" aria-label="縮圖導覽，點選可移動畫面"></svg>
+
+        <!-- Bottom-Center Studio Dock -->
+        <div class="canvas-dock">
+          <button type="button" class="btn dock-btn" onclick="HF.zoomBy(1/1.16)" aria-label="縮小">−</button>
+          <button type="button" class="hud-zoom" id="zoomLabel" onclick="HF.zoomTo(1)" title="回到 100%">100%</button>
+          <button type="button" class="btn dock-btn" onclick="HF.zoomBy(1.16)" aria-label="放大">+</button>
+          <button type="button" class="btn dock-btn" onclick="HF.fitToScreen()">全景</button>
+          <button type="button" class="btn dock-btn" id="focusBtn" onclick="HF.toggleFocus()" title="收合兩側面板 (F)">專注</button>
+          <div class="dock-sep"></div>
+          <div class="seg-sm" role="group" aria-label="設備卡片大小">
+            <button type="button" id="cardDetailBtn" class="on" onclick="HF.setCardMode('detail')">詳細卡</button>
+            <button type="button" id="cardCompactBtn" onclick="HF.setCardMode('compact')">精簡卡</button>
+          </div>
+          <button type="button" class="btn dock-btn" onclick="HF.autoLayout()" title="依水流方向分欄，自動避開交叉">自動排版</button>
+          <button type="button" class="btn dock-btn" id="viewMenuBtn" onclick="HF.toggleViewMenu(event)" aria-haspopup="true">顯示 ▴</button>
+          <div class="dock-sep"></div>
+          <button type="button" class="btn dock-btn" id="tableBtn" onclick="HF.toggleTable()" title="設備表 / 管段表 (T)">設備表</button>
+        </div>
+        <div class="view-menu" id="viewMenu" hidden>
+          <div class="vm-row"><span>管線標籤</span><div class="seg-sm" id="labelSeg">
+            <button type="button" data-label="full">完整</button><button type="button" data-label="dn">管徑</button><button type="button" data-label="off">隱藏</button></div></div>
+          <div class="vm-row"><span>走線</span><div class="seg-sm">
+            <button type="button" id="routeOrthoBtn" class="on" onclick="HF.setRouteStyle('ortho')">正交</button><button type="button" id="routeCurveBtn" onclick="HF.setRouteStyle('curve')">曲線</button></div></div>
+          <div class="vm-row"><span>壓降計算</span><button type="button" class="btn dock-btn warn-on" id="loopToggleBtn" onclick="HF.toggleLoopFactor()">供回 ×2</button></div>
+          <div class="vm-row"><span>回水管 (自動畫)</span><button type="button" class="btn dock-btn" id="returnBtn" onclick="HF.toggleReturn()">顯示</button></div>
+          <div class="vm-row"><span>最不利迴路</span><button type="button" class="btn dock-btn warn-on" id="critToggleBtn" onclick="HF.toggleCriticalHighlight()">顯示</button></div>
+          <div class="vm-row"><span>水流動畫</span><button type="button" class="btn dock-btn on" id="flowAnimBtn" onclick="HF.toggleFlowAnim()">顯示</button></div>
+        </div>
+        <section class="table-drawer" id="tableDrawer" aria-label="設備表與管段表" hidden></section>
+      </main>
+
+      <!-- Right Studio Inspector -->
+      <aside class="inspector" id="rightInspector">
+        <div class="pane-head">
+          <span id="inspectorHeader">初步設計計算儀表板</span>
+          <button type="button" class="btn" style="height:24px;padding:0 7px;" onclick="HF.togglePane('right')" title="收合面板">▸</button>
+        </div>
+        <div class="insp-tabs">
+          <div class="seg-sm">
+            <button type="button" id="tabOverview" class="on" onclick="HF.setRightTab('overview')">初步設計</button>
+            <button type="button" id="tabProp" onclick="HF.setRightTab('prop')">屬性編輯</button>
+            <button type="button" id="tabSchedule" onclick="HF.setRightTab('schedule')">管網與驗證</button>
+          </div>
+        </div>
+        <div class="insp-body" id="inspectorBody"></div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="drag-ghost" id="dragGhost" hidden></div>
+
+  <script src="./js/equipment-db.js"></script>
+  <script src="./js/valve-trim.js"></script>
+  <script src="./js/svg-symbols.js"></script>
+  <script src="./js/router.js"></script>
+  <script src="./js/hydraulics.js"></script>
+  <script src="./js/graph-ops.js"></script>
+  <script src="./js/node-card.js"></script>
+  <script src="./js/scenarios.js"></script>
+  <script src="./js/export.js"></script>
+  <script src="./js/popup.js"></script>
+  <script src="./js/tables.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

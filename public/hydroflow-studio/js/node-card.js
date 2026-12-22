@@ -1,0 +1,214 @@
+(function (global) {
+  'use strict';
+
+  // ── 設備卡 SVG (208×150)：標頭 / 細部設備圖 / 銘牌數據 / 內建閥件列 / 接口 ──
+  const D = global.HF_EQUIP;
+  const SYM = global.HF_SVG;
+  const TRIM = global.HF_TRIM;
+  const HYD = global.HF_HYD;
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  const r0 = v => Math.round(v || 0).toLocaleString();
+  // 依字寬截斷 (CJK=1、ASCII≈0.56)
+  function clip(s, maxU) {
+    let u = 0, out = '';
+    for (const ch of String(s || '')) {
+      u += /[\u2E80-\uFFFF]/.test(ch) ? 1 : 0.56;
+      if (u > maxU) return out + '…';
+      out += ch;
+    }
+    return out;
+  }
+  const r1 = v => (v == null || !Number.isFinite(v)) ? '—' : v.toFixed(1);
+
+  // 銘牌兩行 + 警示
+  function nameplate(n, def, comp) {
+    const lpm = comp.nodeTotalOutLpm[n.id] || 0;
+    const t = comp.temps[n.id] || {};
+    const tt = (t.sup != null && t.ret != null) ? `${r1(t.sup)}/${r1(t.ret)}°C` : '';
+    const loss = comp.nodeLossInfo[n.id] || { equip: 0 };
+
+    if (def.role === 'source') {
+      const si = comp.sourceInfo[n.id];
+      if (!si) return { l1: `${r0(lpm)} LPM`, l2: tt };
+      if (n.isStandby) return { l1: '備用機', l2: si.capRt ? `額定 ${r0(si.capRt)} RT` : '平時不分攤負荷' };
+      const cap = si.capRt ? ` / ${r0(si.capRt)} RT` : '';
+      const l1 = `${r0(si.unitRt)} RT${cap}${si.loadPct != null ? ` · ${Math.round(si.loadPct)}%` : ''}`;
+      const l2 = si.cop ? `${tt ? tt + ' · ' : ''}${r0(si.kwe)} kWe` : `${tt ? tt + ' · ' : ''}${r0(lpm)} LPM`;
+      let warn = null;
+      if (si.loadPct != null && si.loadPct > 100) warn = '超載';
+      else if (si.lowDt) warn = '低ΔT';
+      return { l1, l2, warn };
+    }
+    if (n.type === 'COOLING_TOWER') {
+      const kw = comp.cwKwByNode[n.id] || 0;
+      const range = Number(n.cwRange) || def.cwRange || 5;
+      const sup = Number(n.cwSupT) || def.cwSupT || 32;
+      return { l1: `排熱 ${r0(kw)} kW`, l2: `${r0(comp.cwLpmByNode[n.id] || 0)} LPM · ${sup}/${sup + range}°C` };
+    }
+    if (def.cat === 'cat_pump') {
+      const pd = comp.pumpDuty[n.id];
+      if (n.isStandby) return { l1: '備用機', l2: '平時不分攤流量' };
+      if (!pd) return { l1: `${r0(lpm)} LPM`, l2: '' };
+      return {
+        l1: `${r0(pd.perLpm)} LPM × ${pd.duty}${pd.standby ? `+${pd.standby}` : ''} · ${r1(pd.headM)} m`,
+        l2: `軸 ${r1(pd.shaftKw)} kW → 馬達 ${pd.motorKw} kW`,
+        warn: pd.perLpm <= 0 ? '無流量' : null
+      };
+    }
+    if (n.type === 'BUFFER_TANK') {
+      const ti = comp.tankInfo[n.id];
+      return { l1: `${r1(ti?.volM3)} m³ · 滯留 ${r1(ti?.holdMin)} min`, l2: `${r0(lpm)} LPM${ti?.isAuto ? ' · 自動容積' : ''}` };
+    }
+    if (n.type === 'EXP_TANK') {
+      return { l1: `建議 ${r0(Math.max(100, comp.sysWaterVolM3 * 1000 * 0.045))} L`, l2: `系統水量 ${comp.sysWaterVolM3.toFixed(2)} m³` };
+    }
+    if (def.role === 'hx') {
+      const sk = comp.hxSecKw[n.id] || 0, sl = comp.hxSecLpm[n.id] || 0;
+      return {
+        l1: `一次 ${r0(lpm)} LPM · ${tt}`,
+        l2: `二次 ${r0(sl)} LPM · ${r0(sk)} kW${t.secSup != null ? ` · ${r1(t.secSup)}°C` : ''}`
+      };
+    }
+    if (def.role === 'terminal') {
+      const qty = Number(n.qty) || 1;
+      const kw = (Number(n.kw) || 0) * qty;
+      return { l1: `${r0(kw)} kW${qty > 1 ? ` (${r0(n.kw)}×${qty})` : ''}`, l2: `${r0(lpm)} LPM${tt ? ` · ${tt}` : ''}` };
+    }
+    const dn = HYD.selectAutoPipeSize(lpm, 0.046, comp.fluid).dn;
+    return { l1: `${r0(lpm)} LPM · DN${dn}`, l2: `本體 ${r1(loss.equip)} kPa` };
+  }
+
+  function trimStrip(n, def, comp, W, y) {
+    const trim = TRIM.getTrim(n, def);
+    const loss = comp.nodeLossInfo[n.id];
+    const cnt = TRIM.countItems(trim);
+    let x = 10;
+    let g = '';
+    // 圖示間距依數量自動縮，避免壓到右側 kPa 文字（可用寬約 W-84）
+    const nGly = ['in', 'out'].reduce((a, s) => a + TRIM.ORDER.filter(k => Number(trim[s][k]) > 0).length, 0);
+    const pitch = nGly ? Math.min(14, (W - 84 - 34) / nGly) : 14;
+    const sc = Math.min(1, (pitch - 1.5) / 12);
+    const side = (s, lab) => {
+      const keys = TRIM.ORDER.filter(k => Number(trim[s][k]) > 0);
+      if (!keys.length) return;
+      g += `<text x="${x}" y="${y + 8.5}" font-family="JetBrains Mono, monospace" font-size="7.5" font-weight="800" fill="#94A3B8">${lab}</text>`;
+      x += lab.length * 5 + 3;
+      keys.forEach(k => {
+        g += `<g transform="translate(${x} ${y + 1.5 + (1 - sc) * 5}) scale(${sc})"><title>${esc(TRIM.ITEMS[k].name)}${trim[s][k] > 1 ? ' ×' + trim[s][k] : ''}</title>${TRIM.GLYPH[k]}</g>`;
+        x += pitch;
+      });
+      x += 4;
+    };
+    side('in', 'IN');
+    side('out', 'OUT');
+    if (!cnt) g += `<text x="10" y="${y + 8.5}" font-family="Noto Sans TC, sans-serif" font-size="8.5" font-weight="600" fill="#94A3B8">無內建閥件</text>`;
+    const kpa = loss ? loss.trimKpa : 0;
+    g += `<text x="${W - 10}" y="${y + 8.5}" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="8.5" font-weight="700" fill="${kpa > 0 ? '#B45309' : '#94A3B8'}">${cnt ? `閥件 ${kpa.toFixed(1)} kPa` : ''}</text>`;
+    return `<g class="trim-strip">${g}</g>`;
+  }
+
+  // 接管口上的隔離閥符號 (畫在卡片外側的管段上)
+  function portValves(n, def, comp, trim) {
+    let g = '';
+    D.getPorts(n).forEach(pt => {
+      const connected = (comp.inEdges[n.id] || []).some(e => e.toPortId === pt.id) ||
+        (comp.outEdges[n.id] || []).some(e => e.fromPortId === pt.id);
+      if (!connected) return;
+      const s = pt.flowDir === 'out' ? 'out' : 'in';
+      if (!(Number(trim[s].iso) > 0)) return;
+      const off = 11;
+      let cx = pt.x, cy = pt.y, rot = 0;
+      if (pt.dir === 'W') cx -= off; else if (pt.dir === 'E') cx += off;
+      else if (pt.dir === 'N') { cy -= off; rot = 90; } else { cy += off; rot = 90; }
+      g += `<path transform="translate(${cx} ${cy}) rotate(${rot})" d="M-5 -4 L5 4 L5 -4 L-5 4 Z" fill="#fff" stroke="#0F172A" stroke-width="1.2" pointer-events="none"/>`;
+    });
+    return g;
+  }
+
+  function render(n, comp, opts) {
+    const def = D.EQUIP_DEFS[n.type] || D.EQUIP_DEFS.AHU;
+    const { w: W, h: H } = D.getSize(n);
+    const { isSel, isCrit, lod } = opts;
+    const trim = TRIM.getTrim(n, def);
+    const np = nameplate(n, def, comp);
+    const borderCol = isSel ? '#2563EB' : (isCrit ? '#F59E0B' : (np.warn ? '#FCA5A5' : '#CBD5E1'));
+    const borderW = isSel ? 2.4 : (isCrit ? 2 : 1.3);
+    const duty = D.dutyUnits(n), sb = D.standbyUnits(n);
+    const qtyTxt = duty + sb > 1 ? `×${duty}${sb ? '+' + sb : ''}` : '';
+    const qw = 12 + qtyTxt.length * 6;
+    const qtyChip = qtyTxt
+      ? `<rect x="${W - 46 - qw}" y="6" width="${qw}" height="14" rx="7" fill="${def.color}"/><text x="${W - 46 - qw / 2}" y="16" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="800" fill="#fff">${qtyTxt}</text>`
+      : '';
+
+    const critPill = isCrit
+      ? `<g transform="translate(${W - 46}, -9)"><rect width="44" height="16" rx="8" fill="#F59E0B" stroke="#FFFFFF" stroke-width="1.2"/><text x="22" y="11" text-anchor="middle" font-family="Noto Sans TC, sans-serif" font-size="8.5" font-weight="700" fill="#FFFFFF">最不利</text></g>`
+      : '';
+    const warnPill = np.warn
+      ? `<g transform="translate(6, -9)"><rect width="${np.warn.length * 9 + 12}" height="16" rx="8" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.2"/><text x="${(np.warn.length * 9 + 12) / 2}" y="11" text-anchor="middle" font-family="Noto Sans TC, sans-serif" font-size="8.5" font-weight="700" fill="#FFFFFF">${esc(np.warn)}</text></g>`
+      : '';
+
+    const portsHtml = D.getPorts(n).map(pt => {
+      const lCol = (D.LOOP_SYSTEMS[pt.loop] || D.LOOP_SYSTEMS.CHWS).color;
+      const fillCol = pt.flowDir === 'out' ? lCol : '#FFFFFF';
+      return `<g class="port-hit" data-node-id="${n.id}" data-port-id="${pt.id}" transform="translate(${pt.x}, ${pt.y})"><circle r="11" fill="transparent"/><circle class="port-circle" r="4.8" fill="${fillCol}" stroke="${lCol}" stroke-width="2"/></g>`;
+    }).join('');
+
+    const shell = inner => `
+      <g class="svg-node${np.warn ? ' has-warn' : ''}${n.isStandby ? ' standby' : ''}" data-node-id="${n.id}" transform="translate(${n.x}, ${n.y})">
+        <rect width="${W}" height="${H}" rx="9" fill="#FFFFFF" stroke="${borderCol}" stroke-width="${lod ? borderW * 1.8 : borderW}"/>
+        ${inner}${portsHtml}
+      </g>`;
+
+    // 縮到看不清楚時：只留放大的編號與關鍵數值
+    if (lod) {
+      const tag = String(n.tag || def.abbr);
+      const u = [...tag].reduce((s, ch) => s + (/[\u2E80-\uFFFF]/.test(ch) ? 1 : 0.62), 0);
+      const key = n.isStandby ? '備用' : (qtyTxt ? qtyTxt + ' ' : '') + (np.warn || np.l1.split(' · ')[0].replace(/ (\/|×) .*/, '').replace(/ \(.*/, '').replace(/^(排熱|一次) /, ''));
+      const ku = [...key].reduce((s, ch) => s + (/[\u2E80-\uFFFF]/.test(ch) ? 1 : 0.62), 0);
+      const fs = Math.min(D.VIEW.compact ? 25 : 40, (W - 36) / u), ks = Math.min(D.VIEW.compact ? 18 : 26, (W - 32) / ku);
+      const cy = H / 2;
+      return shell(`<rect width="${W}" height="${H}" rx="9" fill="${np.warn ? '#FEF2F2' : def.bg}"/><rect width="8" height="${H}" rx="4" fill="${np.warn ? '#DC2626' : def.color}"/>
+        <text x="${W / 2 + 4}" y="${cy - 2}" text-anchor="middle" font-family="Plus Jakarta Sans, Noto Sans TC, sans-serif" font-size="${fs.toFixed(1)}" font-weight="800" fill="#0F172A">${esc(tag)}</text>
+        <text x="${W / 2 + 4}" y="${cy + ks + 1}" text-anchor="middle" font-family="JetBrains Mono, Noto Sans TC, sans-serif" font-size="${ks.toFixed(1)}" font-weight="700" fill="${np.warn ? '#B91C1C' : '#475569'}">${esc(key)}</text>`);
+    }
+    // 精簡卡：小圖示 + 編號 + 一行關鍵值
+    if (D.VIEW.compact) {
+      const cy = H / 2, hasQ = qtyTxt.length > 0;
+      const tx = 60, room = (W - tx - 10 - (hasQ ? qw + 2 : 0)) / 11.5;
+      return shell(`<rect width="5" height="${H - 16}" y="8" rx="2.5" fill="${np.warn ? '#DC2626' : def.color}"/>
+        <title>${esc(`${n.tag || def.abbr} · ${def.name}\n${np.l1}\n${np.l2}`)}</title>
+        <svg x="9" y="${cy - 13}" width="48" height="26" viewBox="${SYM.VIEWBOX}">${SYM.getSymbolSvg(n.type)}</svg>
+        <text x="${tx}" y="${cy - 8}" font-family="Plus Jakarta Sans, Noto Sans TC, sans-serif" font-size="12" font-weight="800" fill="#0F172A">${esc(clip(n.tag || def.abbr, room))}</text>
+        ${hasQ ? `<rect x="${W - qw - 8}" y="${cy - 19}" width="${qw}" height="14" rx="7" fill="${def.color}"/><text x="${W - qw / 2 - 8}" y="${cy - 9}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="800" fill="#fff">${qtyTxt}</text>` : ''}
+        <text x="${tx}" y="${cy + 6}" font-family="JetBrains Mono, Noto Sans TC, sans-serif" font-size="9.5" font-weight="700" fill="${np.warn ? '#B91C1C' : '#334155'}">${esc(clip(np.l1, 10.2))}</text>
+        <text x="${tx}" y="${cy + 18}" font-family="JetBrains Mono, Noto Sans TC, sans-serif" font-size="8.5" font-weight="600" fill="#64748B">${esc(clip(np.warn ? np.warn + ' · ' + np.l2 : np.l2, 11.4))}</text>`);
+    }
+
+    return `
+      <g class="svg-node${np.warn ? ' has-warn' : ''}${n.isStandby ? ' standby' : ''}" data-node-id="${n.id}" transform="translate(${n.x}, ${n.y})">
+        <rect width="${W}" height="${H}" rx="10" fill="#FFFFFF" stroke="${borderCol}" stroke-width="${borderW}" filter="url(#nodeShadow)"/>
+        <path d="M 0 10 Q 0 0 10 0 L ${W - 10} 0 Q ${W} 0 ${W} 10 L ${W} 26 L 0 26 Z" fill="${def.bg}"/>
+        <rect x="0" y="10" width="4" height="${H - 20}" rx="2" fill="${def.color}"/>
+        <line x1="0" y1="26" x2="${W}" y2="26" stroke="#E2E8F0" stroke-width="1"/>
+        <text x="12" y="17.5" font-family="Plus Jakarta Sans, Noto Sans TC, sans-serif" font-size="11.5" font-weight="800" fill="#0F172A"><title>${esc(n.tag || def.abbr)}</title>${esc(clip(n.tag || def.abbr, qtyChip ? (W - 62 - qw) / 11.5 : 11))}</text>
+        ${qtyChip}
+        <rect x="${W - 42}" y="6" width="34" height="14" rx="4" fill="#fff" stroke="${def.color}" stroke-opacity="0.45"/>
+        <text x="${W - 25}" y="16" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8" font-weight="800" fill="${def.color}">${def.abbr}</text>
+        <svg x="34" y="29" width="140" height="70" viewBox="${SYM.VIEWBOX}" overflow="visible">${SYM.getSymbolSvg(n.type)}</svg>
+        <rect x="8" y="100" width="${W - 16}" height="27" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="0.9"/>
+        <text x="${W / 2}" y="111" text-anchor="middle" font-family="JetBrains Mono, Noto Sans TC, sans-serif" font-size="9.5" font-weight="800" fill="#0F172A">${esc(np.l1)}</text>
+        <text x="${W / 2}" y="122.5" text-anchor="middle" font-family="JetBrains Mono, Noto Sans TC, sans-serif" font-size="8.8" font-weight="600" fill="#475569">${esc(np.l2)}</text>
+        ${trimStrip(n, def, comp, W, 131)}
+        ${critPill}${warnPill}
+        ${portValves(n, def, comp, trim)}
+        ${portsHtml}
+      </g>`;
+  }
+
+  global.HF_CARD = { render, nameplate };
+})(typeof window !== 'undefined' ? window : globalThis);
