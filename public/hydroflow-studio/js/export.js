@@ -25,7 +25,7 @@
       app: 'HydroFlow Studio Pro v10.0',
       version: 9,
       layoutVersion: 9,
-      modelVersion: 10,
+      modelVersion: 11,
       scenario: state.scenario,
       projectName: state.projectName,
       fluidKey: state.fluidKey,
@@ -34,6 +34,7 @@
       routeStyle: state.routeStyle,
       loopFactor: state.loopFactor,
       showReturn: state.showReturn,
+      showZones: state.showZones !== false,
       labelMode: state.labelMode,
       cardMode: D.VIEW.compact ? 'compact' : 'detail',
       nodes: state.nodes,
@@ -225,23 +226,28 @@
     const trimText = (trim, s) => TRIM.ORDER.filter(k => Number(trim[s][k]) > 0)
       .map(k => TRIM.ITEMS[k].name + (trim[s][k] > 1 ? '×' + trim[s][k] : '')).join('、');
     const ws3 = wb.addWorksheet('設備明細 Equipment', frozen(1, 1));
-    styleHeaderRow(ws3.addRow(['設備編號', '設備類型', '工程角色', '台數 Qty', '負荷 (kW)', '流量 (LPM)', '供水 (°C)', '回水 (°C)',
-      '主機負載 (RT)', '負載率 (%)', 'COP', '壓縮機 (kWe)', '泵揚程 (m)', '單台軸功率 (kW)', '運轉總軸功率 (kW)', '單台馬達 (kW)',
+    styleHeaderRow(ws3.addRow(['設備編號', '區域 Zone', '設備類型', '工程角色', '台數 Qty', '負荷 (kW)', '流量 (LPM)', '供水 (°C)', '回水 (°C)',
+      '主機負載 (RT)', '負載率 (%)', 'COP', '壓縮機 (kWe)', '泵揚程 (m)', '單台軸功率 (kW)', '運轉總軸功率 (kW)', '單台馬達 (kW)', 'NPSHa (m)', 'NPSHr (m)', 'NPSH 裕度 (m)',
       '本體 ΔP (kPa)', '閥件 ΔP (kPa)', '設備+閥件 (kPa)', '進水側閥件', '出水側閥件']));
     nodes.forEach(n => {
       const def = D.EQUIP_DEFS[n.type] || D.EQUIP_DEFS.AHU;
       const totKw = comp.ownKw[n.id] || comp.hxSecKw[n.id] || comp.cwKwByNode?.[n.id] || 0;
       const lpm = comp.nodeTotalOutLpm[n.id] || comp.cwLpmByNode?.[n.id] || 0;
       const tp = comp.temps?.[n.id] || {};
+      const ti = comp.towerInfo?.[n.id];
       const si = comp.sourceInfo?.[n.id];
       const pd = comp.pumpDuty?.[n.id];
       const li = comp.nodeLossInfo?.[n.id] || { equip: 0, trimKpa: 0, total: 0 };
       const trim = TRIM.getTrim(n, def);
+      const supT = ti ? ti.sup : tp.sup;
+      const retT = ti ? ti.ret : tp.ret;
+      const isCompressor = si && si.cop && n.type !== 'DRY_COOLER';
       ws3.addRow([
-        n.tag || '', def.name, def.role, (D.standbyUnits(n) ? `${D.dutyUnits(n)}+${D.standbyUnits(n)}` : (n.isStandby ? '備用' : D.dutyUnits(n))),
-        r1(si ? si.loadKw : totKw), r1(lpm), r1(tp.sup), r1(tp.ret),
-        si ? r1(si.loadRt) : '', si && si.capRt ? Math.round(si.loadPct) : '', si && si.cop ? si.cop : '', si && si.cop ? r1(si.kwe) : '',
-        pd ? r1(pd.headM) : '', pd ? Number(pd.shaftKw.toFixed(2)) : '', pd ? Number((pd.shaftKw * pd.duty).toFixed(2)) : '', pd ? (pd.motorOver ? D.motorText(pd.motorKw, true) : pd.motorKw) : '',
+        n.tag || '', n.zone || '', def.name, def.role, (D.standbyUnits(n) ? `${D.dutyUnits(n)}+${D.standbyUnits(n)}` : (n.isStandby ? '備用' : D.dutyUnits(n))),
+        r1(si ? si.loadKw : totKw), r1(lpm), r1(supT), r1(retT),
+        si ? r1(si.loadRt) : '', si && si.capRt ? Math.round(si.loadPct) : '', si && si.cop ? si.cop : '', isCompressor ? r1(si.kwe) : '',
+        pd ? r1(pd.headM) : '', pd ? (pd.isStandby ? '備用' : Number(pd.shaftKw.toFixed(2))) : '', pd ? (pd.isStandby ? 0 : Number((pd.shaftKw * pd.duty).toFixed(2))) : '', pd ? (pd.isStandby ? '備用' : (pd.motorOver ? D.motorText(pd.motorKw, true) : pd.motorKw)) : '',
+        pd && pd.npshaM != null ? Number(pd.npshaM.toFixed(2)) : '', pd && pd.npshrM != null ? Number(pd.npshrM.toFixed(1)) : '', pd && pd.npshMarginM != null ? Number(pd.npshMarginM.toFixed(2)) : '',
         r1(li.equip), Number(li.trimKpa.toFixed(2)), r1(li.total),
         trimText(trim, 'in'), trimText(trim, 'out')
       ]);
@@ -249,10 +255,10 @@
     if (nodes.length) {
       const L = nodes.length + 1;
       // 單台欄位 (軸功率、馬達) 不加總，只加總整組數值
-      styleTotalRow(ws3.addRow(['合計', '', '', '', '', '', '', '', sumOf(ws3, 'I', L), '', '', sumOf(ws3, 'L', L), '', '', sumOf(ws3, 'O', L), '', '', '', '', '', '']));
+      styleTotalRow(ws3.addRow(['合計', '', '', '', '', '', '', '', '', sumOf(ws3, 'J', L), '', '', sumOf(ws3, 'M', L), '', '', sumOf(ws3, 'P', L), '', '', '', '', '', '', '', '', '']));
     }
-    ws3.columns = [18, 18, 12, 9, 11, 12, 9, 9, 12, 10, 7, 12, 11, 13, 14, 11, 12, 12, 14, 34, 34].map(w => ({ width: w }));
-    setFormats(ws3, { E: '#,##0.0', F: '#,##0.0', G: '0.0', H: '0.0', I: '#,##0.0', J: '0', K: '0.0#', L: '#,##0.0', M: '0.0', N: '0.00', O: '0.00', P: '0.0#', Q: '0.0', R: '0.00', S: '0.0' });
+    ws3.columns = [18, 20, 18, 12, 9, 11, 12, 9, 9, 12, 10, 7, 12, 11, 13, 14, 11, 10, 10, 11, 12, 12, 14, 34, 34].map(w => ({ width: w }));
+    setFormats(ws3, { F: '#,##0.0', G: '#,##0.0', H: '0.0', I: '0.0', J: '#,##0.0', K: '0', L: '0.0#', M: '#,##0.0', N: '0.0', O: '0.00', P: '0.00', Q: '0.0#', R: '0.00', S: '0.0', T: '0.00', U: '0.0', V: '0.00', W: '0.0' });
 
     // Sheet 5: 內建閥件數量統計 (依名稱 × 接管 DN)
     const ws4 = wb.addWorksheet('閥件清單 Valves', frozen(1));
@@ -263,9 +269,32 @@
     ws4.columns = [{ width: 18 }, { width: 10 }, { width: 8 }, { width: 60 }];
     setFormats(ws4, { C: '0' });
 
+    // Sheet 6: 支路水力平衡與控制閥 Cv / Kv / 閥權度
+    const ws5 = wb.addWorksheet('支路平衡與閥選型 Balancing', frozen(1, 1));
+    styleHeaderRow(ws5.addRow(['末端設備', '所屬區域', '所屬迴路', '台數 Qty', '總流量 (LPM)', '單台流量 (LPM)', '迴路總壓降 (kPa)', '基準壓降 (kPa)', '多餘壓頭 (kPa)', '平衡建議', '單台閥 Cv', '單台閥 Kv', '建議閥 ΔP (kPa)', '閥權度 β (%)', '檢核']));
+    const balRows = Object.values(comp.branchBalance || {}).sort((a, b) => a.loopLabel.localeCompare(b.loopLabel, 'zh-Hant') || b.excessKpa - a.excessKpa);
+    balRows.forEach((b, i) => {
+      const rIdx = i + 2;
+      const n = comp.nodeMap[b.nodeId] || {};
+      const qty = D.dutyUnits(n);
+      const totLpm = comp.nodeTotalOutLpm[b.nodeId] || 0;
+      const va = comp.valveAuth?.[b.nodeId];
+      const balTxt = b.status === 'index' ? '最不利迴路 (基準)' : (b.status === 'ok' ? '差異 ≤30 kPa' : '建議平衡閥節流 / PICV');
+      const chkTxt = va ? (va.isPicv ? 'PICV 正常' : (va.tier === 'low' ? '不足 (<30%)' : (va.tier === 'ok' ? '可接受 (30–50%)' : '優良 (≥50%)'))) : (b.status === 'balance' ? '需水力平衡' : '正常');
+      ws5.addRow([
+        n.tag || '', n.zone || '', b.loopLabel, qty, Number(totLpm.toFixed(1)), Number((totLpm / qty).toFixed(1)),
+        Number(b.pathKpa.toFixed(1)), Number(b.indexKpa.toFixed(1)),
+        { formula: `H${rIdx}-G${rIdx}`, result: Number(b.excessKpa.toFixed(1)) },
+        balTxt, va ? Number(va.cv.toFixed(1)) : '', va ? Number(va.kv.toFixed(1)) : '',
+        va ? va.recDpKpa : '', va ? Math.round(va.authority * 100) : '', chkTxt
+      ]);
+    });
+    ws5.columns = [18, 22, 18, 9, 13, 13, 15, 14, 14, 22, 11, 11, 14, 13, 16].map(w => ({ width: w }));
+    setFormats(ws5, { D: '0', E: '#,##0.0', F: '#,##0.0', G: '0.0', H: '0.0', I: '0.0', K: '0.0', L: '0.0', M: '0', N: '0' });
+
     const buf = await wb.xlsx.writeBuffer();
     triggerDownload(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fileName(state, 'xlsx'));
-    showToast('已匯出 5 工作表工程計算書 (.xlsx)');
+    showToast('已匯出 6 工作表工程計算書 (.xlsx)');
   }
 
   global.HF_EXPORT = { exportJson, exportSvg, exportExcel };

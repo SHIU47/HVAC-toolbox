@@ -91,12 +91,49 @@
     xs.forEach(x => { if (goesFwd(x)) consider(hvh(x)); });
     consider([p1, { x: p1.x, y: p2.y }, p2]);
     consider([p1, { x: p2.x, y: p1.y }, p2]);
+    // 垂直/長跨度繞行：包含跨越多欄時的上下走廊與障礙物縫隙中線
     if (!best) {
-      const x1 = trunk != null && a.dir === 'E' ? Math.max(p1.x, Math.min(trunk, p1.x + 60)) : p1.x;
-      const x2 = b.dir === 'W' ? p2.x - lane : p2.x;
+      const spanBoxes = boxes.filter(o => o.id !== aId && o.id !== bId && o.x < Math.max(p1.x, p2.x) + PAD && o.x + o.w > Math.min(p1.x, p2.x) - PAD);
+      const x1s = trunk != null && a.dir === 'E' ? [Math.max(p1.x, Math.min(trunk, p1.x + 60)), p1.x] : [p1.x];
+      const x2s = b.dir === 'W' ? [p2.x - lane, p2.x] : [p2.x];
       const ys = [];
-      near.forEach(o => { ys.push(o.y - PAD - 3 - lane, o.y + o.h + PAD + 3 + lane); });
-      ys.forEach(y => { consider([p1, { x: x1, y: p1.y }, { x: x1, y }, { x: x2, y }, { x: x2, y: p2.y }, p2]); });
+      const ob = spanBoxes.length ? spanBoxes : near;
+      if (ob.length) {
+        const minY = Math.min(...ob.map(o => o.y)), maxY = Math.max(...ob.map(o => o.y + o.h));
+        ys.push(minY - PAD - 22 - lane, maxY + PAD + 22 + lane);
+        ob.forEach(o => { ys.push(o.y - PAD - 3 - lane, o.y + o.h + PAD + 3 + lane); });
+        // 尋找依 y 排序後相鄰障礙物的空隙中點
+        const byY = [...ob].sort((p, q) => p.y - q.y);
+        for (let i = 0; i < byY.length - 1; i++) {
+          const g0 = byY[i].y + byY[i].h, g1 = byY[i + 1].y;
+          if (g1 - g0 > PAD * 2) ys.push((g0 + g1) / 2);
+        }
+      }
+      x1s.forEach(x1 => x2s.forEach(x2 => ys.forEach(y => {
+        consider([p1, { x: x1, y: p1.y }, { x: x1, y }, { x: x2, y }, { x: x2, y: p2.y }, p2]);
+      })));
+    }
+    // 最終保底：全圖最上方或最下方走廊，絕不穿透設備卡
+    if (!best) {
+      const minY = Math.min(...boxes.map(o => o.y), p1.y, p2.y) - PAD - 26 - lane;
+      const maxY = Math.max(...boxes.map(o => o.y + o.h), p1.y, p2.y) + PAD + 26 + lane;
+      [minY, maxY].forEach(y => {
+        consider([p1, { x: p1.x, y }, { x: p2.x, y }, p2]);
+      });
+    }
+    // 若仍無完美路徑，放寬對自身端點之 padding，但仍避開其他設備卡
+    if (!best) {
+      const others = boxes.filter(o => o.id !== aId && o.id !== bId);
+      const minY = Math.min(...others.map(o => o.y), p1.y, p2.y) - 24 - lane;
+      const maxY = Math.max(...others.map(o => o.y + o.h), p1.y, p2.y) + 24 + lane;
+      const tryOther = mid => {
+        const ok = mid.slice(0, -1).every((pt, i) => others.every(o => !segHits(pt, mid[i + 1], o, 2)));
+        if (ok) best = done(mid);
+      };
+      [minY, maxY].forEach(y => { if (!best) tryOther([p1, { x: p1.x, y }, { x: p2.x, y }, p2]); });
+      if (!best) {
+        xs.forEach(x => { if (!best && goesFwd(x)) tryOther(hvh(x)); });
+      }
     }
     return best || done(hvh(trunk != null ? trunk : (p1.x + p2.x) / 2));
   }

@@ -113,16 +113,10 @@
             <filter id="nodeShadow" x="-12%" y="-12%" width="124%" height="128%">
               <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.08"/>
             </filter>
-            <filter id="critGlow" x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="3.5" result="blur"/>
-              <feMerge>
-                <feMergeNode in="blur"/>
-                <feMergeNode in="SourceGraphic"/>
-              </feMerge>
-            </filter>
           </defs>
           <g id="viewportGroup" transform="translate(0,0) scale(1)">
             <rect id="gridBg" x="-20000" y="-20000" width="40000" height="40000" fill="url(#gridMajor)"/>
+            <g id="zonesLayer"></g>
             <g id="pipesLayer"></g>
             <g id="labelsLayer"></g>
             <path id="ghostPipe" d="" fill="none" stroke="#2563EB" stroke-width="4" stroke-dasharray="8 6" stroke-linecap="round" style="display:none;pointer-events:none;"/>
@@ -143,7 +137,12 @@
         <!-- On-Canvas Quick-Action Bar -->
         <div class="node-quick-bar" id="nodeQuickBar" hidden></div>
 
-        <div class="legend-strip" id="legendStrip" aria-label="管線圖例"></div>
+        <div class="legend-strip" id="legendStrip" aria-label="管線圖例與系統篩選"></div>
+        <div class="canvas-find" id="canvasFindBar" role="search" hidden>
+          <input type="search" id="canvasFindInput" placeholder="搜尋設備編號 / 名稱 / 區域 / 告警 / 備用 (Enter 定位)" autocomplete="off">
+          <button type="button" class="hf-pop-x" id="canvasFindClose" aria-label="關閉搜尋">✕</button>
+          <div class="canvas-find-list" id="canvasFindList"></div>
+        </div>
         <div class="link-banner" id="linkBanner" hidden></div>
         <div class="toast" id="toast" role="status" aria-live="polite"></div>
         <svg class="minimap" id="miniMap" role="img" aria-label="縮圖導覽，點選可移動畫面"></svg>
@@ -161,6 +160,7 @@
             <button type="button" id="cardCompactBtn" onclick="HF.setCardMode('compact')">精簡卡</button>
           </div>
           <button type="button" class="btn dock-btn" onclick="HF.autoLayout()" title="依水流方向分欄，自動避開交叉">自動排版</button>
+          <button type="button" class="btn dock-btn" id="findBtn" onclick="HF.toggleFind()" title="畫布快速搜尋定位 (Ctrl+F)">尋找</button>
           <button type="button" class="btn dock-btn" id="viewMenuBtn" onclick="HF.toggleViewMenu(event)" aria-haspopup="true" aria-expanded="false">顯示 ▴</button>
           <div class="dock-sep"></div>
           <button type="button" class="btn dock-btn" id="tableBtn" aria-pressed="false" onclick="HF.toggleTable()" title="設備表 / 管段表 (T)">設備表</button>
@@ -173,6 +173,7 @@
           <div class="vm-row"><span>壓降計算</span><button type="button" class="btn dock-btn warn-on" id="loopToggleBtn" onclick="HF.toggleLoopFactor()">供回 ×2</button></div>
           <div class="vm-row"><span>回水管 (自動畫)</span><button type="button" class="btn dock-btn" id="returnBtn" onclick="HF.toggleReturn()">顯示</button></div>
           <div class="vm-row"><span>最不利迴路</span><button type="button" class="btn dock-btn warn-on" id="critToggleBtn" aria-pressed="true" onclick="HF.toggleCriticalHighlight()">顯示</button></div>
+          <div class="vm-row"><span>區域分組框</span><button type="button" class="btn dock-btn on" id="zonesToggleBtn" aria-pressed="true" onclick="HF.toggleZones()">顯示</button></div>
           <div class="vm-row"><span>水流動畫</span><button type="button" class="btn dock-btn on" id="flowAnimBtn" aria-pressed="true" onclick="HF.toggleFlowAnim()">顯示</button></div>
         </div>
         <section class="table-drawer" id="tableDrawer" aria-label="設備表與管段表" hidden></section>
@@ -199,6 +200,7 @@
   <div class="dropdown-menu" id="fileMenu" hidden>
     <button type="button" class="dropdown-item" onclick="HF.loadCase('dc10mw')">開啟實案：AI 資料中心 9.8 MW</button>
     <button type="button" class="dropdown-item" onclick="HF.loadCase('fab')">開啟實案：晶圓廠雙溫冰水</button>
+    <button type="button" class="dropdown-item" onclick="HF.loadCase('hospital')">開啟實案：醫學中心綜合冰水系統</button>
     <div class="dropdown-sep"></div>
     <button type="button" class="dropdown-item" onclick="HF.switchScenario(HF.state.scenario, true)">重載本案預設範本</button>
     <button type="button" class="dropdown-item" onclick="document.getElementById('jsonFileInput').click();HF.closeMenus();">匯入專案 (.json)</button>
@@ -207,6 +209,8 @@
     <button type="button" class="dropdown-item" style="color:var(--fail);" onclick="HF.clearCanvas();HF.closeMenus();">清空畫布</button>
   </div>
 
+  <datalist id="zoneDatalist"></datalist>
+  <div class="inline-spec-pop" id="inlineSpecPop" hidden></div>
   <div class="drag-ghost" id="dragGhost" hidden></div>
 
   <script src="./js/equipment-db.js"></script>

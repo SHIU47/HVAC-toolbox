@@ -925,7 +925,8 @@
       const def = D.EQUIP_DEFS[n.type];
       const ins = supIns(n.id);
       let pathKpa = 0, staticKpa = 0;
-      if (isCwOnly(n.id)) {
+      const cwMode = isCwOnly(n.id);
+      if (cwMode) {
         const seen = new Set([n.id]), tower = { counted: false };
         pathKpa = cwSide(n.id, true, seen, tower) + nodeLossInfo[n.id].total;
         pathKpa += cwSide(n.id, false, seen, tower);
@@ -945,14 +946,59 @@
       const totalLpm = nodeTotalOutLpm[n.id] || 0;
       const perLpm = totalLpm / duty;
       const eta = Math.min(0.92, Math.max(0.3, Number(n.eta) || def.eta || 0.75));
-      const shaftKw = (perLpm / 60 / 1000) * (headKpa * 1000) / eta / 1000;
-      const motor = D.pickMotor(shaftKw);
-      pumpDuty[n.id] = {
+      const isSb = Boolean(n.isStandby);
+      const shaftKw = isSb ? 0 : (perLpm / 60 / 1000) * (headKpa * 1000) / eta / 1000;
+      const motor = isSb ? { kw: null, over: false } : D.pickMotor(shaftKw);
+      const entry = {
         pathKpa, staticKpa, autoHeadKpa, headKpa, headM, isManual: Boolean(manualM),
+        isStandby: isSb,
         duty, standby: Math.max(0, Math.round(Number(n.standby) || 0)),
         totalLpm, perLpm, eta, shaftKw, motorKw: motor.kw, motorOver: motor.over,
         headUnit: pFluid.key === 'water' ? 'm' : 'm 液柱'
       };
+      // 開式冷卻水泵 NPSHa 氣蝕檢核（依實際上游冷卻水塔最高溫 + 完整吸入路徑損失）
+      if (cwMode) {
+        let tCw = cwSupT, sucPathKpa = 0;
+        const traceSuc = (cur, seen) => {
+          let worst = 0;
+          (inEdges[cur] || []).filter(e => pipeLoop(e.pipe) === 'CW').forEach(e => {
+            const v = e.fromId;
+            if (seen.has(v)) return;
+            const ns = new Set(seen); ns.add(v);
+            const pLoss = pipeResults[e.pipe.id]?.oneWayDpKpa || 0;
+            const nv = nodeMap[v];
+            if (nv.type === 'COOLING_TOWER') {
+              const tt = Number(nv.cwSupT ?? D.EQUIP_DEFS.COOLING_TOWER.cwSupT);
+              if (Number.isFinite(tt)) tCw = Math.max(tCw, tt);
+              worst = Math.max(worst, pLoss + (nodeLossInfo[v]?.trim?.out?.kpa || 0));
+            } else if (!isPump(v) && roleOf(v) !== 'source') {
+              worst = Math.max(worst, pLoss + (nodeLossInfo[v]?.total || 0) + traceSuc(v, ns));
+            } else worst = Math.max(worst, pLoss);
+          });
+          return worst;
+        };
+        let foundTower = false;
+        const cwVisited = walkFrom([n.id], v => (inEdges[v] || []).filter(e => pipeLoop(e.pipe) === 'CW').map(e => e.fromId));
+        cwVisited.forEach(v => {
+          if (nodeMap[v]?.type === 'COOLING_TOWER') {
+            const tt = Number(nodeMap[v].cwSupT ?? D.EQUIP_DEFS.COOLING_TOWER.cwSupT);
+            if (Number.isFinite(tt)) { tCw = foundTower ? Math.max(tCw, tt) : tt; foundTower = true; }
+          }
+        });
+        tCw = Math.max(5, Math.min(60, tCw));
+        const wAt = D.fluidAt('water', tCw);
+        const pvKpa = Math.pow(10, 8.07131 - 1730.63 / (233.426 + tCw)) * 0.133322;
+        const gamma = wAt.rho * 9.80665 / 1000; // kN/m³
+        sucPathKpa = traceSuc(n.id, new Set([n.id]));
+        const sucTrimKpa = nodeLossInfo[n.id]?.trim?.in?.kpa || 0;
+        const sucLossKpa = sucPathKpa + sucTrimKpa;
+        const suctionHeadM = Number(n.suctionHeadM ?? D.EQUIP_DEFS.CW_PUMP.suctionHeadM ?? 1.5);
+        const npshrM = Number(n.npshrM ?? D.EQUIP_DEFS.CW_PUMP.npshrM ?? 3.5);
+        const npshaM = (101.325 - pvKpa) / gamma + suctionHeadM - sucLossKpa / gamma;
+        const npshMarginM = npshaM - npshrM;
+        Object.assign(entry, { cwTemp: tCw, pvKpa, sucLossKpa, suctionHeadM, npshrM, npshaM, npshMarginM, npshWarn: !isSb && totalLpm > 0 && npshMarginM < 1.0 });
+      }
+      pumpDuty[n.id] = entry;
     });
 
     // ── 熱源細部：負載、COP 耗電、低 ΔT 檢核、冷凝排熱 ──
@@ -1050,6 +1096,153 @@
     const flowPerPumpLpm = designLpm / dutyN;
     const recMotor = D.pickMotor(pumpShaftKw / dutyN);
 
+    // ── 支路水力平衡 (excessHead，依獨立壓源/泵群分組) 與控制閥 Cv / Kv / 閥權度 β ──
+    const branchBalance = {};
+    const valveAuth = {};
+    const traceLoops = [];
+    const termBranchPipeKpa = {}; // 末端自己的單段支管供回壓降
+    const collectBranchPaths = (startIds, loopLabel, isDecSide) => {
+      const paths = [];
+      function dfsB(nodeId, inPr, accKpa, branchOnlyKpa, seen, started) {
+        if (seen.has(nodeId)) return;
+        const ns = new Set(seen); ns.add(nodeId);
+        const n = nodeMap[nodeId], def = D.EQUIP_DEFS[n.type] || {};
+        const isHxStart = loopLabel.startsWith('HX:') && !started;
+        const atDec = isActiveDecoupler(nodeId) && started;
+        const chs = isHxStart
+          ? supOuts(nodeId).filter(e => e.isSecEdge)
+          : ((def.role === 'hx' || atDec) ? [] : supOuts(nodeId).filter(e => !e.isSecEdge));
+        const resetBranch = def.role === 'distribution' || def.cat === 'cat_pump' || isHxStart;
+        if (!chs.length) {
+          if (started && !atDec && (def.role === 'terminal' || def.role === 'hx') && (nodeTotalOutLpm[nodeId] || 0) > 0) {
+            const ownL = nodeLoss(nodeId, inPr, null).total;
+            const tail = returnTail(nodeId, false).tot;
+            const tot = accKpa + ownL + tail;
+            const brPipe = branchOnlyKpa;
+            if (termBranchPipeKpa[nodeId] == null || brPipe > termBranchPipeKpa[nodeId]) termBranchPipeKpa[nodeId] = brPipe;
+            paths.push({ nodeId, loopLabel, pathKpa: tot, branchKpa: brPipe + ownL });
+          }
+          return;
+        }
+        chs.forEach(ch => {
+          const pr = pipeResults[ch.pipe.id];
+          const own = isHxStart ? hxSecDp(n) : (!started && isDecSide ? 0 : nodeLoss(nodeId, inPr, pr).total);
+          const pdp = pathDp(pr);
+          const nextBranch = resetBranch ? pdp : branchOnlyKpa + pdp + (started && !isHxStart ? own : 0);
+          dfsB(ch.toId, pr, accKpa + own + pdp, nextBranch, ns, true);
+        });
+      }
+      startIds.forEach(id => dfsB(id, firstInPr(id), 0, 0, new Set(), false));
+      if (!paths.length) return;
+      const byNode = {};
+      paths.forEach(p => { if (!byNode[p.nodeId] || p.pathKpa > byNode[p.nodeId].pathKpa) byNode[p.nodeId] = p; });
+      const uniq = Object.values(byNode);
+      const indexKpa = Math.max(...uniq.map(p => p.pathKpa));
+      uniq.forEach(p => {
+        const excessKpa = Math.max(0, indexKpa - p.pathKpa);
+        const status = excessKpa < 1 ? 'index' : (excessKpa <= 30 ? 'ok' : 'balance');
+        if (!branchBalance[p.nodeId] || p.pathKpa > branchBalance[p.nodeId].pathKpa) {
+          branchBalance[p.nodeId] = { ...p, indexKpa, excessKpa, status };
+        }
+      });
+      traceLoops.push({ loopLabel, indexKpa, count: uniq.length });
+    };
+
+    // 1. 一次側：依連通分量拆開（避免 LT 7°C 與 MT 13°C 互不相通卻共用基準）
+    const activeRoots = roots.filter(r => !isStandby(r.id)).map(r => r.id);
+    const priSeen = new Set(), priGroups = [];
+    activeRoots.forEach(rid => {
+      if (priSeen.has(rid)) return;
+      const compNodes = walkFrom([rid], v => {
+        if (isActiveDecoupler(v) && v !== rid) return [];
+        const outs = roleOf(v) === 'hx' ? [] : supOuts(v).filter(e => !e.isSecEdge).map(e => e.toId);
+        const ins = loopIns(v).filter(e => !isActiveDecoupler(e.fromId) && roleOf(e.fromId) !== 'hx').map(e => e.fromId);
+        return [...outs, ...ins].filter(x => !isAcc(x) && !isCwOnly(x));
+      });
+      const grp = activeRoots.filter(x => compNodes.has(x));
+      grp.forEach(x => priSeen.add(x));
+      if (grp.length) priGroups.push(grp);
+    });
+    priGroups.forEach((grp, idx) => {
+      const label = priGroups.length > 1 ? `一次:${nodeMap[grp[0]]?.tag || idx + 1}` : '一次側';
+      collectBranchPaths(grp, label, false);
+    });
+
+    // 2. 解耦點下游之二次泵側：每組獨立二次泵各自為獨立壓源，不與他組混算
+    const activeDecIds = nodes.filter(n => isActiveDecoupler(n.id)).map(n => n.id);
+    const secPumpGroups = [];
+    const decPumpSeen = new Set();
+    activeDecIds.forEach(did => {
+      const downReach = walkFrom([did], v => (v !== did && isPump(v)) ? [] : supOuts(v).filter(e => !e.isSecEdge).map(e => e.toId));
+      const decPumps = [...downReach].filter(v => v !== did && isPump(v) && !isStandby(v));
+      // 同一台下游母管若有多台並聯二次泵，合併成同一壓源群
+      const byTarget = {};
+      decPumps.forEach(pid => {
+        if (decPumpSeen.has(pid)) return;
+        decPumpSeen.add(pid);
+        const tgt = supOuts(pid).map(e => e.toId).sort().join('|') || pid;
+        (byTarget[tgt] = byTarget[tgt] || []).push(pid);
+      });
+      Object.values(byTarget).forEach(pg => secPumpGroups.push(pg));
+    });
+    if (secPumpGroups.length) {
+      secPumpGroups.forEach(pg => collectBranchPaths(pg, `二次:${nodeMap[pg[0]]?.tag || 'SCHP'}`, false));
+    } else if (activeDecIds.length) {
+      collectBranchPaths(activeDecIds, '二次泵側', true);
+    }
+
+    // 3. 板換/CDU 二次側：各台獨立
+    nodes.filter(n => roleOf(n.id) === 'hx').forEach(hx => collectBranchPaths([hx.id], `HX:${hx.tag}`, false));
+
+    // ── 控制閥 Cv / Kv / 閥權度 β (ASHRAE 三級：≥50% 優良 / 30–50% 可接受 / <30% 不足) ──
+    nodes.filter(n => roleOf(n.id) === 'terminal' && (nodeTotalOutLpm[n.id] || 0) > 0).forEach(n => {
+      const def = D.EQUIP_DEFS[n.type] || D.EQUIP_DEFS.AHU;
+      const trim = TRIM.getTrim(n, def);
+      const picvCnt = (Number(trim.in?.picv) || 0) + (Number(trim.out?.picv) || 0);
+      const cv2Cnt = (Number(trim.in?.cv2) || 0) + (Number(trim.out?.cv2) || 0);
+      if (!picvCnt && !cv2Cnt) return;
+      const isPicv = picvCnt > 0;
+      const key = isPicv ? 'picv' : 'cv2';
+      const cnt = isPicv ? picvCnt : cv2Cnt;
+      const valveDpKpa = Math.max(0, Number(TRIM.itemDp(n, key)) || 0);
+      const valveDpTotal = valveDpKpa * cnt;
+      const duty = D.dutyUnits(n);
+      const perLpm = (nodeTotalOutLpm[n.id] || 0) / duty;
+      const qGpm = perLpm / 3.78541;
+      const qCmh = perLpm * 0.06;
+      const inPr = firstInPr(n.id);
+      const vFluid = inPr?.loopType === 'CW' ? water : fluid;
+      const sg = vFluid.rho / 1000;
+      const cv = valveDpKpa > 0 ? qGpm * Math.sqrt(sg / (valveDpKpa / 6.89476)) : 0;
+      const kv = valveDpKpa > 0 ? qCmh * Math.sqrt(sg / (valveDpKpa / 100)) : 0;
+      // 單台末端才含支管供回壓降；多台群組之連線屬共用支幹線，不計入單台控制閥分母
+      const ownLoss = nodeLossInfo[n.id]?.total || 0;
+      const nonValveOwn = Math.max(0, ownLoss - valveDpTotal);
+      let branchPipe = 0;
+      if (duty === 1) {
+        branchPipe = termBranchPipeKpa[n.id] || (inPr ? pathDp(inPr) : 0);
+        if (loopFactor === 1) {
+          const rOut = retOuts(n.id)[0];
+          if (rOut) branchPipe += pathDp(pipeResults[rOut.pipe.id]);
+        }
+      }
+      const otherKpa = nonValveOwn + branchPipe;
+      const authority = isPicv ? 1 : (valveDpTotal / Math.max(0.01, valveDpTotal + otherKpa));
+      const recDpKpa = isPicv ? valveDpKpa : Math.max(10, Math.ceil(otherKpa / Math.max(1, cnt)));
+      const tier = isPicv || authority >= 0.5 ? 'good' : (authority >= 0.3 ? 'ok' : 'low');
+      valveAuth[n.id] = {
+        key, isPicv, cnt, valveDpKpa, perLpm, duty, cv, kv, otherKpa, branchPipe,
+        authority, recDpKpa, tier,
+        cautionAuth: tier === 'ok',
+        lowAuth: tier === 'low'
+      };
+    });
+    const npshWarnIds = Object.keys(pumpDuty).filter(id => pumpDuty[id].npshWarn);
+    const overloadSourceIds = Object.keys(sourceInfo).filter(id => sourceInfo[id].loadPct != null && sourceInfo[id].loadPct > 100);
+    const balanceCount = Object.values(branchBalance).filter(b => b.status === 'balance').length;
+    const lowAuthCount = Object.values(valveAuth).filter(v => v.lowAuth).length;
+    const cautionAuthCount = Object.values(valveAuth).filter(v => v.cautionAuth).length;
+
     const orphanIds = nodes.filter(n => D.EQUIP_DEFS[n.type]?.role === 'accessory'
       ? !(inEdges[n.id].length + outEdges[n.id].length)
       : (!reachable.has(n.id) && !cwUp[n.id] && !cwDn[n.id])).map(n => n.id);
@@ -1058,6 +1251,9 @@
     const freezeIds = nodes.filter(n => roleOf(n.id) === 'source' && !isStandby(n.id) && temps[n.id].sup < fluid.minSup).map(n => n.id);
     const hxCrossIds = Object.keys(hxInfo).filter(id => hxInfo[id].cross);
     const lowDtCount = Object.values(sourceInfo).filter(s => s.lowDt).length;
+    const overloadCount = Object.values(pipeResults).filter(p => p.warning).length;
+    const dpHighCount = Object.values(pipeResults).filter(p => p.dpHigh).length;
+    const totalWarnCount = overloadCount + dpHighCount + orphanCount + hxCrossIds.length + freezeIds.length + npshWarnIds.length + overloadSourceIds.length + lowAuthCount + lowDtCount;
 
     // 單程 ×1 只算畫出來的管：沒畫回水管等於漏算一半
     const missingReturnWarn = loopFactor === 1 && !retPipes.size && Object.values(pipeResults).some(p => p.flowLpm > 0 && p.loopType !== 'CW');
@@ -1073,10 +1269,11 @@
       dutyN, standbyN, unitChillerRt, flowPerPumpLpm, recMotorKw: recMotor.kw, recMotorOver: recMotor.over,
       sysWaterVolM3, pipeWaterVolM3, secWaterVolM3: sumVol('sec'), waterLoops, orphanCount, orphanIds, orphanKw, lowDtCount, freezeIds, hxInfo, hxCrossIds,
       cwFluid: water, headUnit: fluidKey === 'water' ? 'mAq' : 'm 液柱', auxInfo, towerInfo,
+      branchBalance, balanceCount, valveAuth, lowAuthCount, cautionAuthCount, npshWarnIds, overloadSourceIds, totalWarnCount, traceLoops,
       nodeLossInfo, pumpDuty, temps, sourceInfo, tankInfo, plantKwe, chillerKwe, chillerKwPerRt: chillerRt > 0 ? chillerKwe / chillerRt : null,
       cwLpmByNode, cwKwByNode, condKwByNode,
-      overloadCount: Object.values(pipeResults).filter(p => p.warning).length,
-      dpHighCount: Object.values(pipeResults).filter(p => p.dpHigh).length
+      overloadCount,
+      dpHighCount
     };
   }
 
@@ -1244,9 +1441,24 @@
     };
     if (SCN) {
       {
-        const r = preset('office'), s = r.sourceInfo['ch-1'], pd = r.pumpDuty['pmp-1'];
+        const r = solveNetwork({
+          fluidKey: 'water', loopFactor: 2, diversity: 0.85, redundancy: '2+1',
+          nodes: [
+            { id: 'ch-1', type: 'CENTRIFUGAL_CHILLER', tag: 'CH-01', dt: 5, equipDpKpa: 45 },
+            { id: 'pmp-1', type: 'PRI_PUMP', tag: 'CHWP-01' },
+            { id: 'hdr', type: 'SUPPLY_HEADER', tag: 'HDR' },
+            { id: 'a1', type: 'AHU', tag: 'AHU-1', qty: 4, kw: 110, dt: 5 },
+            { id: 'a2', type: 'PAU', tag: 'PAU-1', qty: 2, kw: 90, dt: 5 }
+          ],
+          pipes: [
+            P('p1', 'ch-1', 'chws_out', 'pmp-1', 'suction', 10),
+            P('p2', 'pmp-1', 'discharge', 'hdr', 'main_in', 12),
+            P('p6', 'hdr', 'branch_1', 'a1', 'chw_in', 30),
+            P('p7', 'hdr', 'branch_2', 'a2', 'chw_in', 24)
+          ]
+        }), s = r.sourceInfo['ch-1'], pd = r.pumpDuty['pmp-1'];
         cases.push({
-          id: 'F', name: 'Test F: 同時使用率 0.85 熱平衡與流量一致 (office)',
+          id: 'F', name: 'Test F: 同時使用率 0.85 熱平衡與流量一致',
           expected: '排熱 = 蒸發 + 壓縮機；主機 = 主泵 = 總覽流量；末端支管 100%',
           actual: `${s.condKw.toFixed(1)} = ${s.loadKw.toFixed(1)} + ${s.kwe.toFixed(1)} kW；${s.designLpm.toFixed(0)} / ${pd.totalLpm.toFixed(0)} / ${r.designLpm.toFixed(0)} LPM；CW ${s.cwLpm.toFixed(0)} LPM`,
           pass: near(s.condKw, s.loadKw + s.kwe) && near(s.designLpm, r.designLpm) && near(pd.totalLpm, r.designLpm) &&
@@ -1254,9 +1466,26 @@
         });
       }
       {
-        const r = preset('cleanroom'), pd = r.pumpDuty['pmp-mt'];
+        const r = solveNetwork({
+          ...base,
+          nodes: [
+            { id: 'mch-1', type: 'MT_CHILLER', tag: 'MCH-01', dt: 5, equipDpKpa: 45 },
+            { id: 'bft-1', type: 'BUFFER_TANK', tag: 'BFT-MT', equipDpKpa: 12 },
+            { id: 'pmp-mt', type: 'PRI_PUMP', tag: 'CHWP-MT' },
+            { id: 'z', type: 'MANIFOLD', tag: 'ZMV' },
+            { id: 'd1', type: 'DCC', tag: 'DCC-A', qty: 6, kw: 45, dt: 5, equipDpKpa: 28 },
+            { id: 'd2', type: 'DCC', tag: 'DCC-B', qty: 4, kw: 50, dt: 5, equipDpKpa: 28 }
+          ],
+          pipes: [
+            P('p6', 'mch-1', 'chws_out', 'bft-1', 'in_main', 12),
+            P('p7', 'bft-1', 'out_main', 'pmp-mt', 'suction', 10),
+            P('p8', 'pmp-mt', 'discharge', 'z', 'main_in', 38),
+            P('p9', 'z', 'br_1', 'd1', 'chw_in', 24),
+            P('p10', 'z', 'br_2', 'd2', 'chw_in', 36)
+          ]
+        }), pd = r.pumpDuty['pmp-mt'];
         cases.push({
-          id: 'G', name: 'Test G: 單泵串水槽，揚程含冰機蒸發器 (cleanroom MT)',
+          id: 'G', name: 'Test G: 單泵串水槽，揚程含冰機蒸發器',
           expected: 'CHWP-MT 揚程 > 21 m (含 MCH-01 蒸發器 45 kPa)',
           actual: `${pd.headM.toFixed(1)} m (路徑 ${pd.pathKpa.toFixed(1)} kPa)`,
           pass: pd.headM > 21
@@ -1410,15 +1639,116 @@
       });
     }
     if (SCN) {
-      const o = preset('office'), c = preset('cleanroom'), m = preset('mall'), d = preset('datacenter');
-      const flows = [o, c, m].map(r => Object.values(r.pumpDuty).every(p => p.perLpm > 0 && p.headM > 0));
-      const hx = [...Object.values(o.hxInfo), ...Object.values(c.hxInfo), ...Object.values(d.hxInfo)];
+      const results = ['office', 'mall', 'cleanroom', 'datacenter'].map(k => ({ k, r: preset(k) }));
+      const allClean = results.every(({ r }) => r.orphanCount === 0 && !r.hasCycle && !r.hxCrossIds.length && !r.freezeIds.length);
+      const hasCwAndAcc = results.every(({ r }) => Object.keys(r.towerInfo).length > 0 && Object.values(r.nodeMap).some(n => n.type === 'EXP_TANK'));
+      const d = results.find(x => x.k === 'datacenter').r;
+      const dryZero = Object.entries(d.sourceInfo).filter(([id]) => d.nodeMap[id].type === 'DRY_COOLER').every(([, s]) => s.loadKw === 0);
       cases.push({
-        id: 'Q', name: 'Test Q: 範本拓樸：二次泵齊全、夏季乾冷器不分攤負荷',
-        expected: '各板換二次側與商場支路都有泵；datacenter 主機承擔 100%，乾冷器 0 kW；板換皆無溫度交叉',
-        actual: `泵浦數 office ${Object.keys(o.pumpDuty).length}、cleanroom ${Object.keys(c.pumpDuty).length}、mall ${Object.keys(m.pumpDuty).length}；HTCH-01 ${d.sourceInfo['hch-1'].loadKw.toFixed(0)} / FC-DRY ${d.sourceInfo['fc-1'].loadKw.toFixed(0)} kW；交叉 ${hx.filter(h => h.cross).length} 台`,
-        pass: flows.every(Boolean) && Object.keys(o.pumpDuty).length === 2 && Object.keys(c.pumpDuty).length === 3 && Object.keys(m.pumpDuty).length === 2 &&
-          near(d.sourceInfo['hch-1'].loadKw, d.designKw) && d.sourceInfo['fc-1'].loadKw === 0 && hx.length >= 3 && !hx.some(h => h.cross)
+        id: 'Q', name: 'Test Q: 全範本工程完整性（水塔/定壓/無斷線/無交叉/乾冷器備用）',
+        expected: '4 個範本皆無孤立/環網/交叉/凍結，皆含冷卻塔與膨脹水箱，夏季乾冷器 0 kW',
+        actual: results.map(({ k, r }) => `${k}:${Object.keys(r.nodeMap).length}台/塔${Object.keys(r.towerInfo).length}/斷${r.orphanCount}`).join(' · '),
+        pass: allClean && hasCwAndAcc && dryZero
+      });
+    }
+    // ── V2 測試 R–T：高區板換接立管、支路平衡/閥權度 Cv、冷卻水泵 NPSHa ──
+    {
+      const O = global.HF_OPS;
+      const st = { ...base, nodes: [], pipes: [] };
+      const add = (id, type, tag, o = {}) => { const d = D.EQUIP_DEFS[type]; st.nodes.push({ id, type, tag, x: 0, y: 0, qty: 1, kw: d.defaultKw, dt: d.defaultDt, equipDpKpa: d.defaultEquipDp, ...o }); };
+      add('ch', 'CENTRIFUGAL_CHILLER', 'CH-1'); add('phe', 'PHE', 'PHE-HZ'); add('sp', 'SEC_PUMP', 'HZP-1'); add('ris', 'RISER', 'RIS-HZ'); add('a', 'AHU', 'AHU-HZ', { kw: 150 });
+      const l1 = O && O.link(st, 'ch', 'phe'), l2 = O && O.link(st, 'phe', 'sp'), l3 = O && O.link(st, 'sp', 'ris'), l4 = O && O.link(st, 'ris', 'a');
+      const r = solveNetwork(st);
+      const ok = Boolean(l1 && l2 && l3 && l4) && r.orphanCount === 0 && r.pumpDuty.sp && r.pumpDuty.sp.totalLpm > 100;
+      cases.push({
+        id: 'R', name: 'Test R: 高區板換 PHE → 二次泵 → 立管 RISER (PCW/TCW 支援)',
+        expected: '四段皆合法連線、無未連線設備、二次泵正確承載高區流量',
+        actual: `連線 ${[l1, l2, l3, l4].filter(Boolean).length}/4 · 孤立 ${r.orphanCount} · 二次泵 ${r.pumpDuty.sp?.totalLpm.toFixed(0) || 0} LPM`,
+        pass: ok
+      });
+    }
+    {
+      const r = solveNetwork({
+        ...base,
+        nodes: [
+          { id: 'c', type: 'CENTRIFUGAL_CHILLER', tag: 'CH-1' }, { id: 'p', type: 'PRI_PUMP', tag: 'P-1' },
+          { id: 'h', type: 'SUPPLY_HEADER', tag: 'HDR' },
+          { id: 'near', type: 'AHU', tag: 'AHU-近', qty: 1, kw: 120, dt: 5, equipDpKpa: 20 },
+          { id: 'far', type: 'AHU', tag: 'AHU-遠', qty: 1, kw: 120, dt: 5, equipDpKpa: 45 }
+        ],
+        pipes: [
+          P('p1', 'c', 'chws_out', 'p', 'suction', 10), P('p2', 'p', 'discharge', 'h', 'main_in', 10),
+          P('p3', 'h', 'branch_1', 'near', 'chw_in', 8), P('p4', 'h', 'branch_2', 'far', 'chw_in', 120)
+        ]
+      });
+      const bn = r.branchBalance.near, bf = r.branchBalance.far, va = r.valveAuth.near;
+      cases.push({
+        id: 'S', name: 'Test S: 支路水力平衡 (excessHead) 與控制閥 Cv/Kv/三級閥權度',
+        expected: '遠端多餘壓頭 0 (最不利)，近端多餘壓頭 > 30 kPa；Cv > 0、0 < β ≤ 1、recDpKpa > 0',
+        actual: `近端需節流 ${bn?.excessKpa.toFixed(1)} kPa / 遠端 ${bf?.excessKpa.toFixed(1)} kPa；Cv ${va?.cv.toFixed(1)}、Kv ${va?.kv.toFixed(1)}、β ${((va?.authority || 0) * 100).toFixed(0)}% (${va?.tier})`,
+        pass: Boolean(bn && bf && va) && bf.status === 'index' && bn.excessKpa > 30 && bn.status === 'balance' && va.cv > 0 && va.kv > 0 && va.authority > 0 && va.authority <= 1 && va.recDpKpa > 0
+      });
+    }
+    {
+      const net = h => solveNetwork({
+        ...base,
+        nodes: [
+          { id: 't', type: 'COOLING_TOWER', tag: 'CT-1', cwSupT: 32 },
+          { id: 'p', type: 'CW_PUMP', tag: 'CWP-1', suctionHeadM: h, npshrM: 3.5 },
+          { id: 'c', type: 'CENTRIFUGAL_CHILLER', tag: 'CH-1' },
+          { id: 'a', type: 'AHU', tag: 'AHU-1', qty: 1, kw: 800, dt: 5 }
+        ],
+        pipes: [P('w1', 't', 'cw_out', 'p', 'suction', 15, 'CW'), P('w2', 'p', 'discharge', 'c', 'cw_in', 15, 'CW'), P('e1', 'c', 'chws_out', 'a', 'chw_in', 20)]
+      });
+      const ok = net(1.5).pumpDuty.p, low = net(-7.0).pumpDuty.p;
+      cases.push({
+        id: 'T', name: 'Test T: 開式冷卻水泵 NPSHa 氣蝕檢核',
+        expected: '32°C Pv ≈ 4.76 kPa；正壓吸入裕度充足，負壓吸程 -7 m 觸發氣蝕警示',
+        actual: `Pv ${ok.pvKpa.toFixed(2)} kPa；+1.5m → NPSHa ${ok.npshaM.toFixed(2)} m (${ok.npshWarn ? '警示' : '正常'})；-7m → ${low.npshaM.toFixed(2)} m (${low.npshWarn ? '警示' : '正常'})`,
+        pass: near(ok.pvKpa, 4.76, 0.03) && ok.npshaM > 8 && !ok.npshWarn && low.npshWarn
+      });
+    }
+    if (SCN) {
+      const off = preset('office');
+      const hosp = solveNetwork({ ...base, ...SCN.buildCase('hospital') });
+      const mall = preset('mall');
+      const oPhe = off.branchBalance.phe_h, hPhe = hosp.branchBalance.phe_wd;
+      const icePumpOk = Boolean(mall.pumpDuty.chp_i1 && mall.pumpDuty.chp_i1.totalLpm > 100 && mall.pumpDuty.chp_i2 && mall.pumpDuty.chp_i2.totalLpm > 100);
+      cases.push({
+        id: 'U', name: 'Test U: 獨立二次泵壓源分組 & 儲冰一次融冰泵',
+        expected: 'office PHE-高區 與 hospital PHE-病房高區 多餘壓頭皆為 0；mall 儲冰槽具一次泵',
+        actual: `office PHE-高區 ${oPhe?.excessKpa.toFixed(1)} kPa；hospital PHE-病房 ${hPhe?.excessKpa.toFixed(1)} kPa；mall 融冰泵 ${icePumpOk ? '齊全' : '缺少'}`,
+        pass: Boolean(oPhe && hPhe) && oPhe.excessKpa < 0.1 && hPhe.excessKpa < 0.1 && icePumpOk
+      });
+    }
+    {
+      // 多座不同水溫水塔之獨立 NPSHa + 群組 FCU 不混入共用幹線
+      const r = solveNetwork({
+        ...base,
+        nodes: [
+          { id: 't1', type: 'COOLING_TOWER', tag: 'CT-1', cwSupT: 28 },
+          { id: 'p1', type: 'CW_PUMP', tag: 'CWP-1' },
+          { id: 'c1', type: 'CENTRIFUGAL_CHILLER', tag: 'CH-1' },
+          { id: 'h1', type: 'SUPPLY_HEADER', tag: 'HDR' },
+          { id: 'f1', type: 'FCU', tag: 'FCU-28', qty: 28, kw: 11, dt: 5, equipDpKpa: 20 },
+          { id: 't2', type: 'COOLING_TOWER', tag: 'CT-2', cwSupT: 45 },
+          { id: 'p2', type: 'CW_PUMP', tag: 'CWP-2' },
+          { id: 'c2', type: 'CENTRIFUGAL_CHILLER', tag: 'CH-2' },
+          { id: 'a2', type: 'AHU', tag: 'AHU-2', qty: 1, kw: 308, dt: 5 }
+        ],
+        pipes: [
+          P('w1', 't1', 'cw_out', 'p1', 'suction', 15, 'CW'), P('w2', 'p1', 'discharge', 'c1', 'cw_in', 15, 'CW'),
+          P('e1', 'c1', 'chws_out', 'h1', 'main_in', 10), P('e2', 'h1', 'branch_1', 'f1', 'chw_in', 40),
+          P('w3', 't2', 'cw_out', 'p2', 'suction', 15, 'CW'), P('w4', 'p2', 'discharge', 'c2', 'cw_in', 15, 'CW'),
+          P('e3', 'c2', 'chws_out', 'a2', 'chw_in', 20)
+        ]
+      });
+      const n1 = r.pumpDuty.p1, n2 = r.pumpDuty.p2, vf = r.valveAuth.f1;
+      cases.push({
+        id: 'V', name: 'Test V: 多水塔獨立 NPSHa & 群組末端排除共用幹線',
+        expected: '同負荷下 28°C vs 45°C 水塔之 CWP NPSHa 相差約 0.59 m；28 台 FCU 不含 40m DN100 幹線 (β ≥ 50%)',
+        actual: `CWP-1(28°C) ${n1.npshaM.toFixed(2)}m / CWP-2(45°C) ${n2.npshaM.toFixed(2)}m (差 ${(n1.npshaM - n2.npshaM).toFixed(2)}m)；FCU β ${(vf.authority * 100).toFixed(1)}% (branchPipe ${vf.branchPipe.toFixed(1)} kPa)`,
+        pass: n1.cwTemp === 28 && n2.cwTemp === 45 && n1.npshaM - n2.npshaM > 0.45 && vf.branchPipe === 0 && vf.authority >= 0.5
       });
     }
 

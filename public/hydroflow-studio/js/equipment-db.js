@@ -324,11 +324,11 @@
       purpose: '匯流多台熱源機組總流量並穩定分配至各區立管與幹線支路，降低壓差干擾。',
       upstreamHint: '冰水泵 / 緩衝水槽', downstreamHint: '各區分歧閥組 / 樓層立管 / 大型空調箱',
       ports: [
-        p('main_in',  '主總管進 In',   'W', 0,  58, 'CHWS', 'in',  ['CHWS', 'CW']),
-        p('aux_in',   '輔熱源進 In2',  'S', 88, H,  'CHWS', 'in',  ['CHWS', 'CW']),
-        p('branch_1', '幹線分配 Out1', 'E', W,  34, 'CHWS', 'out', ['CHWS', 'CW']),
-        p('branch_2', '幹線分配 Out2', 'E', W,  58, 'CHWS', 'out', ['CHWS', 'CW']),
-        p('branch_3', '幹線分配 Out3', 'E', W,  84, 'CHWS', 'out', ['CHWS', 'CW'])
+        p('main_in',  '主總管進 In',   'W', 0,  58, 'CHWS', 'in',  ['CHWS', 'CW', 'PCW', 'TCW']),
+        p('aux_in',   '輔熱源進 In2',  'S', 88, H,  'CHWS', 'in',  ['CHWS', 'CW', 'PCW', 'TCW']),
+        p('branch_1', '幹線分配 Out1', 'E', W,  34, 'CHWS', 'out', ['CHWS', 'CW', 'PCW', 'TCW']),
+        p('branch_2', '幹線分配 Out2', 'E', W,  58, 'CHWS', 'out', ['CHWS', 'CW', 'PCW', 'TCW']),
+        p('branch_3', '幹線分配 Out3', 'E', W,  84, 'CHWS', 'out', ['CHWS', 'CW', 'PCW', 'TCW'])
       ]
     },
     MANIFOLD: {
@@ -351,9 +351,9 @@
       purpose: '大樓高低區垂直供回水管道間幹線，分配各樓層空調箱與小型送風機水量。',
       upstreamHint: '主分集水器', downstreamHint: '各樓層 AHU / FCU / 減壓板換',
       ports: [
-        p('base_in', '立管底部進', 'W', 0, 58, 'CHWS', 'in',  ['CHWS']),
-        p('top_1',   '樓層支線 1', 'E', W, 38, 'CHWS', 'out', ['CHWS']),
-        p('top_2',   '樓層支線 2', 'E', W, 78, 'CHWS', 'out', ['CHWS'])
+        p('base_in', '立管底部進', 'W', 0, 58, 'CHWS', 'in',  ['CHWS', 'PCW', 'TCW']),
+        p('top_1',   '樓層支線 1', 'E', W, 38, 'CHWS', 'out', ['CHWS', 'PCW', 'TCW']),
+        p('top_2',   '樓層支線 2', 'E', W, 78, 'CHWS', 'out', ['CHWS', 'PCW', 'TCW'])
       ]
     },
     HYD_SEP: {
@@ -459,8 +459,8 @@
       purpose: '商辦、商場與廠房核心循環空調設備，處理室內冷卻與除濕顯潛熱負荷。',
       upstreamHint: '區域分歧閥組 / 樓層立管', downstreamHint: '系統末端（含回水預留接點）',
       ports: [
-        p('chw_in',  'CHWS 供水進', 'W', 0, 58, 'CHWS', 'in',  ['CHWS']),
-        p('chw_out', 'CHWR 回水出', 'E', W, 58, 'CHWR', 'out', ['CHWR'])
+        p('chw_in',  'CHWS 供水進', 'W', 0, 58, 'CHWS', 'in',  ['CHWS', 'PCW']),
+        p('chw_out', 'CHWR 回水出', 'E', W, 58, 'CHWR', 'out', ['CHWR', 'PCW'])
       ]
     },
     MAU: {
@@ -481,8 +481,8 @@
       purpose: '預先處理商辦與商場外氣焓值與濕度，減輕樓層 AHU/FCU 盤管負擔。',
       upstreamHint: '樓層立管 / 分集水器', downstreamHint: '系統末端',
       ports: [
-        p('chw_in',  'CHWS 供水進', 'W', 0, 58, 'CHWS', 'in',  ['CHWS']),
-        p('chw_out', 'CHWR 回水出', 'E', W, 58, 'CHWR', 'out', ['CHWR'])
+        p('chw_in',  'CHWS 供水進', 'W', 0, 58, 'CHWS', 'in',  ['CHWS', 'PCW']),
+        p('chw_out', 'CHWR 回水出', 'E', W, 58, 'CHWR', 'out', ['CHWR', 'PCW'])
       ]
     },
     FCU: {
@@ -492,8 +492,8 @@
       purpose: '辦公隔間、專櫃店鋪與走廊之分散式末端冷卻單元，設定台數可代表整層群組。',
       upstreamHint: '區分歧閥組 / 樓層支管', downstreamHint: '系統末端',
       ports: [
-        p('chw_in',  'CHWS 供水進', 'W', 0, 58, 'CHWS', 'in',  ['CHWS']),
-        p('chw_out', 'CHWR 回水出', 'E', W, 58, 'CHWR', 'out', ['CHWR'])
+        p('chw_in',  'CHWS 供水進', 'W', 0, 58, 'CHWS', 'in',  ['CHWS', 'PCW']),
+        p('chw_out', 'CHWR 回水出', 'E', W, 58, 'CHWR', 'out', ['CHWR', 'PCW'])
       ]
     },
     DCC: {
@@ -605,7 +605,7 @@
     HEAT_PUMP:           { supT: 7,  cop: 4.6 },
     ICE_TANK:            { supT: 7 },             // 融冰側經混水閥調至系統供水溫
     COOLING_TOWER:       { cwSupT: 32, staticLiftM: 5 }, // staticLiftM 集水盤到噴頭的靜揚程
-    CW_PUMP: { eta: 0.78 },
+    CW_PUMP: { eta: 0.78, suctionHeadM: 1.5, npshrM: 3.5 },
     PRI_PUMP: { eta: 0.75 }, SEC_PUMP: { eta: 0.75 }, VFD_PUMP: { eta: 0.78 }, CDU_PUMP: { eta: 0.70 },
     PHE:           { approach: 1.5, secDp: 40 },
     SHELL_TUBE_HX: { approach: 3.0, secDp: 35 },
@@ -626,7 +626,9 @@
     RACK_MANIFOLD: { prefix: 'br_', base: 3 }, RISER: { prefix: 'top_', base: 2 }
   };
   const MAX_OUTS = 24;
-  const CPW = 168, CPH = 56;
+  const CPW = 192, CPH = 64;
+  // 設備規格複製／繼承／合併單一來源（避免漏抄欄位）
+  const SPEC_KEYS = ['kw', 'dt', 'equipDpKpa', 'supT', 'cop', 'capRt', 'eta', 'headM', 'suctionHeadM', 'npshrM', 'approach', 'secDpKpa', 'cwDt', 'cwSupT', 'condDpKpa', 'staticLiftM', 'fillKpa', 'maxKpa', 'maxT', 'volM3', 'trimDp'];
 
   function outCount(node) {
     const o = OUTS[node.type];
@@ -663,7 +665,7 @@
   const standbyUnits = n => hasStandby(EQUIP_DEFS[n.type]) ? Math.max(0, Math.round(Number(n.standby) || 0)) : 0;
 
   global.HF_EQUIP = {
-    VIEW, OUTS, MAX_OUTS, outCount, getSize, getPorts, canGroup, hasStandby, dutyUnits, standbyUnits,
+    VIEW, OUTS, MAX_OUTS, SPEC_KEYS, outCount, getSize, getPorts, canGroup, hasStandby, dutyUnits, standbyUnits,
     FLUIDS, fluidAt, pickMotor, motorText,
     MATERIALS,
     PIPE_SIZES,

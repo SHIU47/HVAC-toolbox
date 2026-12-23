@@ -211,7 +211,7 @@
     const g = {};
     ids.map(id => byId(st, id)).filter(n => n && D.canGroup(defOf(n))).forEach(n => {
       const d = defOf(n);
-      const k = [n.type, d.role === 'terminal' ? n.kw : '', n.dt, n.capRt || '', n.supT ?? ''].join('|');
+      const k = [n.type, d.role === 'terminal' ? n.kw : '', n.dt, n.capRt || '', n.supT ?? '', n.eta ?? '', n.headM ?? '', n.suctionHeadM ?? '', n.npshrM ?? '', n.cwSupT ?? '', n.staticLiftM ?? ''].join('|');
       (g[k] = g[k] || []).push(n);
     });
     const kept = [], remap = {};
@@ -280,7 +280,7 @@
       qty: 1, kw: def.defaultKw, dt: def.defaultDt, equipDpKpa: def.defaultEquipDp, trim: TRIM.getTrim({}, def)
     };
     if (same) {
-      ['kw', 'dt', 'equipDpKpa', 'supT', 'cop', 'capRt', 'eta', 'approach', 'secDpKpa', 'cwDt', 'condDpKpa', 'cwSupT', 'staticLiftM', 'trimDp', 'trim'].forEach(k => {
+      [...D.SPEC_KEYS, 'trim'].forEach(k => {
         if (same[k] != null) node[k] = JSON.parse(JSON.stringify(same[k]));
       });
     }
@@ -390,99 +390,236 @@
     }
   }
 
-  // ── 拓樸排版：依水流方向分欄，欄內依上下游重心排序，再以接口高度對齊拉直 ──
+  // ── 拓樸排版：連通子系統泳道 + 交叉最小化 + 附件零重疊 ──
   function autoLayout(st, comp) {
     const N = st.nodes, id2 = {};
+    if (!N.length) return;
     N.forEach(n => { id2[n.id] = n; });
     const acc = n => defOf(n).role === 'accessory';
-    const kids = {}, pars = {};
-    N.forEach(n => { kids[n.id] = []; pars[n.id] = []; });
+    const kids = {}, pars = {}, undir = {};
+    N.forEach(n => { kids[n.id] = []; pars[n.id] = []; undir[n.id] = new Set(); });
     const portY = (n, pid) => D.getPorts(n).find(p => p.id === pid)?.y || 0;
     st.pipes.forEach(p => {
       const r = comp.pipeResults[p.id];
       if (!r || r.isReturn || acc(id2[r.upId]) || acc(id2[r.dnId])) return;
       kids[r.upId].push({ id: r.dnId, me: r.upPort.id, it: r.dnPort.id, p });
       pars[r.dnId].push({ id: r.upId, me: r.dnPort.id, it: r.upPort.id, p });
+      undir[r.upId].add(r.dnId);
+      undir[r.dnId].add(r.upId);
     });
-    const rank = {}, state = {}, topo = [];
-    const visit = id => {
-      if (state[id]) return;
-      state[id] = 1;
-      kids[id].forEach(k => { if (state[k.id] !== 1) visit(k.id); });
-      state[id] = 2; topo.unshift(id);
-    };
-    [...N].sort((a, b) => b.y - a.y).filter(n => !acc(n)).forEach(n => { if (!pars[n.id].length) visit(n.id); });
-    N.filter(n => !acc(n)).forEach(n => visit(n.id));
-    const pos = {}; topo.forEach((id, i) => { pos[id] = i; });
-    topo.forEach(id => { rank[id] = Math.max(0, ...pars[id].filter(p => pos[p.id] < pos[id]).map(p => rank[p.id] + 1)); });
-    [...topo].reverse().forEach(id => {
-      const ks = kids[id].filter(k => pos[k.id] > pos[id]);
-      if (ks.length && !pars[id].length) rank[id] = Math.max(0, Math.min(...ks.map(k => rank[k.id])) - 1);
+    const mainNodes = N.filter(n => !acc(n));
+    // 依連通分量分出獨立子系統泳道（例如 LT 機房與 MT 機房不會上下交錯）
+    const compId = {}, comps = [];
+    mainNodes.forEach(n => {
+      if (compId[n.id] !== undefined) return;
+      const cid = comps.length, list = [], q = [n.id];
+      compId[n.id] = cid;
+      while (q.length) {
+        const u = q.shift(); list.push(u);
+        undir[u].forEach(v => { if (compId[v] === undefined) { compId[v] = cid; q.push(v); } });
+      }
+      comps.push(list);
     });
-    const cols = [];
-    // 欄內初始次序：深度優先走訪序，同一支路的末端自然相鄰
-    const order = {}; let c = 0;
-    const dfs = id => { if (order[id] != null) return; order[id] = c++; [...kids[id]].sort((a, b) => id2[a.id].y - id2[b.id].y).forEach(k => dfs(k.id)); };
-    [...topo].sort((a, b) => rank[a] - rank[b] || id2[a].y - id2[b].y).forEach(dfs);
-    topo.forEach(id => { (cols[rank[id]] = cols[rank[id]] || []).push(id); });
-    const used = cols.filter(Boolean);
-    used.forEach(l => l.sort((a, b) => order[a] - order[b]));
-    const idx = {}; const reidx = l => l.forEach((id, i) => { idx[id] = (i + 0.5) / l.length; });
-    used.forEach(reidx);
-    const bary = (id, side) => side[id].length ? side[id].reduce((s, k) => s + idx[k.id], 0) / side[id].length : idx[id];
-    for (let s = 0; s < 7; s++) { // 以「依上游」收尾，同一集管的末端才會連續
-      (s % 2 ? [...used].reverse() : used).forEach(l => {
-        const v = {}; l.forEach(id => { v[id] = bary(id, s % 2 ? kids : pars); });
-        l.sort((a, b) => v[a] - v[b]); reidx(l);
+    // 全域 x 欄距基準 (以最寬的泳道對齊)
+    const gap = D.VIEW.compact ? 22 : 34;
+    const zGap = 56; // 跨區域額外間距，讓區域框與標題膠囊不重疊
+    const colW = D.VIEW.compact ? 192 : 208;
+    const laneStep = D.VIEW.compact ? 9 : 10;
+    const globalColLanes = {};
+    let laneYCursor = 60;
+    const laidComps = [];
+
+    comps.forEach(cList => {
+      const cSet = new Set(cList);
+      const rank = {}, state = {}, topo = [];
+      const visit = id => {
+        if (state[id] || !cSet.has(id)) return;
+        state[id] = 1;
+        kids[id].forEach(k => { if (state[k.id] !== 1) visit(k.id); });
+        state[id] = 2; topo.unshift(id);
+      };
+      cList.map(id => id2[id]).sort((a, b) => b.y - a.y).forEach(n => { if (!pars[n.id].length) visit(n.id); });
+      cList.forEach(visit);
+      const pos = {}; topo.forEach((id, i) => { pos[id] = i; });
+      topo.forEach(id => { rank[id] = Math.max(0, ...pars[id].filter(p => pos[p.id] < pos[id]).map(p => rank[p.id] + 1)); });
+      [...topo].reverse().forEach(id => {
+        const ks = kids[id].filter(k => pos[k.id] > pos[id]);
+        if (ks.length && !pars[id].length) rank[id] = Math.max(0, Math.min(...ks.map(k => rank[k.id])) - 1);
       });
-    }
-    // y 座標：保序回歸 (PAV)，在不重疊前提下最接近理想高度
-    const gap = D.VIEW.compact ? 18 : 34;
-    const place = (l, want) => {
-      let off = 0; const o = l.map(id => { const v = off; off += D.getSize(id2[id]).h + gap; return v; });
-      const blk = [];
-      l.forEach((id, i) => {
-        blk.push({ s: want(id) - o[i], n: 1, from: i });
-        while (blk.length > 1 && blk[blk.length - 2].s / blk[blk.length - 2].n > blk[blk.length - 1].s / blk[blk.length - 1].n) {
-          const b = blk.pop(); blk[blk.length - 1].s += b.s; blk[blk.length - 1].n += b.n;
-        }
+      const cols = [];
+      const order = {}; let c = 0;
+      const dfs = id => { if (order[id] != null || !cSet.has(id)) return; order[id] = c++; [...kids[id]].sort((a, b) => id2[a.id].y - id2[b.id].y).forEach(k => dfs(k.id)); };
+      [...topo].sort((a, b) => rank[a] - rank[b] || id2[a].y - id2[b].y).forEach(dfs);
+      topo.forEach(id => { (cols[rank[id]] = cols[rank[id]] || []).push(id); });
+      const used = cols.filter(Boolean);
+      used.forEach(l => l.sort((a, b) => order[a] - order[b]));
+      const idx = {}; const reidx = l => l.forEach((id, i) => { idx[id] = (i + 0.5) / l.length; });
+      used.forEach(reidx);
+      const bary = (id, side) => side[id].length ? side[id].reduce((s, k) => s + idx[k.id], 0) / side[id].length : idx[id];
+      for (let s = 0; s < 12; s++) {
+        (s % 2 ? [...used].reverse() : used).forEach(l => {
+          const v = {}; l.forEach(id => { v[id] = bary(id, s % 2 ? kids : pars); });
+          l.sort((a, b) => v[a] - v[b]); reidx(l);
+        });
+      }
+      const place = (l, want) => {
+        let off = 0;
+        const o = l.map((id, i) => {
+          if (i > 0) {
+            const za = String(id2[l[i - 1]].zone || ''), zb = String(id2[id].zone || '');
+            off += (za !== zb && (za || zb)) ? zGap : gap;
+          }
+          const v = off; off += D.getSize(id2[id]).h; return v;
+        });
+        const blk = [];
+        l.forEach((id, i) => {
+          blk.push({ s: want(id) - o[i], n: 1, from: i });
+          while (blk.length > 1 && blk[blk.length - 2].s / blk[blk.length - 2].n > blk[blk.length - 1].s / blk[blk.length - 1].n) {
+            const b = blk.pop(); blk[blk.length - 1].s += b.s; blk[blk.length - 1].n += b.n;
+          }
+        });
+        let i = 0;
+        blk.forEach(b => { for (let k = 0; k < b.n; k++, i++) id2[l[i]].y = b.s / b.n + o[i]; });
+      };
+      used.forEach(l => place(l, () => 0));
+      const want = side => id => {
+        const s = side[id];
+        if (!s.length) return id2[id].y;
+        return s.reduce((t, k) => t + id2[k.id].y + portY(id2[k.id], k.p[k.id === k.p.fromId ? 'fromPortId' : 'toPortId']) - portY(id2[id], k.p[id === k.p.fromId ? 'fromPortId' : 'toPortId']), 0) / s.length;
+      };
+      for (let s = 0; s < 14; s++) {
+        if (s === 2 || s === 8) topo.forEach(id => tidyPorts(st, id));
+        (s % 2 ? used : [...used].reverse()).forEach(l => {
+          const w = want(s % 2 ? pars : kids), v = {};
+          l.forEach(id => { v[id] = w(id); });
+          place(l, id => v[id]);
+        });
+      }
+      // 記錄各欄進出車道數
+      used.forEach((l, ci) => {
+        const maxOut = Math.max(1, ...l.map(id => kids[id].length));
+        const maxInNext = ci + 1 < used.length ? Math.max(1, ...used[ci + 1].map(id => pars[id].length)) : 1;
+        globalColLanes[ci] = Math.max(globalColLanes[ci] || 1, maxOut, maxInNext);
       });
-      let i = 0;
-      blk.forEach(b => { for (let k = 0; k < b.n; k++, i++) id2[l[i]].y = b.s / b.n + o[i]; });
-    };
-    used.forEach(l => place(l, () => 0));
-    const want = side => id => {
-      const s = side[id];
-      if (!s.length) return id2[id].y;
-      return s.reduce((t, k) => t + id2[k.id].y + portY(id2[k.id], k.p[k.id === k.p.fromId ? 'fromPortId' : 'toPortId']) - portY(id2[id], k.p[id === k.p.fromId ? 'fromPortId' : 'toPortId']), 0) / s.length;
-    };
-    for (let s = 0; s < 14; s++) {
-      if (s === 2 || s === 8) topo.forEach(id => tidyPorts(st, id));
-      (s % 2 ? used : [...used].reverse()).forEach(l => {
-        const w = want(s % 2 ? pars : kids), v = {};
-        l.forEach(id => { v[id] = w(id); });
-        place(l, id => v[id]);
-      });
-    }
-    const colW = D.VIEW.compact ? 168 : 208;
+      const minY = Math.min(...cList.map(id => id2[id].y));
+      const maxY = Math.max(...cList.map(id => id2[id].y + D.getSize(id2[id]).h));
+      cList.forEach(id => { id2[id].y = Math.round(id2[id].y - minY + laneYCursor); });
+      laneYCursor += (maxY - minY) + (D.VIEW.compact ? 90 : 120);
+      laidComps.push({ used, topo });
+    });
+
+    const maxCols = Math.max(0, ...laidComps.map(c => c.used.length));
+    const colX = [];
     let x = 60;
-    used.forEach((l, ci) => {
-      l.forEach(id => { id2[id].x = snap(x); id2[id].y = Math.round(id2[id].y); });
-      // 欄距依該欄車道數放寬
-      const lanes = Math.max(1, ...l.map(id => kids[id].length));
-      x += colW + Math.max(D.VIEW.compact ? 54 : 116, 44 + Math.min(14, lanes) * 9);
-    });
-    // 定壓/補水等附件掛在所接設備下方
-    N.filter(acc).forEach(n => {
+    for (let ci = 0; ci < maxCols; ci++) {
+      colX[ci] = snap(x);
+      const lanes = globalColLanes[ci] || 1;
+      x += colW + Math.max(D.VIEW.compact ? 72 : 136, 56 + Math.min(20, lanes) * laneStep);
+    }
+    laidComps.forEach(({ used }) => used.forEach((l, ci) => l.forEach(id => { id2[id].x = colX[ci]; })));
+
+    // 定壓/補水等附件：與宿主同欄對齊並放在下方空位，避免撞到相鄰欄節點
+    const accNodes = N.filter(acc);
+    const nonAccBoxes = () => N.filter(m => !acc(m)).map(box);
+    const accPlaced = [];
+    accNodes.forEach(n => {
       const p = st.pipes.find(q => q.fromId === n.id || q.toId === n.id);
       const h = p && id2[p.fromId === n.id ? p.toId : p.fromId];
-      if (h) { n.x = h.x - 60; n.y = h.y + D.getSize(h).h + 40; } else { n.x = 60; n.y = Math.max(0, ...N.filter(m => m !== n).map(m => m.y + D.getSize(m).h)) + 40; }
+      const host = h && !acc(h) ? h : null;
+      n.x = host ? host.x : colX[0] || 60;
+      const startY = host ? host.y + D.getSize(host).h + 26 : laneYCursor;
+      n.y = snap(startY);
+      const all = [...nonAccBoxes(), ...accPlaced.map(box)];
+      for (let i = 0; i < 300; i++) {
+        if (!all.some(o => hit(box(n), o, 14))) break;
+        n.y = snap(n.y + 28);
+      }
+      accPlaced.push(n);
     });
-    separate(st, new Set(N.filter(acc).map(n => n.id)));
-    topo.forEach(id => tidyPorts(st, id));
+    // 區域分組框垂直推開（對應 renderZones 的 padX=24, padT=34, padB=20），保證零重疊
+    const zMap = {};
+    N.forEach(n => { const z = String(n.zone || '').trim(); if (z) (zMap[z] = zMap[z] || []).push(n); });
+    const zKeys = Object.keys(zMap);
+    if (zKeys.length > 1) {
+      const zRect = list => {
+        const b = bounds({ nodes: list }, list.map(n => n.id));
+        return { x: b.x - 24, y: b.y - 34, w: b.w + 48, h: b.h + 54 };
+      };
+      zKeys.sort((a, b) => zRect(zMap[a]).y - zRect(zMap[b]).y);
+      const settled = [];
+      zKeys.forEach(zk => {
+        const list = zMap[zk];
+        for (let iter = 0; iter < 40; iter++) {
+          const r = zRect(list);
+          const clash = settled.find(s => r.x < s.x + s.w + 10 && r.x + r.w + 10 > s.x && r.y < s.y + s.h + 10 && r.y + r.h + 10 > s.y);
+          if (!clash) break;
+          const shift = Math.ceil((clash.y + clash.h + 10 - r.y) / GRID) * GRID;
+          list.forEach(n => { n.y += shift; });
+        }
+        settled.push(zRect(list));
+      });
+    }
+    laidComps.forEach(({ topo }) => topo.forEach(id => tidyPorts(st, id)));
     const minY = Math.min(...N.map(n => n.y));
     N.forEach(n => { n.y = Math.round(n.y - minY + 60); });
   }
 
-  global.HF_OPS = { fixStandby, snap, uid, byId, box, best, check, addPipe, freeOut, link, linkGroups, chain, tidyPorts, copyNodes, array, merge, split, addNode, newNode, insertOnPipe, straighten, separate, setCompact, align, autoLayout, bounds, nextTag };
+  // ── 常用工程子系統積木：一鍵插入已接好管的設備群組 ──
+  const BLOCKS = {
+    cw_set: {
+      label: '冷卻水側組', desc: '冷卻水塔 → 冷卻水泵',
+      nodes: [
+        ['ct', 'COOLING_TOWER', 'CT', 0, 0, {}],
+        ['cwp', 'CW_PUMP', 'CWP', 1, 0, {}]
+      ],
+      links: [['ct', 'cwp', 20]]
+    },
+    hyd_kit: {
+      label: '定壓除污組', desc: '氣水分離 + 膨脹水箱 + 自動補水',
+      nodes: [
+        ['ads', 'AIR_DIRT_SEP', 'ADS', 0, 0, {}],
+        ['exp', 'EXP_TANK', 'EXP', 0, 1, {}],
+        ['muw', 'MAKEUP_UNIT', 'MUW', 1, 1, {}]
+      ],
+      links: [['exp', 'ads', 4], ['muw', 'ads', 4]]
+    },
+    phe_station: {
+      label: '板換二次站', desc: 'PHE → 二次泵 → 分歧閥組',
+      nodes: [
+        ['phe', 'PHE', 'PHE', 0, 0, {}],
+        ['sp', 'SEC_PUMP', 'SCHP', 1, 0, {}],
+        ['mf', 'MANIFOLD', 'ZMV', 2, 0, {}]
+      ],
+      links: [['phe', 'sp', 6], ['sp', 'mf', 20]]
+    },
+    cdu_pod: {
+      label: 'AI 液冷組', desc: 'CDU → 機櫃歧管 → 液冷機櫃',
+      nodes: [
+        ['cdu', 'CDU', 'CDU', 0, 0, {}],
+        ['rmf', 'RACK_MANIFOLD', 'RMF', 1, 0, {}],
+        ['dlc', 'LIQUID_RACK', 'DLC', 2, 0, { qty: 8, kw: 100, dt: 7 }]
+      ],
+      links: [['cdu', 'rmf', 15], ['rmf', 'dlc', 18]]
+    }
+  };
+  function insertBlock(st, key, x, y, zone) {
+    const blk = BLOCKS[key];
+    if (!blk) return null;
+    const dx = D.VIEW.compact ? 230 : 320, dy = D.VIEW.compact ? 92 : 190;
+    const map = {}, ids = [];
+    blk.nodes.forEach(([k, type, prefix, cx, cy, extra]) => {
+      const n = addNode(st, type, x + cx * dx, y + cy * dy);
+      Object.assign(n, extra);
+      if (zone) n.zone = zone;
+      map[k] = n.id; ids.push(n.id);
+    });
+    blk.links.forEach(([a, b, len]) => {
+      const p = link(st, map[a], map[b]);
+      if (p) p.lengthM = len;
+    });
+    ids.forEach(id => tidyPorts(st, id));
+    return { label: blk.label, ids };
+  }
+
+  global.HF_OPS = { fixStandby, snap, uid, byId, box, best, check, addPipe, freeOut, link, linkGroups, chain, tidyPorts, copyNodes, array, merge, split, addNode, newNode, insertOnPipe, straighten, separate, setCompact, align, autoLayout, bounds, nextTag, BLOCKS, insertBlock };
 })(typeof window !== 'undefined' ? window : globalThis);

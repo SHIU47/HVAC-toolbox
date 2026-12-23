@@ -28,6 +28,11 @@
     showCritical: true,
     showFlowAnim: true,
     showReturn: false,
+    showZones: true,
+    loopFilter: 'all', // 'all' | 'CHW' | 'CW' | 'SEC' | 'crit' | 'warn'
+    schedFilter: 'all',
+    schedQuery: '',
+    capUnit: 'kW', // 'kW' | 'RT'
     labelMode: 'full', // 'full' | 'dn' | 'off'
     linkFrom: null,    // 「連到…」模式：等待點選目標的來源設備 id
     trimOpen: false,
@@ -173,11 +178,23 @@
     const list = [];
     // 選取/最不利畫在最上層
     const prio = p => (state.selectedPipeId === p.id ? 2 : (state.showCritical && comp.criticalPipeIds.has(p.id) ? 1 : 0));
+    const filterOn = state.loopFilter !== 'all';
+    const pipeDim = (p, pr, isCrit) => {
+      if (!filterOn) return false;
+      const f = state.loopFilter;
+      if (f === 'crit') return !isCrit;
+      if (f === 'warn') return !pr.warning && !pr.dpHigh;
+      if (f === 'CW') return pr.loopType !== 'CW';
+      if (f === 'SEC') return pr.loopType !== 'PCW' && pr.loopType !== 'TCW';
+      if (f === 'CHW') return pr.loopType !== 'CHWS' && pr.loopType !== 'CHWR';
+      return false;
+    };
     state.pipes.slice().sort((a, b) => prio(a) - prio(b)).forEach(p => {
       const pr = comp.pipeResults[p.id], geom = geoms[p.id];
       if (!pr || !geom) return;
       const isSel = state.selectedPipeId === p.id;
       const isCrit = state.showCritical && comp.criticalPipeIds.has(p.id);
+      const dim = pipeDim(p, pr, isCrit) && !isSel ? ' dimmed' : '';
       const sw = HYD.getPipeStroke(pr.dn) * lineK * (lod ? 1.25 : 1);
       const loopMeta = D.LOOP_SYSTEMS[pr.loopType] || D.LOOP_SYSTEMS.CHWS;
       const col = pr.warning ? '#DC2626' : loopMeta.color;
@@ -188,7 +205,7 @@
         const rc = pr.loopType === 'CHWS' ? D.LOOP_SYSTEMS.CHWR.color : loopMeta.color;
         ret = `<path d="${RTR.roundedPath(RTR.offsetPoly(geom.pts, sw / 2 + 2.6), 7)}" fill="none" stroke="${rc}" stroke-width="1.8" stroke-opacity="0.9" stroke-dasharray="6 3" pointer-events="none"/>`;
       }
-      html += `<g class="svg-pipe-group" data-pipe-id="${p.id}">
+      html += `<g class="svg-pipe-group${dim}" data-pipe-id="${p.id}">
         ${isCrit ? line('#F59E0B', sw + 7, 'stroke-opacity="0.38"') : ''}${isSel ? line('#2563EB', sw + 9, 'stroke-opacity="0.32"') : ''}
         ${line('#F8FAFC', sw + 3)}
         ${line('#0F172A', 18, 'stroke-opacity="0" class="pipe-hit-glow"')}
@@ -196,8 +213,8 @@
         ${state.showFlowAnim && !lod && pr.flowLpm > 0 && !loopMeta.dash && !pr.isReturn ? line('rgba(255,255,255,0.78)', Math.max(1.4, sw * 0.34), 'class="pipe-flow-anim"') : ''}
       </g>`;
       const lb = labelBox(pr, geom, { isSel, lod });
-      if (lb) list.push({ p, pr, geom, lb, o: { isSel, isCrit, ink: pr.warning ? '#B91C1C' : loopMeta.ink } });
-      if (pr.flowLpm > 0) arrows += flowArrow(geom, lb, sw, col);
+      if (lb) list.push({ p, pr, geom, lb, o: { isSel, isCrit, dim: Boolean(dim), ink: pr.warning ? '#B91C1C' : loopMeta.ink } });
+      if (pr.flowLpm > 0 && !dim) arrows += flowArrow(geom, lb, sw, col);
     });
     placeLabels(list);
     $('pipesLayer').innerHTML = html;
@@ -256,7 +273,7 @@
     const r = Math.max(4.5, sw * 0.95);
     return `<path class="flow-arrow" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${ang.toFixed(0)})" d="M${-r * 0.8} ${-r} L${r} 0 L${-r * 0.8} ${r} Z" fill="${col}" stroke="#F8FAFC" stroke-width="1.4" stroke-linejoin="round" pointer-events="none"/>`;
   }
-  function pipeLabel(p, pr, lb, { isSel, isCrit, ink }) {
+  function pipeLabel(p, pr, lb, { isSel, isCrit, dim, ink }) {
     const border = isSel ? '#2563EB' : (pr.warning ? '#DC2626' : (isCrit ? '#F59E0B' : '#CBD5E1'));
     const w = lb.w / lb.k, h = lb.h / lb.k;
     const T = (x, y, a, sz, fw, c, t) => `<text x="${x}" y="${y}" text-anchor="${a}" font-family="JetBrains Mono, monospace" font-size="${sz}" font-weight="${fw}" fill="${c}">${t}</text>`;
@@ -268,34 +285,89 @@
       full: () => T(7, 13.5, 'start', 10.5, 700, ink, `DN${pr.dn}`) + T(w - 7, 13.5, 'end', 9.5, 600, '#334155', v) +
         T(7, 26.5, 'start', 9, 600, '#475569', `${pr.lengthM || 0}m ${pr.loopType}`) + T(w - 7, 26.5, 'end', 9, 700, '#0F172A', dp)
     }[lb.kind]();
-    return `<g class="svg-pipe-group" data-pipe-id="${p.id}" transform="translate(${lb.x.toFixed(1)}, ${lb.y.toFixed(1)}) scale(${lb.k.toFixed(2)})">
+    return `<g class="svg-pipe-group${dim ? ' dimmed' : ''}" data-pipe-id="${p.id}" transform="translate(${lb.x.toFixed(1)}, ${lb.y.toFixed(1)}) scale(${lb.k.toFixed(2)})">
       <rect width="${w}" height="${h}" rx="${lb.kind === 'dn' ? 4 : 7}" fill="#FFFFFF" fill-opacity="0.96" stroke="${border}" stroke-width="${isSel || isCrit ? 1.6 : 1}"/>
       ${body}
     </g>`;
   }
 
+  function nodeDimmed(n, comp) {
+    const f = state.loopFilter;
+    if (f === 'all' || state.selectedNodeIds.has(n.id)) return false;
+    if (f === 'crit') return !comp.criticalNodeIds.has(n.id);
+    if (f === 'warn') {
+      const hasPipeWarn = [...(comp.inEdges[n.id] || []), ...(comp.outEdges[n.id] || [])].some(e => {
+        const pr = comp.pipeResults[e.pipe.id]; return pr && (pr.warning || pr.dpHigh);
+      });
+      return !(hasPipeWarn || comp.orphanIds.includes(n.id) || comp.hxCrossIds.includes(n.id) || comp.freezeIds.includes(n.id) ||
+        comp.npshWarnIds?.includes(n.id) || comp.overloadSourceIds?.includes(n.id) || comp.pumpDuty[n.id]?.motorOver ||
+        comp.sourceInfo[n.id]?.lowDt || comp.valveAuth?.[n.id]?.lowAuth);
+    }
+    const loops = [...(comp.inEdges[n.id] || []), ...(comp.outEdges[n.id] || [])].map(e => comp.pipeResults[e.pipe.id]?.loopType).filter(Boolean);
+    if (f === 'CW') return !loops.includes('CW') && n.type !== 'COOLING_TOWER';
+    if (f === 'SEC') return !loops.includes('PCW') && !loops.includes('TCW');
+    if (f === 'CHW') return !loops.includes('CHWS') && !loops.includes('CHWR');
+    return false;
+  }
+
+  const ZONE_PALETTE = ['#2563EB', '#0F766E', '#7C3AED', '#B45309', '#0369A1', '#4F46E5', '#047857'];
+  function renderZones() {
+    const layer = $('zonesLayer');
+    if (!layer) return;
+    if (!state.showZones) { layer.innerHTML = ''; return; }
+    const groups = {};
+    state.nodes.forEach(n => {
+      const z = String(n.zone || '').trim();
+      if (!z) return;
+      (groups[z] = groups[z] || []).push(n.id);
+    });
+    const keys = Object.keys(groups);
+    if (!keys.length) { layer.innerHTML = ''; return; }
+    layer.innerHTML = keys.map((z, i) => {
+      const b = OPS.bounds(state, groups[z]);
+      const col = ZONE_PALETTE[i % ZONE_PALETTE.length];
+      const padX = 24, padT = 34, padB = 20;
+      const x = b.x - padX, y = b.y - padT, w = b.w + padX * 2, h = b.h + padT + padB;
+      const ks = Math.min(1.7, Math.max(1, 0.85 / state.zoom));
+      const maxChars = Math.max(4, Math.floor((w - 28) / (11.2 * ks)));
+      const labelTxt = z.length > maxChars ? z.slice(0, maxChars - 1) + '…' : z;
+      const tw = Math.min(w - 16, Math.max(70, labelTxt.length * 11 * ks + 22));
+      const th = 20 * ks;
+      return `<g class="zone-box">
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${col}" fill-opacity="0.045" stroke="${col}" stroke-opacity="0.34" stroke-width="1.5" stroke-dasharray="8 5" pointer-events="none"/>
+        <g class="zone-pill" data-zone="${escHtml(z)}"><title>點一下全選「${escHtml(z)}」(${groups[z].length} 台)，雙擊聚焦</title>
+          <rect x="${x + 12}" y="${y + 8}" width="${tw}" height="${th}" rx="${th / 2}" fill="#FFFFFF" fill-opacity="0.95" stroke="${col}" stroke-opacity="0.55" stroke-width="1.2"/>
+          <text x="${x + 22}" y="${y + 8 + th * 0.68}" font-size="${(11 * ks).toFixed(1)}" font-weight="800" fill="${col}">${escHtml(labelTxt)}</text>
+        </g>
+      </g>`;
+    }).join('');
+  }
+
   function renderNodes() {
     const comp = state.computed, lod = isLod();
     lastLod = lod;
-    $('nodesLayer').innerHTML = state.nodes.map(n => CARD.render(n, comp, {
-      lod, isSel: state.selectedNodeIds.has(n.id) || (state.linkFrom || []).includes(n.id),
-      isCrit: state.showCritical && comp.criticalNodeIds.has(n.id)
-    })).join('');
+    $('nodesLayer').innerHTML = state.nodes.map(n => {
+      const svg = CARD.render(n, comp, {
+        lod, isSel: state.selectedNodeIds.has(n.id) || (state.linkFrom || []).includes(n.id),
+        isCrit: state.showCritical && comp.criticalNodeIds.has(n.id)
+      });
+      return nodeDimmed(n, comp) ? svg.replace('class="svg-node', 'class="svg-node dimmed') : svg;
+    }).join('');
   }
 
-  // 匯出用：以 100% 比例、無選取框重畫完整圖面，取完再還原畫面
+  // 匯出用：以 100% 比例、無選取框、無篩選重畫完整圖面，取完再還原畫面
   function withFullDrawing(fn) {
-    const keep = { zoom: state.zoom, ids: state.selectedNodeIds, pipe: state.selectedPipeId, link: state.linkFrom };
-    Object.assign(state, { zoom: 1, selectedNodeIds: new Set(), selectedPipeId: null, linkFrom: null });
-    try { renderPipes(); renderNodes(); fn(); }
+    const keep = { zoom: state.zoom, ids: state.selectedNodeIds, pipe: state.selectedPipeId, link: state.linkFrom, lf: state.loopFilter };
+    Object.assign(state, { zoom: 1, selectedNodeIds: new Set(), selectedPipeId: null, linkFrom: null, loopFilter: 'all' });
+    try { renderZones(); renderPipes(); renderNodes(); fn(); }
     finally {
-      Object.assign(state, { zoom: keep.zoom, selectedNodeIds: keep.ids, selectedPipeId: keep.pipe, linkFrom: keep.link });
+      Object.assign(state, { zoom: keep.zoom, selectedNodeIds: keep.ids, selectedPipeId: keep.pipe, linkFrom: keep.link, loopFilter: keep.lf });
       renderCanvas();
     }
   }
 
   function renderCanvas() {
-    renderPipes(); renderNodes(); applyView();
+    renderZones(); renderPipes(); renderNodes(); applyView();
     renderMini(); renderLegend();
     $('emptyState').hidden = state.nodes.length > 0;
   }
@@ -310,17 +382,31 @@
         const g = $('nodesLayer').querySelector(`[data-node-id="${n.id}"]`);
         if (g) g.setAttribute('transform', `translate(${n.x}, ${n.y})`);
       });
-      renderPipes(); positionNodeQuickBar(); renderMini();
+      renderZones(); renderPipes(); positionNodeQuickBar(); renderMini();
     });
   }
 
+  function syncZoneDatalist() {
+    const dl = $('zoneDatalist');
+    if (!dl) return;
+    const zs = [...new Set(state.nodes.map(n => String(n.zone || '').trim()).filter(Boolean))];
+    dl.innerHTML = zs.map(z => `<option value="${escHtml(z)}">`).join('');
+  }
   function renderLegend() {
+    syncZoneDatalist();
     const used = new Set(Object.values(state.computed.pipeResults).map(p => p.loopType));
-    if (state.showReturn && used.has('CHWS')) used.add('CHWR');
-    const over = state.computed.overloadCount;
-    $('legendStrip').innerHTML = Object.entries(D.LOOP_SYSTEMS).filter(([k]) => used.has(k))
-      .map(([k, v]) => `<span class="lg-item"><span class="lg-dot" style="background:${v.color}"></span>${v.name.split(' ')[0]}</span>`).join('') +
-      (over ? `<span class="lg-item"><span class="lg-dot" style="background:#DC2626"></span>超速 ${over}</span>` : '');
+    const hasSec = used.has('PCW') || used.has('TCW');
+    const warn = state.computed.totalWarnCount || 0;
+    const f = state.loopFilter;
+    const btn = (key, label, dot, cls = '') => `<button type="button" class="lg-btn ${cls} ${f === key ? 'on' : ''}" onclick="HF.setLoopFilter('${key}')">${dot ? `<span class="lg-dot" style="background:${dot}"></span>` : ''}${label}</button>`;
+    $('legendStrip').innerHTML = [
+      btn('all', '全部'),
+      used.has('CHWS') || used.has('CHWR') ? btn('CHW', '冰水', D.LOOP_SYSTEMS.CHWS.color) : '',
+      used.has('CW') ? btn('CW', '冷卻水', D.LOOP_SYSTEMS.CW.color) : '',
+      hasSec ? btn('SEC', '二次/液冷', D.LOOP_SYSTEMS.TCW.color) : '',
+      btn('crit', '最不利', '#F59E0B', 'warn'),
+      warn ? btn('warn', `告警 ${warn}`, '#DC2626', 'fail') : ''
+    ].filter(Boolean).join('');
   }
 
   // ---- 縮圖導覽 ----
@@ -372,13 +458,16 @@
       const n = nodeById(ids[0]), def = D.EQUIP_DEFS[n.type] || D.EQUIP_DEFS.AHU, sz = D.getSize(n);
       cx = n.x + sz.w / 2; top = n.y; bottom = n.y + sz.h;
       const tot = D.dutyUnits(n) + D.standbyUnits(n);
+      const vt = def.role === 'terminal' ? valveTypeOf(n) : null;
       html = `${D.canGroup(def) ? `${B(`stepNodeField('${n.id}','qty',-1,1)`, '−', '減少運轉台數')}<span class="nq-qty">×${D.dutyUnits(n)}${D.standbyUnits(n) ? '+' + D.standbyUnits(n) : ''}</span>${B(`stepNodeField('${n.id}','qty',1,1)`, '+', '增加運轉台數')}<i class="nq-sep"></i>` : ''}
+        ${B(`openInlineSpec('node','${n.id}')`, '改規格', '雙擊卡片也可直接改規格')}
+        ${vt ? B(`toggleNodeValve('${n.id}')`, vt === 'picv' ? 'PICV' : '2WV→PICV', '快速切換控制閥') : ''}
         ${B('startLink()', '連到…', '點選目標設備即自動接到正確接口', 'pri')}${B('arrayPrompt(event)', '陣列', '往下複製多份並保留對外連線')}
         ${tot > 1 ? B('splitSelected()', '展開', '拆成一台一張卡') : ''}${B('duplicateSelected()', '複製', 'Ctrl+D')}${B('deleteSelected()', '刪除', 'Del', 'del')}`;
     } else if (state.selectedPipeId && state.geoms && state.geoms[state.selectedPipeId]) {
-      const g = state.geoms[state.selectedPipeId];
+      const g = state.geoms[state.selectedPipeId], p = state.pipes.find(x => x.id === state.selectedPipeId);
       cx = g.mx; top = g.my - 20; bottom = g.my + 20;
-      html = `${B('insertPrompt(event)', '插入設備', '斷管並串入一台設備', 'pri')}${B('deleteSelected()', '刪除', 'Del', 'del')}`;
+      html = `${p ? B(`openInlineSpec('pipe','${p.id}')`, `${p.lengthM ?? 15}m · 改管段`, '雙擊管線也可快速改管長與管徑') : ''}${B('insertPrompt(event)', '插入設備', '斷管並串入一台設備', 'pri')}${B('deleteSelected()', '刪除', 'Del', 'del')}`;
     } else { bar.hidden = true; return; }
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
     bar.hidden = false;
@@ -467,13 +556,14 @@
       return `<tr class="clickable" onclick="HF.selectNode('${n.id}')"><td><b>${escHtml(n.tag)}</b></td><td class="r mono">${Math.round(s.unitRt)} RT${s.units + s.standby > 1 ? `×${s.units}${s.standby ? '+' + s.standby : ''}` : ''}</td><td class="r mono">${s.cop ? Math.round(s.kwe) + ' kWe' : '—'}</td><td class="r mono ${s.lowDt ? 'txt-warn' : ''}">${s.actualDt != null ? 'ΔT ' + s.actualDt.toFixed(1) : '—'}</td></tr>`;
     }).join('');
     const pumpRows = state.nodes.filter(n => comp.pumpDuty[n.id]).map(n => {
-      const p = comp.pumpDuty[n.id];
-      return `<tr class="clickable" onclick="HF.selectNode('${n.id}')"><td><b>${escHtml(n.tag)}</b></td><td class="r mono">${Math.round(p.perLpm)}×${p.duty}${p.standby ? '+' + p.standby : ''}</td><td class="r mono">${p.headM.toFixed(1)} m</td><td class="r mono ${p.motorOver ? 'txt-warn' : ''}">${D.motorText(p.motorKw, p.motorOver)}</td></tr>`;
+      const p = comp.pumpDuty[n.id], df = comp.divFactorByNode[n.id];
+      const divTag = state.diversity < 1 && df != null && !p.isStandby ? (df < 1 ? ` <small style="color:var(--muted);">×${Math.round(df * 100)}%</small>` : ' <small style="color:var(--muted);">100%</small>') : '';
+      return `<tr class="clickable" onclick="HF.selectNode('${n.id}')"><td><b>${escHtml(n.tag)}</b></td><td class="r mono">${p.isStandby ? '備用' : `${Math.round(p.perLpm)}×${p.duty}${p.standby ? '+' + p.standby : ''}${divTag}`}</td><td class="r mono">${p.isStandby ? '—' : p.headM.toFixed(1) + ' m'}</td><td class="r mono ${p.motorOver || p.npshWarn ? 'txt-warn' : ''}">${p.isStandby ? '備用' : D.motorText(p.motorKw, p.motorOver)}${p.npshWarn ? ' ⚠' : ''}</td></tr>`;
     }).join('');
     if (!srcRows && !pumpRows) return '';
     return `<div class="panel-box">
         <div class="panel-box-h"><span>設備運轉摘要</span><span class="hint">點列可選取</span></div>
-        ${srcRows ? `<div class="tbl-x"><table class="mini-tbl"><thead><tr><th>熱源</th><th class="r">負荷</th><th class="r">耗電</th><th class="r">回水</th></tr></thead><tbody>${srcRows}</tbody></table></div>` : ''}
+        ${srcRows ? `<div class="tbl-x"><table class="mini-tbl"><thead><tr><th>熱源</th><th class="r">負荷</th><th class="r">耗電</th><th class="r">實測 ΔT</th></tr></thead><tbody>${srcRows}</tbody></table></div>` : ''}
         ${pumpRows ? `<div class="tbl-x"><table class="mini-tbl"><thead><tr><th>泵浦</th><th class="r">LPM×台</th><th class="r">揚程</th><th class="r">馬達</th></tr></thead><tbody>${pumpRows}</tbody></table></div>` : ''}
       </div>`;
   }
@@ -495,7 +585,9 @@
       comp.hasCycle && box('fail', '供水管接成環路', `${[...comp.cycleNodeIds].map(link).join('、')}。環路內流量無法計算，請檢查管線方向或改接回水口。`),
       comp.orphanCount > 0 && box(comp.orphanKw > 0 ? 'fail' : 'warn', `${comp.orphanCount} 台設備未連線`, `${comp.orphanKw > 0 ? `末端負荷 ${fx0(comp.orphanKw)} kW 沒有計入系統。` : ''}<button type="button" class="link-btn" onclick="HF.selectOrphans()">全部選取</button>`),
       ...comp.hxCrossIds.map(id => box('fail', '板換溫度交叉', `${link(id)} ${crossText(comp, id)}`)),
+      comp.overloadSourceIds?.length && box('fail', '主機超載', `${comp.overloadSourceIds.map(link).join('、')} 超過額定 RT。<button type="button" class="link-btn" onclick="HF.applyAllSuggestedRt()">一鍵套用建議 RT</button>`),
       comp.freezeIds.length && box('fail', '凍結風險', `${comp.freezeIds.map(link).join('、')} ${freezeText(comp)}`),
+      comp.npshWarnIds?.length && box('fail', '冷卻水泵 NPSHa 氣蝕風險', `${comp.npshWarnIds.map(link).join('、')} 有效汽蝕餘量不足 1.0 m，請降低吸程或減少吸入管損。`),
       over.length && box('fail', '馬達超過 400 kW', `${over.map(link).join('、')}。請增加並聯台數或改高壓馬達。`),
       comp.missingReturnWarn && box('warn', '單程 ×1 但沒有畫回水管', '揚程只含供水管，約少算一半管損。請補畫回水管，或切回「供回 ×2」。')
     ].filter(Boolean).join('');
@@ -524,7 +616,7 @@
             </select>
           </div>
           <div>
-            <label style="font-size:10.5px;font-weight:700;color:var(--muted);display:block;margin-bottom:2px;">主機與泵浦冗餘</label>
+            <label style="font-size:10.5px;font-weight:700;color:var(--muted);display:flex;justify-content:space-between;margin-bottom:2px;"><span>選型試算冗餘</span><button type="button" class="link-btn" onclick="HF.syncRedundancyToPlant()" title="不自動覆蓋，點此才同步到圖面主機與主泵">套用到圖面</button></label>
             <select id="selRedundancy" class="sel-sm">
               <option value="2+1" ${state.redundancy==='2+1'?'selected':''}>2 運 1 備 (2+1)</option>
               <option value="3+1" ${state.redundancy==='3+1'?'selected':''}>3 運 1 備 (3+1)</option>
@@ -549,7 +641,7 @@
         <div class="kpi-mini warn">
           <div class="k">一次側最不利揚程 (+15%)</div>
           <div class="v">${comp.designHeadM.toFixed(1)} <small style="font-size:11px;">${comp.headUnit}</small></div>
-          <div class="s">${comp.designHeadKpa.toFixed(1)} kPa</div>
+          <div class="s">${comp.designHeadKpa.toFixed(1)} kPa${comp.decBestPath.totalKpa > 0 ? ` · 二次側 ${(comp.decBestPath.totalKpa * 1.15 / (comp.fluid.rho * 9.80665 / 1000)).toFixed(1)} m` : ''}</div>
         </div>
         <div class="kpi-mini">
           <div class="k">主機耗電 (壓縮機)</div>
@@ -582,8 +674,14 @@
           <div style="display:flex;gap:5px;flex-wrap:wrap;">
             <span class="check-pill ${comp.overloadCount===0?'pass':'fail'}">${comp.overloadCount===0?'流速全數合規':`流速超標 ${comp.overloadCount} 條`}</span>
             <span class="check-pill ${comp.dpHighCount===0?'pass':'warn'}">${comp.dpHighCount===0?'比摩阻 ≤ 400 Pa/m':`高摩阻 ${comp.dpHighCount} 條`}</span>
+            ${comp.balanceCount > 0 ? `<span class="check-pill warn">需水力平衡 ${comp.balanceCount} 支路</span>` : ''}
+            ${comp.lowAuthCount > 0 ? `<span class="check-pill fail">閥權度不足 ${comp.lowAuthCount} 處</span>` : (comp.cautionAuthCount > 0 ? `<span class="check-pill ok-soft">閥權度 30–50%：${comp.cautionAuthCount} 處</span>` : '')}
             ${comp.lowDtCount > 0 ? `<span class="check-pill warn">低 ΔT 熱源 ${comp.lowDtCount} 台</span>` : ''}
           </div>
+          ${(comp.lowAuthCount > 0 || comp.cautionAuthCount > 0) ? `<div class="qfix-bar">
+            <button type="button" class="qfix-btn" onclick="HF.fixAllLowAuth('picv')">一鍵低 β 改用 PICV</button>
+            <button type="button" class="qfix-btn warn" onclick="HF.fixAllLowAuth('dp')">自動調高 2WV ΔP 達 50%</button>
+          </div>` : ''}
         </div>
       </div>
     `;
@@ -597,19 +695,21 @@
   const fx0 = v => Math.round(v || 0).toLocaleString();
 
   function numField(field, label, value, unit, step, opts = {}) {
-    // 手動覆寫中的欄位：可一鍵恢復自動
-    if (opts.allowEmpty && value !== '' && value != null) opts.hint = `<button type="button" class="link-btn" data-act="auto" data-f="${field}">恢復自動</button>`;
+    // 手動覆寫中的欄位：保留原本 hint（例如「建議 RT」）並附加「恢復自動」
+    const autoBtn = opts.allowEmpty && value !== '' && value != null ? `<button type="button" class="link-btn" data-act="auto" data-f="${field}">恢復自動</button>` : '';
+    const hintHtml = [opts.hint, autoBtn].filter(Boolean).join(' · ');
     const ph = opts.placeholder != null ? `placeholder="${escHtml(opts.placeholder)}"` : '';
+    const unitEl = opts.unitToggle ? `<button type="button" class="cap-unit-btn" onclick="HF.toggleCapUnit()" title="點擊切換 kW / RT 輸入">${unit}</button>` : `<span class="u">${unit}</span>`;
     return `
       <div class="field">
-        <label><span>${label}</span>${opts.hint ? `<span class="hint">${opts.hint}</span>` : ''}</label>
+        <label><span>${label}</span>${hintHtml ? `<span class="hint">${hintHtml}</span>` : ''}</label>
         <div class="iw">
           <input type="number" class="mono" data-f="${field}" data-kind="${opts.int ? 'int' : 'float'}" data-min="${opts.min ?? 0}" min="${opts.min ?? 0}" ${opts.max != null ? `data-max="${opts.max}" max="${opts.max}"` : ''} aria-label="${label}" ${opts.allowEmpty ? 'data-empty="1"' : ''} step="${step}" value="${value ?? ''}" ${ph}>
           <div class="stepper">
             <button type="button" data-act="step" data-f="${field}" data-d="${step}" data-min="${opts.min ?? 0}" data-max="${opts.max ?? ''}" tabindex="-1">▲</button>
             <button type="button" data-act="step" data-f="${field}" data-d="${-step}" data-min="${opts.min ?? 0}" data-max="${opts.max ?? ''}" tabindex="-1">▼</button>
           </div>
-          <span class="u">${unit}</span>
+          ${unitEl}
         </div>
       </div>`;
   }
@@ -634,7 +734,7 @@
       </div>
       ${comp.freezeIds.includes(n.id) ? `<div class="alert fail"><b>凍結風險：</b>${freezeText(comp)}</div>` : ''}
       ${si.lowDt ? `<div class="alert warn"><b>低 ΔT：</b>${dtTxt} °C（&lt; 80%）。多為並聯熱源供水溫不同而混水，或末端 ΔT 小於主機設計值。</div>` : ''}
-      ${si.loadPct != null && si.loadPct > 100 ? `<div class="alert fail"><b>超載：</b>單台分攤 ${fx0(si.unitRt)} RT 超過額定 ${fx0(si.capRt)} RT。</div>` : ''}`;
+      ${si.loadPct != null && si.loadPct > 100 ? `<div class="alert fail"><b>超載：</b>單台分攤 ${fx0(si.unitRt)} RT 超過額定 ${fx0(si.capRt)} RT。${si.sugRt ? ` <button type="button" class="link-btn" data-act="set-cap" data-v="${si.sugRt}">一鍵設為建議 ${si.sugRt} RT</button>` : ''}</div>` : ''}`;
     }
     if (def.cat === 'cat_pump') {
       const pd = comp.pumpDuty[n.id];
@@ -644,7 +744,9 @@
         ${k('warn', pd.isManual ? '揚程 (手動)' : (pd.staticKpa ? '揚程 (摩擦 +15% + 靜揚程)' : '揚程 (路徑 +15%)'), `${fx1(pd.headM)} ${u(pd.headUnit)}`, `${fx1(pd.headKpa)} kPa · 路徑 ${fx1(pd.pathKpa)}${pd.staticKpa ? ` · 靜 ${fx1(pd.staticKpa)}` : ''} kPa`)}
         ${k('', '軸功率', `${pd.shaftKw.toFixed(2)} ${u('kW')}`, `η泵 ${Math.round(pd.eta * 100)}%`)}
         ${k('', '建議馬達 (IEC)', `${pd.motorOver ? '＞' : ''}${pd.motorKw} ${u('kW')}`, '軸功率 ×1.15 餘裕')}
-      </div>${pd.motorOver ? '<div class="alert fail"><b>馬達超過 400 kW：</b>已超出 IEC 低壓標準級距，請增加並聯台數或改高壓馬達。</div>' : ''}`;
+      </div>
+      ${pd.npshaM != null ? `<div class="panel-box" style="margin-top:6px;"><div class="panel-box-h"><span>冷卻水泵 NPSHa 氣蝕檢核</span><span class="check-pill ${pd.npshWarn ? 'fail' : 'pass'}">${pd.npshWarn ? '裕度不足' : '正常'}</span></div><div class="panel-box-b"><div class="cp-step"><span>NPSHa / NPSHr</span><b class="mono">${pd.npshaM.toFixed(2)} / ${pd.npshrM.toFixed(1)} m</b></div><div class="cp-step"><span>安全裕度 (需 ≥1.0m)</span><b class="mono">${pd.npshMarginM.toFixed(2)} m · Pv ${pd.pvKpa.toFixed(2)} kPa</b></div></div></div>` : ''}
+      ${pd.motorOver ? '<div class="alert fail"><b>馬達超過 400 kW：</b>已超出 IEC 低壓標準級距，請增加並聯台數或改高壓馬達。</div>' : ''}`;
     }
     if (def.role === 'hx') {
       const hi = comp.hxInfo[n.id], ax = comp.auxInfo[n.id];
@@ -681,12 +783,40 @@
       </div>`;
     }
     const sizing = HYD.selectAutoPipeSize(lpm, D.MATERIALS.steel, comp.fluid);
+    const va = comp.valveAuth?.[n.id], bb = comp.branchBalance?.[n.id];
+    const termExtra = (va || bb) ? `<div class="panel-box" style="margin-top:6px;">
+      <div class="panel-box-h"><span>支路平衡與控制閥選型</span><span class="check-pill ${va?.lowAuth ? 'fail' : (va?.cautionAuth ? 'ok-soft' : 'pass')}">${va ? (va.isPicv ? 'PICV' : `β ${Math.round(va.authority * 100)}%`) : (bb.status === 'index' ? '最不利' : (bb.status === 'balance' ? '需平衡' : 'OK'))}</span></div>
+      <div class="panel-box-b">
+        ${bb ? `<div class="cp-step"><span>多餘壓頭 (${escHtml(bb.loopLabel)})</span><b class="mono">${bb.status === 'index' ? '0.0 kPa (基準)' : `${bb.excessKpa.toFixed(1)} kPa`}</b></div>` : ''}
+        ${va ? `<div class="cp-step"><span>單台控制閥 Cv / Kv</span><b class="mono">Cv ${va.cv.toFixed(1)} · Kv ${va.kv.toFixed(1)}</b></div>
+          <div class="cp-step"><span>閥權度 β (優良 ≥50% / 下限 30%)</span><b class="mono ${va.lowAuth ? 'bad' : (va.cautionAuth ? 'txt-warn' : '')}">${Math.round(va.authority * 100)}% (${va.isPicv ? 'PICV' : `ΔP ${va.valveDpKpa} kPa`})</b></div>
+          <div class="qfix-bar">
+            <div class="seg-sm"><button type="button" class="${!va.isPicv ? 'on' : ''}" onclick="HF.setNodeValve('${n.id}','cv2')">2WV</button><button type="button" class="${va.isPicv ? 'on' : ''}" onclick="HF.setNodeValve('${n.id}','picv')">PICV</button></div>
+            ${!va.isPicv && va.authority < 0.5 ? `<button type="button" class="qfix-btn warn" onclick="HF.setNodeValveDp('${n.id}','cv2',${va.recDpKpa})">設 ΔP=${va.recDpKpa} kPa (β=50%)</button>` : ''}
+          </div>` : ''}
+      </div>
+    </div>` : '';
     return `<div class="kpi-2x2">
       ${k('accent', def.role === 'terminal' ? '設計流量' : '通過流量', `${fx0(lpm)} ${u('LPM')}`, `建議口徑 DN${sizing.dn}`)}
       ${def.role === 'terminal'
         ? k('', '冷卻負荷', `${fx0((Number(n.kw) || 0) * (Number(n.qty) || 1))} ${u('kW')}`, tt)
         : k('', '設備損失', `${fx1(L.total)} ${u('kPa')}`, `本體 ${fx1(L.equip)} + 閥件 ${fx1(L.trimKpa)}`)}
-    </div>`;
+    </div>${termExtra}`;
+  }
+
+  function valveTypeOf(n) {
+    const d = D.EQUIP_DEFS[n.type] || D.EQUIP_DEFS.AHU, t = TRIM.getTrim(n, d);
+    if ((Number(t.in?.picv) || 0) + (Number(t.out?.picv) || 0) > 0) return 'picv';
+    if ((Number(t.in?.cv2) || 0) + (Number(t.out?.cv2) || 0) > 0) return 'cv2';
+    return 'none';
+  }
+  function applyValveType(n, val) {
+    const d = D.EQUIP_DEFS[n.type] || D.EQUIP_DEFS.AHU, tr = TRIM.getTrim(n, d);
+    const out = { ...tr.out }, inn = { ...tr.in };
+    delete out.cv2; delete out.picv; delete inn.cv2; delete inn.picv;
+    if (val === 'picv') { out.picv = 1; delete out.bal; }
+    else if (val === 'cv2') { out.cv2 = 1; if (!out.bal) out.bal = 1; }
+    n.trim = { in: inn, out }; delete n.valvePkg;
   }
 
   function trimEditorHtml(n, def, comp) {
@@ -696,86 +826,93 @@
       const res = L ? L.trim[s] : { rows: [], kpa: 0 };
       const rowMap = {};
       (res.rows || []).forEach(r => { rowMap[r.key] = r; });
-      const items = TRIM.ORDER.map(key => {
-        const it = TRIM.ITEMS[key];
-        const cnt = Number(trim[s][key]) || 0;
-        const on = cnt > 0;
-        const r = rowMap[key];
-        const kTxt = it.kind === 'K' ? (r ? `K${r.K}` : (key === 'iso' ? 'K依DN' : `K${it.K}`)) : (it.kind === 'dp' ? '' : '0');
-        return `
-          <div class="trim-row ${on ? 'on' : ''}">
-            <button type="button" class="trim-tog" data-act="trim-toggle" data-side="${s}" data-key="${key}" title="${escHtml(it.note)}">
-              <svg width="14" height="12" viewBox="0 0 12 10">${TRIM.GLYPH[key]}</svg>
-              <span>${escHtml(it.name)}</span>
-            </button>
-            ${on ? `
-              <div class="trim-cnt">
-                <button type="button" data-act="trim-step" data-side="${s}" data-key="${key}" data-d="-1">−</button>
-                <b class="mono">${cnt}</b>
-                <button type="button" data-act="trim-step" data-side="${s}" data-key="${key}" data-d="1">+</button>
-              </div>
-              ${it.kind === 'dp'
-                ? `<div class="trim-dp"><input type="number" class="mono" data-trimdp="${key}" min="0" step="1" value="${TRIM.itemDp(n, key)}"><span>kPa</span></div>`
-                : `<span class="trim-k mono">${kTxt}${r ? ` · ${r.kpa.toFixed(2)}` : ''}</span>`}
-            ` : `<span class="trim-k mono off">${kTxt}</span>`}
-          </div>`;
+      const active = TRIM.ORDER.filter(k => Number(trim[s][k]) > 0);
+      const inactive = TRIM.ORDER.filter(k => !(Number(trim[s][k]) > 0));
+      const rows = active.map(key => {
+        const it = TRIM.ITEMS[key], cnt = Number(trim[s][key]) || 0, r = rowMap[key];
+        const kTxt = it.kind === 'K' ? (r ? `K${r.K}` : `K${it.K}`) : (it.kind === 'dp' ? '' : '0');
+        return `<div class="trim-row on">
+          <button type="button" class="trim-tog" data-act="trim-toggle" data-side="${s}" data-key="${key}" title="移除 ${escHtml(it.name)}">
+            <svg width="14" height="12" viewBox="0 0 12 10">${TRIM.GLYPH[key]}</svg><span>${escHtml(it.name)}</span>
+          </button>
+          <div class="trim-cnt">
+            <button type="button" data-act="trim-step" data-side="${s}" data-key="${key}" data-d="-1">−</button>
+            <b class="mono">${cnt}</b>
+            <button type="button" data-act="trim-step" data-side="${s}" data-key="${key}" data-d="1">+</button>
+          </div>
+          ${it.kind === 'dp'
+            ? `<div class="trim-dp"><input type="number" class="mono" data-trimdp="${key}" min="0" step="1" value="${TRIM.itemDp(n, key)}"><span>kPa</span></div>`
+            : `<span class="trim-k mono">${kTxt}${r ? ` · ${r.kpa.toFixed(2)}` : ''}</span>`}
+        </div>`;
       }).join('');
-      return `<div class="trim-col"><div class="trim-col-h"><span>${title}</span><b class="mono">${res.kpa.toFixed(1)} kPa</b></div>${items}</div>`;
+      const addChips = inactive.map(key => `<button type="button" class="trim-add" data-act="trim-toggle" data-side="${s}" data-key="${key}" title="${escHtml(TRIM.ITEMS[key].note)}">+ ${escHtml(TRIM.ITEMS[key].short)}</button>`).join('');
+      return `<div class="trim-col"><div class="trim-col-h"><span>${title}</span><b class="mono">${res.kpa.toFixed(1)} kPa</b></div>${rows || '<div class="hint" style="padding:3px 0;">無閥件</div>'}${addChips ? `<div class="trim-add-chips">${addChips}</div>` : ''}</div>`;
     };
     const inPr = comp.inEdges[n.id]?.[0] ? comp.pipeResults[comp.inEdges[n.id][0].pipe.id] : null;
+    const summaryRow = s => TRIM.ORDER.filter(k => Number(trim[s][k]) > 0).map(k => TRIM.ITEMS[k].name + (trim[s][k] > 1 ? '×' + trim[s][k] : '')).join('、') || '無';
     return `
-      <details class="panel-box fold" id="trimFold" ${state.trimOpen ? 'open' : ''}>
-        <summary class="panel-box-h">
-          <span>內建閥件</span>
-          <b class="mono txt-warn">${(L ? L.trimKpa : 0).toFixed(1)} kPa</b>
-        </summary>
-        <div class="trim-sum">${['in', 'out'].map(s => `<div><i>${s === 'in' ? '進' : '出'}</i>${TRIM.ORDER.filter(k => Number(trim[s][k]) > 0).map(k => TRIM.ITEMS[k].name + (trim[s][k] > 1 ? '×' + trim[s][k] : '')).join('、') || '無'}</div>`).join('')}
+      <div class="panel-box">
+        <div class="trim-always">
+          <div class="trim-always-row" style="justify-content:space-between;"><b>內建閥件</b><b class="mono txt-warn">${(L ? L.trimKpa : 0).toFixed(1)} kPa</b></div>
+          <div class="trim-always-row"><i>進</i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${summaryRow('in')}</span></div>
+          <div class="trim-always-row"><i>出</i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${summaryRow('out')}</span></div>
           <select class="sel-xs" data-act="trim-preset" aria-label="套用閥件組合">
-            <option value="">套用組合…</option>
+            <option value="">套用閥件組合…</option>
             ${Object.entries(TRIM.PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}
           </select>
         </div>
-        <div class="panel-box-b">
-          <div class="trim-grid">${sideHtml('in', '進水側')}${sideHtml('out', '出水側')}</div>
-          <div class="trim-foot">
-            閥件合計 <b class="mono">${(L ? L.trimKpa : 0).toFixed(1)} kPa</b>
-            ${inPr ? `· 接管 DN${inPr.dn} · ${inPr.v.toFixed(2)} m/s` : '· 尚未接管 (K 值件以 0 流速計)'}
+        <details class="fold" id="trimFold" ${state.trimOpen ? 'open' : ''} style="border-top:1px solid var(--line);">
+          <summary class="panel-box-h" style="background:#fff;"><span>細項自訂與個別壓降</span><span class="hint">展開調整</span></summary>
+          <div class="panel-box-b">
+            <div class="trim-grid">${sideHtml('in', '進水側')}${sideHtml('out', '出水側')}</div>
+            <div class="trim-foot">
+              閥件合計 <b class="mono">${(L ? L.trimKpa : 0).toFixed(1)} kPa</b>
+              ${inPr ? `· 接管 DN${inPr.dn} · ${inPr.v.toFixed(2)} m/s` : '· 尚未接管 (K 值件以 0 流速計)'}
+            </div>
           </div>
-        </div>
-      </details>`;
+        </details>
+      </div>`;
   }
 
   function designFieldsHtml(n, def, comp) {
     const isPump = def.cat === 'cat_pump';
     const si = comp.sourceInfo[n.id];
-    const units = D.canGroup(def) && def.role !== 'terminal' ? `
-        <div class="f-row2">
+    const units = D.canGroup(def) && def.role !== 'terminal' ? (n.isStandby
+      ? `<div class="alert warn" style="margin:0;"><b>目前為單台備用機</b>（不計入運轉流量與耗電；取消下方備用勾選即可恢復運轉）。</div>`
+      : `<div class="f-row2">
           ${numField('qty', '運轉台數', D.dutyUnits(n), '台', 1, { min: 1, int: true })}
           ${numField('standby', '備用台數', D.standbyUnits(n), '台', 1, { min: 0, int: true })}
-        </div>` : '';
+        </div>`) : '';
 
     let design = '';
     if (def.role === 'source') {
-      design = `${units}
+      const capChips = [200, 300, 450, 600, 800, 1000].map(rt => `<button type="button" class="chip ${Number(n.capRt) === rt ? 'on' : ''}" data-act="set-cap" data-v="${rt}">${rt}RT</button>`).join('');
+      const regimeChips = def.cop && n.type !== 'DRY_COOLER' ? `<div class="chips" style="margin-top:0;">
+        ${[['7/12°C 標準', 7, 5], ['7/13°C 大ΔT', 7, 6], ['13/18°C 中溫', 13, 5], ['12/18°C 高溫', 12, 6]].map(([lbl, s, d]) => `<button type="button" class="chip" data-act="set-regime" data-sup="${s}" data-dt="${d}">${lbl}</button>`).join('')}
+      </div>` : '';
+      design = `<div class="f-sec-title">機組選型與備援</div>${units}
+        ${numField('capRt', '單台額定容量', n.capRt || '', 'RT', 25, { allowEmpty: true, placeholder: '不指定', hint: si && si.sugRt ? `<button type="button" class="link-btn" data-act="set-cap" data-v="${si.sugRt}">建議 ${si.sugRt}</button>` : '' })}
+        <div class="chips" style="margin-top:0;">${capChips}</div>
+        <div class="f-sec-title">冰水側條件</div>
+        ${regimeChips}
         <div class="f-row2">
           ${numField('supT', '供水溫度', n.supT ?? def.supT ?? 7, '°C', 0.5, { min: -20, max: 30 })}
           ${numField('dt', '設計 ΔT', n.dt ?? def.defaultDt, '°C', 0.5, { min: 0.5 })}
         </div>
         <div class="f-row2">
-          ${def.cop ? numField('cop', '設計 COP', n.cop ?? def.cop, '', 0.1, { min: 1, max: 40 }) : ''}
-          ${numField('capRt', '單台額定容量', n.capRt || '', 'RT', 25, { allowEmpty: true, placeholder: '不指定', hint: si && si.sugRt ? `<button type="button" class="link-btn" data-act="set-cap" data-v="${si.sugRt}">建議 ${si.sugRt}</button>` : '' })}
-        </div>
-        <div class="f-row2">
+          ${def.cop ? numField('cop', '設計 COP', n.cop ?? def.cop, '', 0.1, { min: 1, max: 40 }) : '<div></div>'}
           ${numField('equipDpKpa', '蒸發器 ΔP', n.equipDpKpa ?? def.defaultEquipDp, 'kPa', 5)}
-          ${def.waterCooled ? numField('cwDt', '冷卻水 ΔT', n.cwDt ?? 5, '°C', 0.5, { min: 1 }) : ''}
         </div>
-        ${def.waterCooled ? `<div class="f-row2">${numField('condDpKpa', '冷凝器 ΔP', n.condDpKpa ?? 60, 'kPa', 5)}<div></div></div>` : ''}`;
+        ${def.waterCooled ? `<div class="f-sec-title">冷卻水側條件</div><div class="f-row2">${numField('cwDt', '冷卻水 ΔT', n.cwDt ?? 5, '°C', 0.5, { min: 1 })}${numField('condDpKpa', '冷凝器 ΔP', n.condDpKpa ?? 60, 'kPa', 5)}</div>` : ''}`;
     } else if (isPump) {
-      design = `${units}
+      const showNpsh = n.type === 'CW_PUMP' || comp.pumpDuty[n.id]?.npshaM != null;
+      design = `<div class="f-sec-title">泵組與效率</div>${units}
         <div class="f-row2">
           ${numField('eta', '泵效率', Math.round((Number(n.eta) || def.eta || 0.75) * 100), '%', 1, { min: 30, max: 92 })}
           ${numField('headM', '手動揚程', n.headM || '', 'm', 1, { allowEmpty: true, placeholder: '自動' })}
-        </div>`;
+        </div>
+        <div class="chips" style="margin-top:0;">${[70, 75, 80, 85].map(e => `<button type="button" class="chip ${Math.round((Number(n.eta) || def.eta || 0.75) * 100) === e ? 'on' : ''}" data-act="set-eta" data-v="${e}">${e}%</button>`).join('')}</div>
+        ${showNpsh ? `<div class="f-sec-title">NPSH 吸入條件</div><div class="f-row2">${numField('suctionHeadM', '吸入靜水頭', n.suctionHeadM ?? D.EQUIP_DEFS.CW_PUMP.suctionHeadM ?? 1.5, 'm', 0.5, { min: -10, max: 20 })}${numField('npshrM', '泵 NPSHr', n.npshrM ?? D.EQUIP_DEFS.CW_PUMP.npshrM ?? 3.5, 'm', 0.5, { min: 0.5, max: 15 })}</div>` : ''}`;
     } else if (def.role === 'hx') {
       design = `${units}
         <div class="f-row2">
@@ -787,15 +924,23 @@
           ${numField('secDpKpa', '二次側 ΔP', n.secDpKpa ?? def.secDp ?? 25, 'kPa', 5)}
         </div>`;
     } else if (def.role === 'terminal') {
+      const isRt = state.capUnit === 'RT';
+      const capVal = isRt ? Number(((Number(n.kw ?? def.defaultKw) || 0) / 3.51685).toFixed(1)) : (n.kw ?? def.defaultKw);
+      const capField = isRt
+        ? numField('capRtTerm', '單台能力', capVal, 'RT', 2, { unitToggle: true, hint: `${fx0(n.kw)} kW` })
+        : numField('kw', '單台能力', capVal, 'kW', 10, { unitToggle: true, hint: `${((Number(n.kw) || 0) / 3.51685).toFixed(1)} RT` });
+      const kwPresets = { FCU: [7, 10, 12, 16], DCC: [35, 45, 60], AHU: [80, 120, 160, 220], MAU: [200, 350, 550, 800], CRAH: [150, 200, 250], LIQUID_RACK: [80, 100, 130] }[n.type] || [50, 100, 150, 250];
       design = `
         <div class="f-row2">
           ${numField('qty', '台數', n.qty || 1, '台', 1, { min: 1, int: true })}
-          ${numField('kw', '單台能力', n.kw ?? def.defaultKw, 'kW', 10, { hint: `${((n.kw || 0) / 3.51685).toFixed(1)} RT` })}
+          ${capField}
         </div>
+        <div class="chips" style="margin-top:0;">${kwPresets.map(w => `<button type="button" class="chip ${Number(n.kw) === w ? 'on' : ''}" data-act="set-kw" data-v="${w}">${isRt ? (w / 3.51685).toFixed(0) + 'RT' : w + 'kW'}</button>`).join('')}</div>
         <div class="f-row2">
           ${numField('dt', '設計 ΔT', n.dt ?? def.defaultDt, '°C', 0.5, { min: 0.5 })}
           ${numField('equipDpKpa', '盤管 ΔP', n.equipDpKpa ?? def.defaultEquipDp, 'kPa', 5)}
-        </div>`;
+        </div>
+        <div class="chips" style="margin-top:0;">${[5, 6, 7, 8].map(d => `<button type="button" class="chip ${Number(n.dt ?? def.defaultDt) === d ? 'on' : ''}" data-act="set-dt" data-v="${d}">ΔT ${d}°C</button>`).join('')}</div>`;
     } else if (n.type === 'BUFFER_TANK') {
       design = `
         <div class="f-row2">
@@ -823,13 +968,31 @@
     const groups = {};
     state.selectedNodeIds.forEach(id => { const n = nodeById(id); if (n) (groups[n.type] = groups[n.type] || []).push(n); });
     $('inspectorHeader').textContent = `批次編輯 · ${state.selectedNodeIds.size} 台`;
-    body.innerHTML = Object.entries(groups).map(([type, list]) => {
+    const selList = [...state.selectedNodeIds].map(nodeById).filter(Boolean);
+    const totKw = selList.reduce((s, x) => s + (comp.ownKw[x.id] || 0), 0);
+    const totLpm = selList.reduce((s, x) => s + (comp.nodeTotalOutLpm[x.id] || 0), 0);
+    const hasTerms = selList.some(x => D.EQUIP_DEFS[x.type]?.role === 'terminal');
+    body.innerHTML = (totKw > 0 || totLpm > 0 ? `<div class="kpi-2x2" style="margin-bottom:8px;">
+      <div class="kpi-mini accent"><div class="k">選取末端總負荷</div><div class="v">${fx0(totKw)} <small style="font-size:11px;">kW</small></div><div class="s">${(totKw / 3.51685).toFixed(0)} RT</div></div>
+      <div class="kpi-mini"><div class="k">選取總流量</div><div class="v">${fx0(totLpm)} <small style="font-size:11px;">LPM</small></div><div class="s">${hasTerms ? `<button type="button" class="link-btn" onclick="HF.setBatchValve('picv')">全改 PICV</button> · <button type="button" class="link-btn" onclick="HF.setBatchValve('cv2')">全改 2WV</button>` : `${selList.length} 台設備`}</div></div>
+    </div>` : '') + Object.entries(groups).map(([type, list]) => {
       const def = D.EQUIP_DEFS[type] || D.EQUIP_DEFS.AHU;
       return `<div class="panel-box" data-batch="${type}"><div class="panel-box-h"><span>${escHtml(def.name)} × ${list.length}</span>
         <select class="sel-xs" data-act="trim-preset" data-type="${type}" aria-label="套用閥件組合"><option value="">閥件組合…</option>${Object.entries(TRIM.PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></div>
         <div class="panel-box-b f-stack">${designFieldsHtml(list[0], def, comp)}</div>
         <div class="batch-tags">${list.map(n => `<button type="button" class="chip" onclick="HF.selectNode('${n.id}')">${escHtml(n.tag)}</button>`).join('')}</div></div>`;
-    }).join('') + '<div class="hint" style="padding:0 2px;">改一格即套用到該型全部選取設備；數值不一致的欄位顯示「多個值」。</div>';
+    }).join('') + `<div class="panel-box"><div class="panel-box-h"><span>批次設定區域分組 (Zone)</span></div><div class="panel-box-b"><input type="text" id="inpBatchZone" list="zoneDatalist" class="sel-sm" placeholder="輸入後將套用到全部 ${state.selectedNodeIds.size} 台選取設備"></div></div>` + '<div class="hint" style="padding:0 2px;">改一格即套用到該型全部選取設備；數值不一致的欄位顯示「多個值」。</div>';
+    const bz = $('inpBatchZone');
+    if (bz) {
+      const zs = new Set([...state.selectedNodeIds].map(id => String(nodeById(id)?.zone || '')));
+      if (zs.size === 1) bz.value = [...zs][0];
+      bz.addEventListener('focus', () => pushHistory());
+      bz.addEventListener('change', e => {
+        const z = e.target.value.trim();
+        state.selectedNodeIds.forEach(id => { const n = nodeById(id); if (n) { if (z) n.zone = z; else delete n.zone; } });
+        renderZones(); persistState(); showToast(`已更新 ${state.selectedNodeIds.size} 台設備的區域分組`);
+      });
+    }
     // 值不一致 → 清空並提示
     Object.entries(groups).forEach(([type, list]) => {
       body.querySelectorAll(`[data-batch="${type}"] [data-f], [data-batch="${type}"] [data-act="set-cap"]`).forEach(el => { el.dataset.type = type; });
@@ -869,8 +1032,9 @@
       <div class="panel-box">
         <div class="panel-box-h"><span>設計參數</span><span class="hint">修改即時重算</span></div>
         <div class="panel-box-b f-stack">${design}
+          <div class="field"><label>所屬區域分組 (Zone)</label><input type="text" id="inpNodeZone" list="zoneDatalist" class="sel-sm" value="${escHtml(n.zone || '')}" placeholder="例：B2F 冰水主機房（選填）"></div>
           ${canStandby ? `<label class="ck"><input type="checkbox" data-act="standby" ${n.isStandby ? 'checked' : ''}> 這台是備用機（不分攤流量，管徑仍依投入時選）</label>` : ''}
-          ${same > 0 ? `<button type="button" class="btn" data-act="apply-same">參數與閥件套用到其他 ${same} 台同型</button>` : ''}</div>
+          ${same > 0 ? `<div class="f-row2"><button type="button" class="btn" data-act="apply-trim-same">僅套閥件 (${same} 台)</button><button type="button" class="btn" data-act="apply-same">套全部規格 (${same} 台)</button></div>` : ''}</div>
       </div>
       ${trimEditorHtml(n, def, comp)}
       <details class="panel-box fold">
@@ -895,6 +1059,11 @@
       $('inspectorHeader').textContent = `設備屬性 · ${n.tag || def.name}`;
       recomputeAndRender(true);
     });
+    const zEl = $('inpNodeZone');
+    if (zEl) {
+      zEl.addEventListener('focus', () => pushHistory());
+      zEl.addEventListener('input', e => { n.zone = e.target.value.trim(); renderZones(); persistState(); });
+    }
   }
 
   function selectedSingleNode() {
@@ -922,6 +1091,7 @@
   }
   function storeField(n, field, v) {
     if (field === 'eta') n.eta = v == null ? null : v / 100;
+    else if (field === 'capRtTerm') n.kw = v == null ? 0 : Number((v * 3.51685).toFixed(1));
     // 水塔溫差由主機冷卻水 ΔT 決定：在水塔改，等於改接在它上面的主機
     else if (field === 'cwRange') state.computed.towerInfo[n.id].sourceIds.forEach(id => { nodeById(id).cwDt = v; });
     else n[field] = v;
@@ -938,10 +1108,20 @@
   const curField = (n, f) => {
     const def = D.EQUIP_DEFS[n.type] || D.EQUIP_DEFS.AHU;
     if (f === 'eta') return Math.round((Number(n.eta) || def.eta || 0.75) * 100);
+    if (f === 'capRtTerm') return Number(((Number(n.kw ?? def.defaultKw) || 0) / 3.51685).toFixed(1));
     if (f === 'outs') return D.outCount(n);
     if (f === 'cwRange') return Number((state.computed.towerInfo[n.id]?.range || 0).toFixed(1));
-    const dflt = { supT: def.supT, dt: def.defaultDt, cop: def.cop, equipDpKpa: def.defaultEquipDp, secDpKpa: def.secDp, approach: def.approach, cwDt: 5, condDpKpa: 60, cwSupT: def.cwSupT, staticLiftM: def.staticLiftM, fillKpa: def.fillKpa, maxKpa: def.maxKpa, maxT: def.maxT, qty: 1 };
-    return Number(n[f] ?? dflt[f]) || 0;
+    const dflt = {
+      supT: def.supT, dt: def.defaultDt, cop: def.cop, equipDpKpa: def.defaultEquipDp,
+      secDpKpa: def.secDp, approach: def.approach, cwDt: 5, condDpKpa: 60,
+      cwSupT: def.cwSupT, staticLiftM: def.staticLiftM,
+      suctionHeadM: def.suctionHeadM ?? D.EQUIP_DEFS.CW_PUMP.suctionHeadM ?? 1.5,
+      npshrM: def.npshrM ?? D.EQUIP_DEFS.CW_PUMP.npshrM ?? 3.5,
+      fillKpa: def.fillKpa, maxKpa: def.maxKpa, maxT: def.maxT,
+      kw: def.defaultKw, qty: 1, standby: 0
+    };
+    const v = Number(n[f] ?? dflt[f]);
+    return Number.isFinite(v) ? v : 0;
   };
 
   function setupInspectorDelegation() {
@@ -1022,26 +1202,54 @@
         return;
       }
       if (act === 'set-cap') {
-        e.preventDefault();
-        pushHistory();
+        e.preventDefault(); pushHistory();
         ts.forEach(t => { t.capRt = Number(btn.dataset.v); });
+        recomputeAndRender(); return;
+      }
+      if (act === 'set-kw') {
+        e.preventDefault(); pushHistory();
+        ts.forEach(t => { t.kw = Number(btn.dataset.v); });
+        recomputeAndRender(); return;
+      }
+      if (act === 'set-dt') {
+        e.preventDefault(); pushHistory();
+        ts.forEach(t => { t.dt = Number(btn.dataset.v); });
+        recomputeAndRender(); return;
+      }
+      if (act === 'set-eta') {
+        e.preventDefault(); pushHistory();
+        ts.forEach(t => { t.eta = Number(btn.dataset.v) / 100; });
+        recomputeAndRender(); return;
+      }
+      if (act === 'set-regime') {
+        e.preventDefault(); pushHistory();
+        ts.forEach(t => { t.supT = Number(btn.dataset.sup); t.dt = Number(btn.dataset.dt); });
+        recomputeAndRender(); return;
+      }
+      if (act === 'apply-trim-same') {
+        const others = state.nodes.filter(x => x.type === n.type && x.id !== n.id);
+        pushHistory();
+        const copy = v => JSON.parse(JSON.stringify(v));
+        others.forEach(o => {
+          o.trim = copy(TRIM.getTrim(n, def));
+          if (n.trimDp == null) delete o.trimDp; else o.trimDp = copy(n.trimDp);
+          delete o.valvePkg;
+        });
         recomputeAndRender();
+        showToast(`已僅套用閥件組到 ${others.length} 台${def.name}`);
         return;
       }
       if (act === 'apply-same') {
         const others = state.nodes.filter(x => x.type === n.type && x.id !== n.id);
         pushHistory();
-        // 台數、編號、位置屬各台自己的，不覆蓋
-        const keys = ['kw', 'dt', 'equipDpKpa', 'supT', 'cop', 'capRt', 'eta', 'headM', 'approach', 'secDpKpa', 'cwDt', 'cwSupT', 'condDpKpa', 'staticLiftM', 'fillKpa', 'maxKpa', 'maxT', 'volM3', 'trimDp'];
         const copy = v => JSON.parse(JSON.stringify(v));
         others.forEach(o => {
-          // 這台是「自動/不指定」時，同型的手動值也一併清掉
-          keys.forEach(k => { if (n[k] == null) delete o[k]; else o[k] = copy(n[k]); });
+          D.SPEC_KEYS.forEach(k => { if (n[k] == null) delete o[k]; else o[k] = copy(n[k]); });
           o.trim = copy(TRIM.getTrim(n, def));
           delete o.valvePkg;
         });
         recomputeAndRender();
-        showToast(`已套用到 ${others.length} 台${def.name}`);
+        showToast(`已套全部規格與閥件到 ${others.length} 台${def.name}`);
         return;
       }
       if (act === 'trim-toggle' || act === 'trim-step') {
@@ -1142,15 +1350,47 @@
     $('inpPipeDn').addEventListener('change', e => { pushHistory(); updatePipeField(p.id, 'manualDn', e.target.value ? Number(e.target.value) : null); });
   }
 
+  function schedPipeRowsHtml(comp) {
+    const allPipes = Object.values(comp.pipeResults);
+    const sf = state.schedFilter, sq = state.schedQuery.trim().toLowerCase();
+    const list = allPipes.filter(pr => {
+      if (sf === 'crit' && !comp.criticalPipeIds.has(pr.id)) return false;
+      if (sf === 'warn' && !pr.warning && !pr.dpHigh) return false;
+      if (sf === 'CHW' && pr.loopType !== 'CHWS' && pr.loopType !== 'CHWR') return false;
+      if (sf === 'CW' && pr.loopType !== 'CW') return false;
+      if (sf === 'SEC' && pr.loopType !== 'PCW' && pr.loopType !== 'TCW') return false;
+      if (sq) {
+        const u = (comp.nodeMap[pr.upId]?.tag || '').toLowerCase(), d = (comp.nodeMap[pr.dnId]?.tag || '').toLowerCase();
+        if (!`${u} ${d} ${pr.loopType} dn${pr.dn}`.includes(sq)) return false;
+      }
+      return true;
+    });
+    const rows = list.map(pr => {
+      const u = comp.nodeMap[pr.upId]?.tag || '', d = comp.nodeMap[pr.dnId]?.tag || '';
+      const lc = (D.LOOP_SYSTEMS[pr.loopType] || D.LOOP_SYSTEMS.CHWS).color;
+      return `<tr class="clickable ${state.selectedPipeId===pr.id?'selected':''}" onclick="HF.selectPipe('${pr.id}')">
+        <td style="max-width:130px;overflow:hidden;text-overflow:ellipsis;" title="${pr.loopType} ${escHtml(u)}→${escHtml(d)}"><i class="loop-dot" style="background:${lc}"></i>${escHtml(u)}→${escHtml(d)}</td>
+        <td class="mono" style="font-weight:700;">DN${pr.dn}</td>
+        <td class="r mono">${Math.round(pr.flowLpm)}</td>
+        <td class="r mono ${pr.warning ? 'bad' : ''}">${pr.v.toFixed(2)}</td>
+        <td class="r mono" style="font-weight:700;">${pr.loopDpKpa.toFixed(1)}</td>
+      </tr>`;
+    }).join('') || `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:12px;">沒有符合條件的管段</td></tr>`;
+    return { rows, count: list.length, total: allPipes.length };
+  }
+
   function renderScheduleTab(comp, body) {
     $('inspectorHeader').textContent = `管網明細與驗收測試 (${state.pipes.length} 段)`;
-    const list = Object.values(comp.pipeResults);
+    const allPipes = Object.values(comp.pipeResults);
+    const sf = state.schedFilter;
+    const prData = schedPipeRowsHtml(comp);
     const dnAgg = {};
-    list.forEach(p => {
+    allPipes.forEach(p => {
       if (!dnAgg[p.dn]) dnAgg[p.dn] = { dn: p.dn, count: 0, len: 0, volL: 0 };
       dnAgg[p.dn].count += 1; dnAgg[p.dn].len += (Number(p.lengthM) || 0) * p.qtyFactor; dnAgg[p.dn].volL += p.volM3 * 1000;
     });
     const boq = Object.values(dnAgg).sort((a, b) => a.dn - b.dn);
+    const balRows = Object.values(comp.branchBalance || {}).sort((a, b) => a.loopLabel.localeCompare(b.loopLabel, 'zh-Hant') || b.excessKpa - a.excessKpa);
 
     const testsHtml = state.testResults ? state.testResults.map(tc => `
       <div class="test-card ${tc.pass ? 'pass' : 'fail'}">
@@ -1160,28 +1400,41 @@
         </div>
         <div style="font-size:10.5px;color:var(--muted);">預期：${escHtml(tc.expected)}</div>
         <div class="mono" style="font-size:10.5px;color:var(--ink);">實測：${escHtml(tc.actual)}</div>
-      </div>`).join('') : `<div style="font-size:11.5px;color:var(--muted);">按「執行測試」驗證計算核心：熱平衡、並聯分流、泵浦揚程、物性、膨脹水箱、板換檢核等。</div>`;
+      </div>`).join('') : `<div style="font-size:11.5px;color:var(--muted);">按「執行測試」驗證計算核心：熱平衡、並聯分流、獨立壓源平衡、控制閥權度、物性、膨脹水箱、板換與 NPSHa 等 22 項。</div>`;
+
+    const chip = (k, lbl) => `<button type="button" class="sched-chip ${sf === k ? 'on' : ''}" onclick="HF.setSchedFilter('${k}')">${lbl}</button>`;
 
     body.innerHTML = `
       <div class="panel-box">
-        <div class="panel-box-h"><span>管網水力明細 (點選高亮)</span><span class="mono">${list.length} 段</span></div>
-        <div class="tbl-x"><table class="mini-tbl">
-          <thead><tr><th>迴路 · 起→終</th><th>DN</th><th class="r">LPM</th><th class="r">m/s</th><th class="r">kPa</th></tr></thead>
+        <div class="panel-box-h"><span>管網水力明細 (點選高亮)</span><span class="mono" id="schedPipeCnt">${prData.count}/${prData.total} 段</span></div>
+        <div class="sched-filters">
+          ${chip('all', '全部')}${chip('crit', '最不利')}${chip('warn', '告警')}${chip('CHW', '冰水')}${chip('CW', '冷卻水')}${chip('SEC', '二次側')}
+          <input type="search" id="schedSearch" class="sched-search" value="${escHtml(state.schedQuery)}" placeholder="篩選編號或管徑 (例: CDU, DN200)">
+        </div>
+        <div class="tbl-x tbl-x-scroll"><table class="mini-tbl">
+          <thead><tr><th>起→終</th><th>DN</th><th class="r">LPM</th><th class="r">m/s</th><th class="r">kPa</th></tr></thead>
+          <tbody id="schedPipeBody">${prData.rows}</tbody>
+        </table></div>
+      </div>
+
+      ${balRows.length ? `<div class="panel-box">
+        <div class="panel-box-h"><span>支路水力平衡 &amp; 控制閥 Cv</span><span class="mono">${balRows.length} 末端</span></div>
+        ${(comp.lowAuthCount > 0 || comp.cautionAuthCount > 0) ? `<div class="qfix-bar" style="padding:6px 8px;margin:0;border-bottom:1px solid var(--line);"><button type="button" class="qfix-btn" onclick="HF.fixAllLowAuth('picv')">低 β 全改 PICV</button><button type="button" class="qfix-btn warn" onclick="HF.fixAllLowAuth('dp')">調高 2WV ΔP 達 50%</button></div>` : ''}
+        <div class="tbl-x tbl-x-scroll"><table class="mini-tbl">
+          <thead><tr><th>末端</th><th class="r">多餘 kPa</th><th class="r">Cv</th><th class="r">β</th></tr></thead>
           <tbody>
-            ${list.map(pr => {
-              const u = comp.nodeMap[pr.upId]?.tag || '', d = comp.nodeMap[pr.dnId]?.tag || '';
-              return `
-                <tr class="clickable ${state.selectedPipeId===pr.id?'selected':''}" onclick="HF.selectPipe('${pr.id}')">
-                  <td style="max-width:118px;overflow:hidden;text-overflow:ellipsis;"><b style="color:${(D.LOOP_SYSTEMS[pr.loopType] || D.LOOP_SYSTEMS.CHWS).ink}">${pr.loopType}</b> ${escHtml(u)}→${escHtml(d)}</td>
-                  <td class="mono" style="font-weight:700;">DN${pr.dn}</td>
-                  <td class="r mono">${Math.round(pr.flowLpm)}</td>
-                  <td class="r mono">${pr.v.toFixed(2)}</td>
-                  <td class="r mono" style="font-weight:700;">${pr.loopDpKpa.toFixed(1)}</td>
-                </tr>`;
+            ${balRows.map(b => {
+              const n = comp.nodeMap[b.nodeId] || {}, va = comp.valveAuth?.[b.nodeId];
+              return `<tr class="clickable" onclick="HF.locateNode('${b.nodeId}')" title="${escHtml(b.loopLabel)}">
+                <td style="max-width:110px;overflow:hidden;text-overflow:ellipsis;"><b>${escHtml(n.tag || '')}</b></td>
+                <td class="r mono ${b.status === 'balance' ? 'txt-warn' : ''}">${b.status === 'index' ? '基準' : b.excessKpa.toFixed(1)}</td>
+                <td class="r mono">${va ? va.cv.toFixed(1) : '—'}</td>
+                <td class="r mono ${va?.lowAuth ? 'bad' : (va?.cautionAuth ? 'txt-warn' : '')}">${va ? (va.isPicv ? 'PICV' : `${Math.round(va.authority * 100)}%`) : '—'}</td>
+              </tr>`;
             }).join('')}
           </tbody>
         </table></div>
-      </div>
+      </div>` : ''}
 
       <div class="panel-box">
         <div class="panel-box-h"><span>材料彙整 BOQ</span><span class="mono">管內水量 ${comp.pipeWaterVolM3.toFixed(2)} m³</span></div>
@@ -1201,6 +1454,14 @@
         <div class="panel-box-b" style="display:flex;flex-direction:column;gap:6px;" id="testResultsWrap">${testsHtml}</div>
       </div>
     `;
+    const ss = $('schedSearch');
+    if (ss) ss.addEventListener('input', e => {
+      state.schedQuery = e.target.value;
+      const d = schedPipeRowsHtml(state.computed);
+      const tb = $('schedPipeBody'), cnt = $('schedPipeCnt');
+      if (tb) tb.innerHTML = d.rows;
+      if (cnt) cnt.textContent = `${d.count}/${d.total} 段`;
+    });
   }
 
   function recomputeAndRender(skipInspector = false) {
@@ -1226,7 +1487,10 @@
     setOn($('filterCommonBtn'), state.paletteFilter === 'common');
     setOn($('filterAllBtn'), state.paletteFilter === 'all');
 
-    let html = '', found = 0;
+    let html = !q ? `<details class="blk-strip blk-fold">
+      <summary class="blk-strip-h" style="margin:0;"><span>快速子系統積木 (4 組)</span><span class="hint">展開一鍵擺放 ▾</span></summary>
+      <div class="blk-grid">${Object.entries(OPS.BLOCKS).map(([k, b]) => `<button type="button" class="blk-btn" onclick="HF.insertBlock('${k}')" title="${escHtml(b.desc)}">+ ${escHtml(b.label)}<i>${escHtml(b.desc)}</i></button>`).join('')}</div>
+    </details>` : '', found = 0;
     const cats = D.CATEGORIES.filter(c => !c.hidden);
     // 搜尋時跨全部分類，本案推薦排最前
     (q ? [{ id: '_rec', label: '本案推薦' }, ...cats] : cats).forEach(cat => {
@@ -1529,6 +1793,7 @@
         for (let i = 0; i < cards; i++) {
           const n = OPS.addNode(state, type, cx, cy + (i - (cards - 1) / 2) * pitch);
           if (grouped) n.qty = count;
+          if (n1.zone) n.zone = n1.zone;
           OPS.link(state, n1.id, n.id, { aPort: fromPort.id });
           ids.push(n.id);
         }
@@ -1547,10 +1812,11 @@
     let spaceHeld = false;
 
     window.addEventListener('keydown', e => {
+      const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+      if (mod && key === 'f' && !e.altKey) { e.preventDefault(); toggleFind(true); return; }
       const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
       if (typing || POP.isOpen()) return;
       if (e.altKey) return;
-      const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
       if (e.code === 'Space' && !mod) {
         // 用 Tab 移到按鈕上時，空白鍵仍是按下該按鈕
         if (document.activeElement?.matches('button:focus-visible, summary:focus-visible')) return;
@@ -1578,7 +1844,7 @@
       if (mod && key === 'd') { e.preventDefault(); duplicateSelected(); return; }
       if (mod && !e.shiftKey && key === 'z') { e.preventDefault(); undo(); }
       if (mod && (key === 'y' || (e.shiftKey && key === 'z'))) { e.preventDefault(); redo(); }
-      if (e.key === 'Escape') { setMenu('fileMenu', 'fileMenuBtn', false); setMenu('viewMenu', 'viewMenuBtn', false); cancelLink(); setToolMode('select'); }
+      if (e.key === 'Escape') { closeInlineSpec(); setMenu('fileMenu', 'fileMenuBtn', false); setMenu('viewMenu', 'viewMenuBtn', false); toggleFind(false); if (state.loopFilter !== 'all') setLoopFilter('all'); cancelLink(); setToolMode('select'); }
     });
     window.addEventListener('keyup', e => { if (e.code === 'Space') { spaceHeld = false; wrap.classList.remove('panning'); } });
     window.addEventListener('blur', () => { spaceHeld = false; wrap.classList.remove('panning'); });
@@ -1613,8 +1879,19 @@
     }, { passive: false });
 
     svg.addEventListener('mousedown', e => {
+      closeInlineSpec();
+      if (!$('canvasFindBar').hidden) toggleFind(false);
       setMenu('fileMenu', 'fileMenuBtn', false); setMenu('viewMenu', 'viewMenuBtn', false);
       if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+      const zPill = e.target.closest('.zone-pill');
+      if (zPill && e.button === 0) {
+        e.stopPropagation();
+        const zName = zPill.dataset.zone;
+        const zIds = state.nodes.filter(n => String(n.zone || '').trim() === zName).map(n => n.id);
+        selectNodes(zIds); renderCanvas(); renderInspector();
+        showToast(`已選取「${zName}」共 ${zIds.length} 台設備`);
+        return;
+      }
 
       if (e.button === 1 || e.button === 2 || spaceHeld || state.toolMode === 'pan') {
         const startX = e.clientX - state.pan.x, startY = e.clientY - state.pan.y;
@@ -1780,11 +2057,178 @@
   }
   function setLabelMode(m) { state.labelMode = m; syncViewUI(); renderCanvas(); persistState(); }
   function toggleReturn() { state.showReturn = !state.showReturn; syncViewUI(); renderCanvas(); persistState(); }
+  function toggleZones() { state.showZones = !state.showZones; syncViewUI(); renderZones(); persistState(); }
+  function setLoopFilter(f) { state.loopFilter = state.loopFilter === f && f !== 'all' ? 'all' : f; renderCanvas(); }
+  function setSchedFilter(f) { state.schedFilter = f; renderInspector(); }
+  function insertBlock(key) {
+    const r = $('canvasWrap').getBoundingClientRect();
+    const wx = (r.width * 0.42 - state.pan.x) / state.zoom;
+    const wy = (r.height * 0.42 - state.pan.y) / state.zoom;
+    const res = runOp(() => {
+      const out = OPS.insertBlock(state, key, wx, wy);
+      if (out) selectNodes(out.ids);
+      return out;
+    });
+    if (res) { reveal(res.ids); showToast(`已插入「${res.label}」(${res.ids.length} 台設備已接管)`); }
+  }
+  let findHitIds = [];
+  function renderFindList() {
+    const q = $('canvasFindInput').value.trim().toLowerCase();
+    const comp = state.computed;
+    const all = state.nodes.filter(n => {
+      if (!q) return true;
+      const d = D.EQUIP_DEFS[n.type] || {};
+      const flags = [n.isStandby ? '備用' : '', comp.orphanIds.includes(n.id) ? '未連線 孤立' : '',
+        (comp.hxCrossIds.includes(n.id) || comp.freezeIds.includes(n.id) || comp.npshWarnIds?.includes(n.id) || comp.overloadSourceIds?.includes(n.id) || comp.valveAuth?.[n.id]?.lowAuth) ? '告警 警示' : '',
+        [...(comp.inEdges[n.id] || []), ...(comp.outEdges[n.id] || [])].some(e => comp.pipeResults[e.pipe.id]?.warning) ? '超標 告警' : ''].join(' ');
+      return `${n.tag || ''} ${d.name || ''} ${d.abbr || ''} ${n.zone || ''} ${flags}`.toLowerCase().includes(q);
+    });
+    findHitIds = all.map(n => n.id);
+    const meta = all.length ? `<div class="cf-meta"><span>找到 ${all.length} 台${all.length > 24 ? '（顯示前 24）' : ''}</span><button type="button" class="link-btn" onclick="HF.selectFindHits()">全選這 ${all.length} 台</button></div>` : '';
+    $('canvasFindList').innerHTML = all.length
+      ? meta + all.slice(0, 24).map((n, i) => `<button type="button" class="cf-item${i === 0 ? ' act' : ''}" data-nid="${n.id}"><b>${escHtml(n.tag || n.type)}</b><span>${escHtml(n.zone || (D.EQUIP_DEFS[n.type] || {}).name || '')}</span></button>`).join('')
+      : '<div class="hf-pop-empty">找不到符合的設備</div>';
+  }
+  function selectFindHits() {
+    if (!findHitIds.length) return;
+    toggleFind(false); selectNodes(findHitIds); renderCanvas(); renderInspector();
+    showToast(`已選取 ${findHitIds.length} 台設備，可於右側批次修改`);
+  }
+  function toggleCapUnit() { state.capUnit = state.capUnit === 'RT' ? 'kW' : 'RT'; renderInspector(); TBL.render(); }
+  function setNodeValve(id, val) {
+    const n = nodeById(id); if (!n) return;
+    pushHistory(); applyValveType(n, val); recomputeAndRender();
+    showToast(`已將 ${n.tag} 切換為 ${val === 'picv' ? 'PICV' : (val === 'cv2' ? '電動二通閥' : '無控制閥')}`);
+  }
+  function setNodeValveDp(id, key, dp) {
+    const n = nodeById(id); if (!n) return;
+    pushHistory(); n.trimDp = { ...(n.trimDp || {}), [key]: Math.max(0, Number(dp) || 0) };
+    recomputeAndRender(); showToast(`已將 ${n.tag} 閥壓降設為 ${dp} kPa`);
+  }
+  function toggleNodeValve(id) {
+    const n = nodeById(id); if (!n) return;
+    setNodeValve(id, valveTypeOf(n) === 'picv' ? 'cv2' : 'picv');
+  }
+  function setBatchValve(val) {
+    const ts = [...state.selectedNodeIds].map(nodeById).filter(n => n && D.EQUIP_DEFS[n.type]?.role === 'terminal');
+    if (!ts.length) return;
+    pushHistory(); ts.forEach(n => applyValveType(n, val));
+    recomputeAndRender(); showToast(`已將 ${ts.length} 台末端切換為 ${val === 'picv' ? 'PICV' : '電動二通閥'}`);
+  }
+  function fixAllLowAuth(mode) {
+    const vaMap = state.computed.valveAuth || {};
+    const ids = Object.keys(vaMap).filter(id => !vaMap[id].isPicv && vaMap[id].authority < 0.5);
+    if (!ids.length) { showToast('目前沒有閥權度偏低的末端'); return; }
+    pushHistory();
+    ids.forEach(id => {
+      const n = nodeById(id); if (!n) return;
+      if (mode === 'picv') applyValveType(n, 'picv');
+      else n.trimDp = { ...(n.trimDp || {}), cv2: vaMap[id].recDpKpa };
+    });
+    recomputeAndRender();
+    showToast(mode === 'picv' ? `已將 ${ids.length} 台末端改用 PICV` : `已自動調高 ${ids.length} 台二通閥 ΔP 至 β=50%`);
+  }
+  function applyAllSuggestedRt() {
+    const si = state.computed.sourceInfo || {};
+    const ids = Object.keys(si).filter(id => si[id].sugRt && si[id].loadPct != null && si[id].loadPct > 100);
+    if (!ids.length) { showToast('目前沒有超載主機'); return; }
+    pushHistory();
+    ids.forEach(id => { const n = nodeById(id); if (n) n.capRt = si[id].sugRt; });
+    recomputeAndRender();
+    showToast(`已套用建議容量至 ${ids.length} 台超載主機`);
+  }
+  function syncRedundancyToPlant() {
+    const redMap = { '1+1': [1, 1], '2+1': [2, 1], '3+1': [3, 1], '2+0': [2, 0] };
+    const [dN, sN] = redMap[state.redundancy] || [2, 1];
+    const targets = state.nodes.filter(n => !n.isStandby && (D.EQUIP_DEFS[n.type]?.role === 'source' || n.type === 'PRI_PUMP') && D.dutyUnits(n) + D.standbyUnits(n) >= 2);
+    if (!targets.length) { showToast('目前圖面是單台獨立配置，請直接點選主機修改台數或勾選備用'); return; }
+    pushHistory();
+    targets.forEach(n => { n.qty = dN; n.standby = sN; OPS.fixStandby(n); });
+    recomputeAndRender();
+    showToast(`已同步 ${dN}運${sN}備 至 ${targets.length} 組群組設備`);
+  }
+  function closeInlineSpec() { const p = $('inlineSpecPop'); if (p) p.hidden = true; }
+  function openInlineSpec(kind, id) {
+    const pop = $('inlineSpecPop');
+    if (!pop) return;
+    if (kind === 'node') {
+      const n = nodeById(id); if (!n) return;
+      const def = D.EQUIP_DEFS[n.type] || D.EQUIP_DEFS.AHU;
+      const isTerm = def.role === 'terminal', isSrc = def.role === 'source', isPump = def.cat === 'cat_pump';
+      const vt = isTerm ? valveTypeOf(n) : null;
+      pop.innerHTML = `<div class="hf-pop-h"><b>${escHtml(n.tag || def.abbr)} · 快速改規</b><button type="button" class="hf-pop-x" onclick="HF.closeInlineSpec()">✕</button></div>
+        <div class="f-stack">
+          <div class="field"><label>編號 Tag</label><input type="text" id="isTag" class="sel-sm" value="${escHtml(n.tag || '')}"></div>
+          <div class="f-row2">
+            ${D.canGroup(def) ? `<div class="field"><label>運轉台數</label><input type="number" id="isQty" class="sel-sm mono" min="1" value="${D.dutyUnits(n)}"></div>` : ''}
+            ${isTerm ? `<div class="field"><label>單台能力 (kW)</label><input type="number" id="isVal" class="sel-sm mono" min="0" step="10" value="${n.kw ?? def.defaultKw}"></div>` : ''}
+            ${isSrc ? `<div class="field"><label>額定容量 (RT)</label><input type="number" id="isVal" class="sel-sm mono" min="0" step="25" value="${n.capRt || ''}" placeholder="自動"></div>` : ''}
+            ${isPump ? `<div class="field"><label>泵效率 (%)</label><input type="number" id="isVal" class="sel-sm mono" min="30" max="92" value="${Math.round((Number(n.eta) || def.eta || 0.75) * 100)}"></div>` : ''}
+          </div>
+          ${(isTerm || isSrc || def.role === 'hx') ? `<div class="f-row2"><div class="field"><label>設計 ΔT (°C)</label><input type="number" id="isDt" class="sel-sm mono" min="0.5" step="0.5" value="${n.dt ?? def.defaultDt}"></div><div class="field"><label>區域 Zone</label><input type="text" id="isZone" list="zoneDatalist" class="sel-sm" value="${escHtml(n.zone || '')}"></div></div>` : `<div class="field"><label>區域 Zone</label><input type="text" id="isZone" list="zoneDatalist" class="sel-sm" value="${escHtml(n.zone || '')}"></div>`}
+          ${vt ? `<div class="qfix-bar"><div class="seg-sm"><button type="button" id="isCv2" class="${vt !== 'picv' ? 'on' : ''}">2WV</button><button type="button" id="isPicv" class="${vt === 'picv' ? 'on' : ''}">PICV</button></div></div>` : ''}
+          <div class="f-row2"><button type="button" class="btn" onclick="HF.togglePane('right');HF.closeInlineSpec()">展開面板</button><button type="button" class="btn primary" id="isOk">套用 Enter</button></div>
+        </div>`;
+      const apply = () => {
+        pushHistory();
+        n.tag = $('isTag').value;
+        if ($('isQty')) n.qty = Math.max(1, Math.round(Number($('isQty').value) || 1));
+        if ($('isVal')) {
+          if (isTerm) n.kw = Math.max(0, Number($('isVal').value) || 0);
+          else if (isSrc) n.capRt = $('isVal').value === '' ? null : Math.max(0, Number($('isVal').value) || 0);
+          else if (isPump) n.eta = Math.min(0.92, Math.max(0.3, (Number($('isVal').value) || 75) / 100));
+        }
+        if ($('isDt')) n.dt = Math.max(0.5, Number($('isDt').value) || def.defaultDt);
+        if ($('isZone')) { const z = $('isZone').value.trim(); if (z) n.zone = z; else delete n.zone; }
+        OPS.fixStandby(n);
+        closeInlineSpec(); recomputeAndRender();
+      };
+      $('isOk').onclick = apply;
+      if ($('isCv2')) $('isCv2').onclick = () => { setNodeValve(n.id, 'cv2'); openInlineSpec('node', n.id); };
+      if ($('isPicv')) $('isPicv').onclick = () => { setNodeValve(n.id, 'picv'); openInlineSpec('node', n.id); };
+      pop.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); apply(); } if (ev.key === 'Escape') closeInlineSpec(); };
+      const r = $('cadSvg').getBoundingClientRect(), sz = D.getSize(n);
+      pop.hidden = false;
+      pop.style.left = `${Math.max(12, Math.min(r.left + state.pan.x + (n.x + sz.w / 2) * state.zoom - 145, window.innerWidth - 304))}px`;
+      pop.style.top = `${Math.max(60, Math.min(r.top + state.pan.y + (n.y + sz.h) * state.zoom + 8, window.innerHeight - pop.offsetHeight - 12))}px`;
+      ($('isVal') || $('isTag')).focus(); ($('isVal') || $('isTag')).select();
+    } else if (kind === 'pipe') {
+      const p = state.pipes.find(x => x.id === id); if (!p) return;
+      const pr = state.computed.pipeResults[id];
+      pop.innerHTML = `<div class="hf-pop-h"><b>管段快速改規 · DN${pr.dn}</b><button type="button" class="hf-pop-x" onclick="HF.closeInlineSpec()">✕</button></div>
+        <div class="f-stack">
+          <div class="field"><label>單程管長 (m)</label><input type="number" id="isLen" class="sel-sm mono" min="0" step="1" value="${p.lengthM ?? 15}"></div>
+          <div class="chips" style="margin-top:0;">${[5, 10, 15, 25, 40, 60].map(v => `<button type="button" class="chip" onclick="document.getElementById('isLen').value=${v}">${v}m</button>`).join('')}</div>
+          <div class="field"><label>管徑覆寫</label><select id="isDn" class="sel-sm"><option value="">自動 (推薦 DN${pr.autoDn})</option>${(D.MATERIALS[p.material] || D.MATERIALS.steel).sizes.map(s => `<option value="${s.dn}" ${Number(p.manualDn) === s.dn ? 'selected' : ''}>DN${s.dn}</option>`).join('')}</select></div>
+          <button type="button" class="btn primary" id="isOk">套用 Enter</button>
+        </div>`;
+      const apply = () => {
+        pushHistory();
+        p.lengthM = Math.max(0, Number($('isLen').value) || 0);
+        p.manualDn = $('isDn').value ? Number($('isDn').value) : null;
+        closeInlineSpec(); recomputeAndRender();
+      };
+      $('isOk').onclick = apply;
+      pop.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); apply(); } if (ev.key === 'Escape') closeInlineSpec(); };
+      const r = $('cadSvg').getBoundingClientRect(), g = state.geoms[id] || { mx: 300, my: 200 };
+      pop.hidden = false;
+      pop.style.left = `${Math.max(12, Math.min(r.left + state.pan.x + g.mx * state.zoom - 145, window.innerWidth - 304))}px`;
+      pop.style.top = `${Math.max(60, Math.min(r.top + state.pan.y + g.my * state.zoom + 18, window.innerHeight - pop.offsetHeight - 12))}px`;
+      $('isLen').focus(); $('isLen').select();
+    }
+  }
+  function toggleFind(force) {
+    const bar = $('canvasFindBar');
+    const open = force != null ? force : bar.hidden;
+    bar.hidden = !open;
+    if (open) { renderFindList(); $('canvasFindInput').focus(); $('canvasFindInput').select(); }
+  }
   function syncViewUI() {
     const c = D.VIEW.compact;
     setOn($('cardCompactBtn'), c); setOn($('cardDetailBtn'), !c);
     document.querySelectorAll('#labelSeg button').forEach(b => setOn(b, b.dataset.label === state.labelMode));
     setOn($('returnBtn'), state.showReturn);
+    if ($('zonesToggleBtn')) setOn($('zonesToggleBtn'), state.showZones);
     setOn($('routeOrthoBtn'), state.routeStyle === 'ortho');
     setOn($('routeCurveBtn'), state.routeStyle === 'curve');
     $('loopToggleBtn').textContent = state.loopFactor === 2 ? '供回 ×2' : '單程 ×1';
@@ -1948,12 +2392,18 @@
     state.diversity = cfg.diversity;
     state.redundancy = cfg.redundancy;
     state.fluidKey = cfg.fluidKey;
-    D.VIEW.compact = false; // 範本座標以詳細卡為準
-    state.labelMode = 'full';
-    syncViewUI();
     const tpl = cfg.template();
+    const isLarge = tpl.nodes.length > 16;
+    D.VIEW.compact = isLarge;
+    state.labelMode = isLarge ? 'dn' : 'full';
+    state.loopFilter = 'all';
     state.nodes = tpl.nodes;
     state.pipes = tpl.pipes;
+    if (isLarge) {
+      state.computed = HYD.solveNetwork(state);
+      OPS.autoLayout(state, state.computed);
+    }
+    syncViewUI();
     state.selectedNodeIds = new Set();
     state.selectedPipeId = null;
     state.rightTab = 'overview';
@@ -1961,7 +2411,7 @@
     recomputeAndRender();
     fitToScreen();
     markClean();
-    replacedToast(`已載入範本：${cfg.name}`, wasDirty);
+    replacedToast(`已載入範本：${cfg.name} (${state.nodes.length} 台設備 / ${state.pipes.length} 條管線)`, wasDirty);
   }
 
   function loadCase(key) {
@@ -2072,8 +2522,8 @@
         scenario: state.scenario, projectName: state.projectName,
         fluidKey: state.fluidKey, diversity: state.diversity, redundancy: state.redundancy,
         routeStyle: state.routeStyle, loopFactor: state.loopFactor,
-        isDirty: state.isDirty, layoutVersion: 9, modelVersion: 10, cardMode: D.VIEW.compact ? 'compact' : 'detail',
-        showReturn: state.showReturn, labelMode: state.labelMode,
+        isDirty: state.isDirty, layoutVersion: 9, modelVersion: 11, cardMode: D.VIEW.compact ? 'compact' : 'detail',
+        showReturn: state.showReturn, showZones: state.showZones, labelMode: state.labelMode,
         nodes: state.nodes, pipes: state.pipes
       }));
     } catch (_) {}
@@ -2085,6 +2535,8 @@
       if (!raw) return false;
       const d = JSON.parse(raw);
       if (!Array.isArray(d.nodes)) return false; // 清空後的空白畫布也要保留
+      // 若使用者未曾修改過舊版簡化範本，自動升級載入新版大型工程範本
+      if (d.isDirty === false && !(d.modelVersion >= 11)) return false;
       const { skippedNodes, skippedPipes, ...mig } = SCN.migrateJsonProject(d);
       Object.assign(state, mig);
       D.VIEW.compact = d.cardMode === 'compact';
@@ -2142,7 +2594,8 @@
     closeMenus: () => { setMenu('fileMenu', 'fileMenuBtn', false); setMenu('viewMenu', 'viewMenuBtn', false); },
     autoLayout,
     fitToScreen,
-    zoomBy, zoomTo, loadCase, setCardMode, setLabelMode, toggleReturn, toggleViewMenu, toggleFocus, toggleTable, selectOrphans,
+    zoomBy, zoomTo, loadCase, setCardMode, setLabelMode, toggleReturn, toggleZones, setLoopFilter, setSchedFilter, toggleFind, selectFindHits, insertBlock, toggleViewMenu, toggleFocus, toggleTable, selectOrphans,
+    toggleCapUnit, setNodeValve, setNodeValveDp, toggleNodeValve, setBatchValve, fixAllLowAuth, applyAllSuggestedRt, syncRedundancyToPlant, openInlineSpec, closeInlineSpec,
     chainSelected, mergeSelected, splitSelected, arrayPrompt, alignSelected, insertPrompt, startLink, cancelLink,
     undo,
     redo,
@@ -2164,6 +2617,20 @@
 
   // Boot
   $('labelSeg').addEventListener('click', e => { const b = e.target.closest('[data-label]'); if (b) setLabelMode(b.dataset.label); });
+  $('canvasFindClose').addEventListener('click', () => toggleFind(false));
+  $('canvasFindInput').addEventListener('input', renderFindList);
+  $('canvasFindInput').addEventListener('keydown', e => {
+    const items = [...$('canvasFindList').querySelectorAll('.cf-item')];
+    const cur = items.findIndex(x => x.classList.contains('act'));
+    if (e.key === 'Escape') { toggleFind(false); return; }
+    if (e.key === 'ArrowDown' && items.length) { e.preventDefault(); items.forEach((x, i) => x.classList.toggle('act', i === (cur + 1) % items.length)); items[(cur + 1) % items.length].scrollIntoView({ block: 'nearest' }); }
+    if (e.key === 'ArrowUp' && items.length) { e.preventDefault(); const nx = (cur - 1 + items.length) % items.length; items.forEach((x, i) => x.classList.toggle('act', i === nx)); items[nx].scrollIntoView({ block: 'nearest' }); }
+    if (e.key === 'Enter' && items.length) { const el = items[cur >= 0 ? cur : 0]; toggleFind(false); locate('node', el.dataset.nid); }
+  });
+  $('canvasFindList').addEventListener('click', e => {
+    const el = e.target.closest('.cf-item');
+    if (el) { toggleFind(false); locate('node', el.dataset.nid); }
+  });
   $('miniMap').addEventListener('mousedown', e => {
     const go = ev => {
       if (!miniT) return;
@@ -2175,7 +2642,19 @@
     const up = () => { window.removeEventListener('mousemove', go); window.removeEventListener('mouseup', up); };
     go(e); window.addEventListener('mousemove', go); window.addEventListener('mouseup', up);
   });
-  TBL.init($('tableDrawer'), { state, pushHistory, recompute: () => { state.nodes.forEach(n => { if (n.outs) OPS.tidyPorts(state, n.id); }); recomputeAndRender(); }, toast: showToast, locate, whenReleased });
+  $('cadSvg').addEventListener('dblclick', e => {
+    const zPill = e.target.closest('.zone-pill');
+    if (zPill) {
+      const zIds = state.nodes.filter(n => String(n.zone || '').trim() === zPill.dataset.zone).map(n => n.id);
+      if (zIds.length) fitTo(OPS.bounds(state, zIds));
+      return;
+    }
+    const nEl = e.target.closest('.svg-node');
+    if (nEl) { openInlineSpec('node', nEl.dataset.nodeId); return; }
+    const pEl = e.target.closest('.svg-pipe-group');
+    if (pEl) openInlineSpec('pipe', pEl.dataset.pipeId);
+  });
+  TBL.init($('tableDrawer'), { state, pushHistory, recompute: () => { state.nodes.forEach(n => { if (n.outs) OPS.tidyPorts(state, n.id); }); recomputeAndRender(); }, toast: showToast, locate, whenReleased, setValveType: applyValveType });
   window.addEventListener('resize', () => { if (state.computed) applyView(); });
   syncViewUI();
   setupCanvasEvents();
