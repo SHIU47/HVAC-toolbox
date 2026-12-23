@@ -1,0 +1,9 @@
+_archive/
+vendor/
+node_modules/
+release/
+graphify-out/
+assets/
+.claude/
+package-lock.json
+gemini-code-*.md

@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+
+# Production builds & packaging
+release/
+dist/
+*.exe
+sea-prep.blob
+standalone_server.js
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS / Editor temporary files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+
+# Local Claude settings
+.claude/settings.local.json
+
+# graphify knowledge graph (local)
+graphify-out/
+
+# UI probe 截圖產物
+tests/ui_probe/*_preview.png
+
+# 真實案場圖檔（樣本，不進 git）
+docs/*.ifc
+docs/*.dxf
+docs/*.dwg
+docs/*.rvt
+
+# 含外部機密文件內容的本機筆記（例如 NVIDIA DSX 準則），不進 git
+*.local.md
+*.local.json

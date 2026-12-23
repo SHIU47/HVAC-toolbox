@@ -722,7 +722,7 @@
                                 <div class="flex items-center bg-bg p-1 rounded-lg border border-border text-xs flex-wrap gap-1">
                                     <button id="btnHeatmapCdu" onclick="ViewDashboard.setHeatmapMode('cdu')" class="px-2.5 py-1 rounded font-semibold text-xs transition bg-surface text-primary shadow-2xs inline-flex items-center gap-1.5">
                                         <i data-lucide="cpu" class="w-3.5 h-3.5 text-indigo-500"></i>
-                                        <span>${_t('dash.btnHeatmapCdu', null, 'CDU 液冷主迴路')}</span>
+                                        <span>${_t('dash.btnHeatmapCdu', null, '液冷主迴路')}</span>
                                     </button>
                                     <button id="btnHeatmapFw" onclick="ViewDashboard.setHeatmapMode('fw')" class="px-2.5 py-1 rounded font-medium text-xs transition text-secondary hover:text-primary inline-flex items-center gap-1.5">
                                         <i data-lucide="server" class="w-3.5 h-3.5 text-emerald-500"></i>
@@ -805,12 +805,12 @@
 
                             <div class="p-3 bg-red-50/60 border border-red-200 rounded-xl">
                                 <div class="text-[11px] font-medium text-red-800 flex items-center gap-1.5">
-                                    <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.mechCooling', null, '機械壓縮冷卻 (DX Mechanical)')}
+                                    <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.mechCooling', null, '冰機機械製冷 (Chiller Mode)')}
                                 </div>
                                 <div class="text-lg font-bold text-red-900 mt-1 tabular-nums">
                                     ${(overall.mechModeHours || 0).toLocaleString()} <span class="text-xs font-normal text-red-700">${_t('dash.hoursUnit', null, '小時')} (${(((overall.mechModeHours || 0) / 8760) * 100).toFixed(1)}%)</span>
                                 </div>
-                                <div class="text-[10px] text-red-600 mt-0.5">${_t('dash.mechCoolingDesc', null, '高溫高濕時段壓縮機全速散熱')}</div>
+                                <div class="text-[10px] text-red-600 mt-0.5">${_t('dash.mechCoolingDesc', null, '高溫高濕時段冰機全額製冷')}</div>
                             </div>
 
                             <div class="p-3 bg-bg border border-border-subtle rounded-xl">
@@ -1651,7 +1651,7 @@
                 container.innerHTML = `
                     <div class="p-3 bg-brand-50/60 border border-brand-200 rounded-xl">
                         <div class="text-[11px] font-medium text-brand-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span> ${_t('dash.cduFreeKpi', null, 'CDU 全自然冷卻')}
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span> ${_t('dash.cduFreeKpi', null, '液冷全自然冷卻')}
                         </div>
                         <div class="text-lg font-bold text-brand-900 mt-1 tabular-nums">
                             ${(cdu.freeHours || 0).toLocaleString()} <span class="text-xs font-normal text-brand-700">${_t('dash.hoursUnit', null, '小時')} (${cdu.freeHoursPct || 0}%)</span>
@@ -1660,7 +1660,7 @@
                     </div>
                     <div class="p-3 bg-amber-50/60 border border-amber-200 rounded-xl">
                         <div class="text-[11px] font-medium text-amber-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-amber-500"></span> ${_t('dash.cduPartialKpi', null, 'CDU 部分冷卻 / 噴霧預冷')}
+                            <span class="w-2 h-2 rounded-full bg-amber-500"></span> ${_t('dash.cduPartialKpi', null, '液冷部分冷卻 / 噴霧預冷')}
                         </div>
                         <div class="text-lg font-bold text-amber-900 mt-1 tabular-nums">
                             ${(cdu.partialHours || 0).toLocaleString()} <span class="text-xs font-normal text-amber-700">${_t('dash.hoursUnit', null, '小時')} (${cdu.partialHoursPct || 0}%)</span>
@@ -1669,7 +1669,7 @@
                     </div>
                     <div class="p-3 bg-red-50/60 border border-red-200 rounded-xl">
                         <div class="text-[11px] font-medium text-red-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.cduMechKpi', null, 'CDU 機械壓縮冷卻')}
+                            <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.cduMechKpi', null, '液冷冰機製冷')}
                         </div>
                         <div class="text-lg font-bold text-red-900 mt-1 tabular-nums">
                             ${(cdu.mechHours || 0).toLocaleString()} <span class="text-xs font-normal text-red-700">${_t('dash.hoursUnit', null, '小時')} (${cdu.mechHoursPct || 0}%)</span>
@@ -1734,11 +1734,11 @@
                         <div class="text-lg font-bold text-brand-900 mt-1 tabular-nums">
                             ${(combined.freeHours || 0).toLocaleString()} <span class="text-xs font-normal text-brand-700">${_t('dash.hoursUnit', null, '小時')} (${combined.freeHoursPct || 0}%)</span>
                         </div>
-                        <div class="text-[10px] text-brand-600 mt-0.5">${_t('dash.combFreeDesc', null, 'CDU與Fanwall同時完全免開冰機')}</div>
+                        <div class="text-[10px] text-brand-600 mt-0.5">${_t('dash.combFreeDesc', null, '液冷與Fanwall同時完全免開冰機')}</div>
                     </div>
                     <div class="p-3 bg-amber-50/60 border border-amber-200 rounded-xl">
                         <div class="text-[11px] font-medium text-amber-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-amber-500"></span> ${_t('dash.combPartial', null, '混合冷卻 (CDU自然+氣冷冰機)')}
+                            <span class="w-2 h-2 rounded-full bg-amber-500"></span> ${_t('dash.combPartial', null, '混合冷卻 (液冷自然+氣冷冰機)')}
                         </div>
                         <div class="text-lg font-bold text-amber-900 mt-1 tabular-nums">
                             ${(combined.partialHours || 0).toLocaleString()} <span class="text-xs font-normal text-amber-700">${_t('dash.hoursUnit', null, '小時')} (${combined.partialHoursPct || 0}%)</span>
@@ -1903,10 +1903,10 @@
                 if (mode === 'cdu' || mode === 'mode') {
                     legendEl.innerHTML = `
                         <div class="flex items-center gap-4 flex-wrap">
-                            <span class="font-bold text-primary">${_t('dash.cduLegendTitle', null, 'CDU 液冷排熱圖例:')}</span>
+                            <span class="font-bold text-primary">${_t('dash.cduLegendTitle', null, '液冷排熱圖例:')}</span>
                             <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#10B981]"></span> ${_t('dash.cduLegendFree', null, '全自然冷卻 (Free Cooling - 絕熱塔/乾冷器零冰機)')}</span>
                             <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#F59E0B]"></span> ${_t('dash.cduLegendTrim', null, '部分自然冷卻 / 噴霧預冷 (Trim Mode / Attention)')}</span>
-                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#EF4444]"></span> ${_t('dash.cduLegendMech', null, '機械壓縮冷卻 (DX Mode)')}</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#EF4444]"></span> ${_t('dash.cduLegendMech', null, '冰機全額製冷 (Chiller Mode)')}</span>
                         </div>
                         <div class="text-[11px] text-tertiary flex items-center gap-1.5"><i data-lucide="info" class="w-3 h-3 text-slate-400 shrink-0"></i><span>${_t('dash.hoverHint', null, '移動滑鼠至像素格可查看該小時完整數據')}</span></div>
                     `;
@@ -1924,7 +1924,7 @@
                         <div class="flex items-center gap-4 flex-wrap">
                             <span class="font-bold text-primary">${_t('dash.combLegendTitle', null, '全廠雙迴路綜合圖例:')}</span>
                             <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#10B981]"></span> ${_t('dash.combLegendFree', null, '全廠雙零冰機 (液冷與氣冷皆免開冰機)')}</span>
-                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#F59E0B]"></span> ${_t('dash.combLegendTrim', null, '混合冷卻 (CDU自然冷卻 + 氣冷冰機運轉)')}</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#F59E0B]"></span> ${_t('dash.combLegendTrim', null, '混合冷卻 (液冷自然冷卻 + 氣冷冰機運轉)')}</span>
                             <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#EF4444]"></span> ${_t('dash.combLegendMech', null, '全廠機械製冷 (高溫尖峰)')}</span>
                         </div>
                         <div class="text-[11px] text-tertiary flex items-center gap-1.5"><i data-lucide="info" class="w-3 h-3 text-slate-400 shrink-0"></i><span>${_t('dash.combLegendHint', null, '呈現全廠兩套冷卻系統同時聯鎖運轉型態')}</span></div>
@@ -2001,7 +2001,7 @@
                     if (!item) return;
 
                     const md = getMonthAndDay(d);
-                    const cduModeText = item.cduMode === 'free' ? _t('dash.cduModeFree', null, '自然排熱 (零冰機)') : (item.cduMode === 'partial' ? _t('dash.cduModePartial', null, '噴霧預冷/修整') : _t('dash.cduModeMech', null, '機械壓縮'));
+                    const cduModeText = item.cduMode === 'free' ? _t('dash.cduModeFree', null, '自然排熱 (零冰機)') : (item.cduMode === 'partial' ? _t('dash.cduModePartial', null, '噴霧預冷/修整') : _t('dash.cduModeMech', null, '冰機製冷'));
                     const fwModeText = item.fwMode === 'free' ? _t('dash.fwModeFree', null, '氣側自然冷卻 (Economizer)') : _t('dash.fwModeMech', null, '氣冷冰機運轉製冷');
 
                     tooltip.innerHTML = `
@@ -2133,7 +2133,7 @@
             });
 
             const modeTitles = {
-                cdu: 'CDU 液冷主迴路自然冷卻排熱型態',
+                cdu: '液冷主迴路排熱型態',
                 fw: 'Fanwall 氣冷冰水迴路運轉型態',
                 combined: '全廠綜合雙迴路聯鎖運轉型態',
                 pue: '即時 PUE 分布',

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>圖塊總表</title>
+<!-- V1.2 Phase 4：2D 設備圖塊總表。每種設備畫 0° / 90° / 180°，兩種縮放（遠看、近看）。
+     直接雙擊開啟即可（file://），或用 Edge headless 截圖：
+     msedge --headless=new --user-data-dir=<暫存> --window-size=2000,2600 --screenshot=out.png symbol_sheet.html -->
+<style>
+  body { margin: 0; background: #121314; color: #bfbfbf; font: 13px "Segoe UI", "Microsoft JhengHei UI", sans-serif; }
+  h1 { font-size: 18px; font-weight: 400; color: #e6e6e6; margin: 16px 20px 4px; }
+  p { margin: 0 20px 12px; color: #8c8c8c; font-size: 12px; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<h1>2D 設備圖塊總表（V1.2）</h1>
+<p>每列一種設備：左三格＝遠看（約 1:100），右三格＝近看；各三格依序為 0°、90°、180°。第一列機櫃示範鎖定與選取狀態。</p>
+<canvas id="sheet"></canvas>
+<script>window.addEventListener("error", e => document.body.insertAdjacentHTML("afterbegin", "<pre style=\"color:#F48771;margin:8px 20px\">" + e.message + "</pre>"));</script>
+<script src="../../js/geom.js"></script>
+<script src="../../js/presets.js"></script>
+<script src="../../js/assumptions.js"></script>
+<script src="../../js/state.js"></script>
+<script src="../../js/objects.js"></script>
+<script src="../../js/symbols.js"></script>
+<script>
+const TYPES = [
+  ['rack', { label: 'R-01', kw: 80, cooling: 'liquid' }], ['netrack', { label: 'NW-01' }],
+  ['crac', { label: 'CRAH-01', kw: 100 }], ['inrow', { label: 'IR-01', kw: 40 }],
+  ['fanwall', { label: 'FW-01', kw: 300 }], ['sidecar', { label: 'SC-01' }],
+  ['cdu', { label: 'CDU-01', kw: 800 }], ['chiller', { label: 'CH-01', kw: 1000 }],
+  ['drycooler', { label: 'DC-01' }], ['cooling_tower', { label: 'CT-01' }],
+  ['pump_station', { label: 'P-01', pumps: 3 }], ['plate_hex', { label: 'HX-01' }],
+  ['buffer_tank', { label: 'TK-01' }], ['ups', { label: 'UPS-01' }],
+  ['battery', { label: 'BAT-01' }], ['pdu', { label: 'PDU-01' }],
+  ['busduct', { label: 'BD-01' }], ['genset', { label: 'GEN-01' }],
+  ['transformer', { label: 'TR-01' }], ['firecab', { label: 'FS-01' }],
+  ['hot_contain', { label: 'HAC-01' }], ['container20', { label: 'CTN-20' }],
+  ['container40', { label: 'CTN-40' }], ['pillar', { label: 'C1' }],
+  ['wall', { label: 'W-01' }], ['door', { label: 'D-01' }],
+  ['row_manifold', { label: 'RM-01' }], ['l2a_cdu', { label: 'L2A-01', kw: 70 }],
+  ['valve', { label: 'V-01', valveType: 'isolation' }], ['valve', { label: 'CV-01', valveType: 'control' }],
+  ['valve', { label: 'CK-01', valveType: 'check' }], ['valve', { label: 'FM-01', valveType: 'flowmeter' }],
+];
+const CELL = 150, NAMEW = 120, COLS = 2;
+const rows = Math.ceil(TYPES.length / COLS);
+const cv = document.getElementById('sheet');
+const W = COLS * (NAMEW + CELL * 6 + 20), H = rows * CELL;
+cv.width = W; cv.height = H;
+const ctx = cv.getContext('2d');
+
+function drawOne(o, cx, cy, scale, sel, hov) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.save();
+  if (o.rot) ctx.rotate(o.rot * Math.PI / 180);
+  Symbols.body(ctx, o, scale, sel, hov);
+  if (sel) {
+    const w = o.w * scale, d = o.d * scale;
+    ctx.strokeStyle = o.locked ? '#E0B97F' : '#3994BC'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+    ctx.strokeRect(-w / 2 - 4, -d / 2 - 4, w + 8, d + 8); ctx.setLineDash([]);
+  }
+  ctx.restore();
+  Symbols.label(ctx, o, scale, sel, hov);
+  ctx.restore();
+}
+
+TYPES.forEach(([type, ov], i) => {
+  const col = Math.floor(i / rows), row = i % rows;
+  const x0 = col * (NAMEW + CELL * 6 + 20), y0 = row * CELL;
+  ctx.fillStyle = '#191A1B'; ctx.fillRect(x0, y0, NAMEW, CELL - 1);
+  ctx.fillStyle = '#D4D4D4'; ctx.font = '13px "Segoe UI", "Microsoft JhengHei UI"'; ctx.textBaseline = 'top';
+  ctx.fillText(getObjDef(type).label, x0 + 10, y0 + 10);
+  ctx.fillStyle = '#8C8C8C'; ctx.font = '11px "Segoe UI"';
+  ctx.fillText(type, x0 + 10, y0 + 30);
+  const base = createObject(type, 0, 0, ov);
+  const near = Math.min(0.12, (CELL - 34) / Math.max(base.w, base.d));
+  const far = near * 0.4;
+  [far, near].forEach((s, si) => [0, 90, 180].forEach((rot, ri) => {
+    const cx = x0 + NAMEW + (si * 3 + ri) * CELL + CELL / 2, cy = y0 + CELL / 2;
+    // 格子
+    ctx.strokeStyle = 'rgba(255,255,255,0.05)'; ctx.strokeRect(cx - CELL / 2 + 0.5, cy - CELL / 2 + 0.5, CELL - 1, CELL - 1);
+    const o = { ...base, rot };
+    // 第一列機櫃：近看 90° 示範選取、180° 示範鎖定
+    const sel = type === 'rack' && si === 1 && ri === 1;
+    if (type === 'rack' && si === 1 && ri === 2) o.locked = true;
+    drawOne(o, cx, cy, s, sel, false);
+  }));
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>六種 POD 對照表（開發用）</title>
+<style>html,body{margin:0;height:100%;background:#eceef1;overflow:hidden}canvas{display:block}
+.lb{position:fixed;font:600 15px system-ui,"Microsoft JhengHei";color:#222}</style>
+</head>
+<body>
+<!-- 開發用：六種 POD 不含外殼，從正面看機櫃配置，用來跟文件 p10 對照。?cooler=1 顯示冷卻器；?focus=0..5 近看第幾台 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="../js/core/util.js"></script>
+<script src="../js/equipment/pod_dims.js"></script>
+<script src="../js/textures/shell.js"></script>
+<script src="../js/materials.js"></script>
+<script src="../js/equipment/rack_types.js"></script>
+<script src="../js/equipment/container_pod.js"></script>
+<script src="../js/equipment/pod_configs.js"></script>
+<script src="../js/equipment/underfloor.js"></script>
+<script src="../js/equipment/cable_tray.js"></script>
+<script src="../js/equipment/dry_cooler_cdu.js"></script>
+<script src="../js/equipment/power_center.js"></script>
+<script src="../js/equipment/pod.js"></script>
+<script>
+(()=>{
+const cooler=/cooler=1/.test(location.search);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
+renderer.outputEncoding=THREE.sRGBEncoding;document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#eceef1');
+scene.add(new THREE.HemisphereLight('#ffffff','#888888',0.9));const d=new THREE.DirectionalLight('#ffffff',0.7);d.position.set(8,14,12);scene.add(d);
+const cam=new THREE.PerspectiveCamera(30,innerWidth/innerHeight,0.1,500);
+const types=['gpu','ew','ns','storage','cpu','lpu'];
+types.forEach((t,i)=>{const pod=DSX.equipment.createPOD({type:t,cooler});
+  pod.parts.forEach(p=>{const c=p.userData.dsx.cat;if(c==='shell')p.visible=false;
+    if(p.userData.dsx.type==='facade-front'||p.userData.dsx.type==='roof')p.visible=false;});
+  const x=(i%3-1)*15,y=(i<3?1:0)*(cooler?7.5:4.5);pod.group.position.set(x,y,0);scene.add(pod.group);
+  const lb=document.createElement('div');lb.className='lb';lb.textContent=pod.config.name;document.body.appendChild(lb);
+  const p=new THREE.Vector3(x-5,y+(cooler?6.2:3.3),0);
+  const place=()=>{const v=p.clone().project(cam);lb.style.left=((v.x+1)/2*innerWidth)+'px';lb.style.top=((1-v.y)/2*innerHeight)+'px';};
+  lb.place=place;});
+const focus=+(new URLSearchParams(location.search).get('focus')||-1);
+cam.position.set(4,cooler?12:7,cooler?44:30);const ctr=new THREE.OrbitControls(cam,renderer.domElement);ctr.target.set(0,cooler?5:3,0);
+if(focus>=0){const x=(focus%3-1)*15,y=(focus<3?1:0)*(cooler?7.5:4.5);cam.position.set(x+2,y+2.2,8.5);ctr.target.set(x,y+1.5,0);}
+ctr.update();
+(function loop(){ctr.update();renderer.render(scene,cam);document.querySelectorAll('.lb').forEach(l=>l.place());requestAnimationFrame(loop);})();
+})();
+</script>
+</body>
+</html>
