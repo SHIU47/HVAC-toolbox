@@ -3,7 +3,6 @@
 
   // ── 圖面批次操作 (不碰 DOM)：智慧接口、批次連線、陣列、合併、插入、拓樸排版 ──
   const D = global.HF_EQUIP;
-  const HYD = global.HF_HYD;
   const TRIM = global.HF_TRIM;
   const GRID = 10;
   const snap = v => Math.round(v / GRID) * GRID;
@@ -53,7 +52,7 @@
   }
   const family = l => (l === 'CHWR' ? 'CHWS' : l);
   function check(st, a, pa, b, pb) {
-    const r = HYD.validateConnection(a, pa, b, pb, st.pipes);
+    const r = global.HF_HYD.validateConnection(a, pa, b, pb, st.pipes);
     if (!r.valid) return r;
     let loop = r.loopType;
     const la = carriedLoop(st, a), lb = carriedLoop(st, b);
@@ -269,6 +268,9 @@
     return all;
   }
 
+  // 一張卡代表多台時，「整張是備用機」不再成立
+  function fixStandby(n) { if (n.isStandby && D.dutyUnits(n) + D.standbyUnits(n) > 1) delete n.isStandby; }
+
   function newNode(st, type, x, y) {
     const def = D.EQUIP_DEFS[type];
     // 沿用圖上最近一台同型設備的設計參數，不必每台重打
@@ -278,7 +280,7 @@
       qty: 1, kw: def.defaultKw, dt: def.defaultDt, equipDpKpa: def.defaultEquipDp, trim: TRIM.getTrim({}, def)
     };
     if (same) {
-      ['kw', 'dt', 'equipDpKpa', 'supT', 'cop', 'capRt', 'eta', 'approach', 'secDpKpa', 'cwDt', 'condDpKpa', 'trimDp', 'trim'].forEach(k => {
+      ['kw', 'dt', 'equipDpKpa', 'supT', 'cop', 'capRt', 'eta', 'approach', 'secDpKpa', 'cwDt', 'condDpKpa', 'cwSupT', 'staticLiftM', 'trimDp', 'trim'].forEach(k => {
         if (same[k] != null) node[k] = JSON.parse(JSON.stringify(same[k]));
       });
     }
@@ -482,5 +484,5 @@
     N.forEach(n => { n.y = Math.round(n.y - minY + 60); });
   }
 
-  global.HF_OPS = { snap, uid, byId, box, best, check, addPipe, freeOut, link, linkGroups, chain, tidyPorts, copyNodes, array, merge, split, addNode, newNode, insertOnPipe, straighten, separate, setCompact, align, autoLayout, bounds, nextTag };
+  global.HF_OPS = { fixStandby, snap, uid, byId, box, best, check, addPipe, freeOut, link, linkGroups, chain, tidyPorts, copyNodes, array, merge, split, addNode, newNode, insertOnPipe, straighten, separate, setCompact, align, autoLayout, bounds, nextTag };
 })(typeof window !== 'undefined' ? window : globalThis);

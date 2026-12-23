@@ -5,7 +5,8 @@
   // 1. 同一設備多條出管：依目標上下排序分配車道，彼此不交叉
   // 2. 多條管匯入同一接口：共用靠近目標的豎幹管 (畫成共管)
   // 3. 只繞過真正擋路的設備，不再繞到整張圖的最外圍
-  const STUB = 16, LANE = 9, PAD = 9;
+  const LANE = 9, PAD = 9;
+  let STUB = 24; // 出入口直管段；欄距很窄時 (精簡卡) 縮成 16，留空間給轉彎
   const DIR = { E: [1, 0], W: [-1, 0], N: [0, -1], S: [0, 1] };
 
   function simplify(pts) {
@@ -108,9 +109,15 @@
       let l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) * (hor ? 1 : 0.35);
       if (shareStart && i < pts.length - 2) l *= 0.15;
       if (shareEnd && i > 0) l *= 0.15;
-      if (l > bestL) { bestL = l; best = { mx: (pts[i].x + pts[i + 1].x) / 2, my: (pts[i].y + pts[i + 1].y) / 2, len: l, hor }; }
+      if (l > bestL) { bestL = l; best = { mx: (pts[i].x + pts[i + 1].x) / 2, my: (pts[i].y + pts[i + 1].y) / 2, len: Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y), hor, seg: { a: pts[i], b: pts[i + 1] } }; }
     }
     return best || { mx: pts[0].x, my: pts[0].y, len: 0, hor: true };
+  }
+
+  function bezierAt(p0, p1, p2, p3, t) {
+    const u = 1 - t, f = k => u * u * u * p0[k] + 3 * u * u * t * p1[k] + 3 * u * t * t * p2[k] + t * t * t * p3[k];
+    const g = k => u * u * (p1[k] - p0[k]) + 2 * u * t * (p2[k] - p1[k]) + t * t * (p3[k] - p2[k]);
+    return { x: f('x'), y: f('y'), ang: Math.atan2(g('y'), g('x')) * 180 / Math.PI };
   }
 
   // items: [{ id, aId, bId, a:{x,y,dir,key}, b:{x,y,dir,key} }]，a 為出水端
@@ -122,12 +129,15 @@
         const d1 = DIR[a.dir] || DIR.E, d2 = DIR[b.dir] || DIR.W;
         const c1 = { x: a.x + d1[0] * k, y: a.y + d1[1] * k }, c2 = { x: b.x + d2[0] * k, y: b.y + d2[1] * k };
         out[id] = {
-          d: `M ${a.x} ${a.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${b.x} ${b.y}`, pts: null, len: 999, hor: true,
+          d: `M ${a.x} ${a.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${b.x} ${b.y}`, pts: null, len: Math.abs(b.x - a.x), hor: true,
+          arrow: bezierAt(a, c1, c2, b, 0.8),
           mx: 0.125 * a.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * b.x, my: 0.125 * a.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * b.y
         };
       });
       return out;
     }
+    const gaps = items.filter(({ a, b }) => a.dir === 'E' && b.dir === 'W' && b.x > a.x + 30).map(({ a, b }) => b.x - a.x);
+    STUB = Math.min(...gaps, 999) < 90 ? 16 : 24;
     const byA = {}, byB = {}, bySrc = {};
     items.forEach(it => {
       (byA[it.a.key] = byA[it.a.key] || []).push(it);

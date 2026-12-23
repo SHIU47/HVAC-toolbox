@@ -1,20 +1,40 @@
 (function (global) {
   'use strict';
 
+  // ── 流體物性隨水溫變化 ──
+  // 純水：IAPWS 常壓值內插。乙二醇：Melinder (2010, IIR) 多項式，濃度為體積 %，x 為換算後的質量分率
+  // freeze 凍結點 °C：Engineering ToolBox 體積 % 表 (40% = −23.5；25/33% 由 20/30/40% 內插取整)，比 Melinder 值高 2–3°C，偏保守
+  // minSup 允許最低供水溫 = 凍結點 + 約 3°C，低於此值警示
   const FLUIDS = {
-    water: { label: '純水 Water', cp: 4.186, rho: 998, mu: 0.001002 },
-    eg25:  { label: '25% 乙二醇', cp: 3.910, rho: 1037, mu: 0.001750 },
-    eg33:  { label: '33% 乙二醇', cp: 3.720, rho: 1051, mu: 0.002350 },
-    eg40:  { label: '40% 乙二醇', cp: 3.550, rho: 1063, mu: 0.003100 }
+    water: { label: '純水 Water', freeze: 0, minSup: 4 },
+    eg25:  { label: '25% 乙二醇', x: 0.2710, freeze: -10.7, minSup: -7.5 },
+    eg33:  { label: '33% 乙二醇', x: 0.3545, freeze: -16.4, minSup: -13 },
+    eg40:  { label: '40% 乙二醇', x: 0.4264, freeze: -23.5, minSup: -20 }
   };
-
-  const MATERIALS = {
-    steel:  { label: 'Sch40 碳鋼 (0.046 mm)', epsMm: 0.046 },
-    sus:    { label: 'SUS304 不鏽鋼 (0.015 mm)', epsMm: 0.015 },
-    copper: { label: '銅管 (0.0015 mm)', epsMm: 0.0015 },
-    pvc:    { label: 'PVC / HDPE (0.005 mm)', epsMm: 0.005 }
+  const WATER = { // 0–60°C，每 5°C：密度 kg/m³、比熱 kJ/kg·K、黏度 mPa·s
+    rho: [999.8, 1000.0, 999.7, 999.1, 998.2, 997.0, 995.7, 994.0, 992.2, 990.2, 988.0, 985.7, 983.2],
+    cp:  [4.220, 4.205, 4.196, 4.189, 4.184, 4.182, 4.180, 4.179, 4.179, 4.180, 4.181, 4.183, 4.185],
+    mu:  [1.792, 1.519, 1.306, 1.138, 1.002, 0.890, 0.797, 0.719, 0.653, 0.596, 0.547, 0.504, 0.466]
   };
+  const MEG = {
+    rho: [[1034.0, 131.1, 0.749, -106.2, -96.23, 489.1], [-0.4781, -0.6876, 0.7855, 1.229, -7.211], [-0.002692, 0.004805, -0.003995, -0.01153], [4.725e-6, 1.69e-6, 4.982e-5]],
+    cp:  [[3737.0, -1799.0, -993.3, 2610.0, 1537.0, -16180.0], [2.93, 10.46, 3.516, -1.189, -42.72], [-0.004675, -0.04147, 0.05109, -0.1643], [-1.389e-5, 1.847e-5, -7.138e-4]],
+    mu:  [[-6.437255, 2.471, 0.03328, 1.659, 3.089, -18.65], [-0.0255, -0.01171, 0.01086, 0.003157, 0.01831], [1.782e-4, 1.052e-4, 1.051e-4, 4.063e-4], [-7.669e-7, -1.634e-6, -6.475e-6]]
+  };
+  function fluidAt(key, tC) {
+    const f = FLUIDS[key] || FLUIDS.water;
+    const T = Math.min(60, Math.max(f.freeze, Number.isFinite(tC) ? tC : 10));
+    if (!f.x) {
+      const i = Math.min(11, Math.floor(T / 5)), w = T / 5 - i;
+      const at = a => a[i] + (a[i + 1] - a[i]) * w;
+      return { ...f, key: 'water', tC: T, rho: at(WATER.rho), cp: at(WATER.cp), mu: at(WATER.mu) / 1000 };
+    }
+    const dt = T - 31.728, dx = f.x - 0.308462;
+    const poly = c => c.reduce((s, row, i) => s + dt ** i * row.reduce((a, v, j) => a + v * dx ** j, 0), 0);
+    return { ...f, key, tC: T, rho: poly(MEG.rho), cp: poly(MEG.cp) / 1000, mu: Math.exp(poly(MEG.mu)) };
+  }
 
+  // ── 管內徑：DN20–600 碳鋼 Sch40 (ASME B36.10M)，DN700 以上 STD 壁厚 9.53 mm ──
   const PIPE_SIZES = [
     { dn: 20,   idMm: 20.93 }, { dn: 25,   idMm: 26.64 }, { dn: 32,   idMm: 35.04 },
     { dn: 40,   idMm: 40.90 }, { dn: 50,   idMm: 52.50 }, { dn: 65,   idMm: 62.71 },
@@ -22,19 +42,33 @@
     { dn: 150,  idMm: 154.05 }, { dn: 200,  idMm: 202.72 }, { dn: 250,  idMm: 254.51 },
     { dn: 300,  idMm: 303.23 }, { dn: 350,  idMm: 333.35 }, { dn: 400,  idMm: 381.00 },
     { dn: 450,  idMm: 428.65 }, { dn: 500,  idMm: 477.82 }, { dn: 600,  idMm: 574.65 },
-    { dn: 700,  idMm: 681.00 }, { dn: 800,  idMm: 781.00 }, { dn: 900,  idMm: 881.00 },
-    { dn: 1000, idMm: 981.00 }, { dn: 1200, idMm: 1181.0 }
+    { dn: 700,  idMm: 692.14 }, { dn: 800,  idMm: 793.74 }, { dn: 900,  idMm: 895.34 },
+    { dn: 1000, idMm: 996.94 }, { dn: 1200, idMm: 1200.14 }
   ];
+  const sizeTable = ids => PIPE_SIZES.slice(0, ids.length).map((s, i) => ({ dn: s.dn, idMm: ids[i] }));
+  const MATERIALS = {
+    steel:  { label: 'Sch40 碳鋼 (0.046 mm)', epsMm: 0.046, sizes: PIPE_SIZES },
+    // SUS Sch10S (ASME B36.19M)；DN700 以上無 10S，以 Sch10 壁厚 7.92 / 9.53 mm 計
+    sus:    { label: 'SUS304 Sch10S (0.015 mm)', epsMm: 0.015, sizes: sizeTable([22.45, 27.86, 36.62, 42.72, 54.79, 66.93, 82.80, 108.20, 134.50, 161.48, 211.56, 264.67, 314.71, 346.04, 396.84, 447.64, 496.92, 596.90, 695.36, 796.96, 898.56, 996.94, 1200.14]) },
+    copper: { label: '銅管 Type L (0.0015 mm)', epsMm: 0.0015, sizes: sizeTable([19.94, 26.04, 32.13, 38.23, 50.42, 62.61, 74.80, 99.19, 123.83, 148.46, 196.22, 244.48, 293.75]) }, // ASTM B88，最大 DN300
+    pvc:    { label: 'PVC / HDPE (0.005 mm)', epsMm: 0.005, sizes: PIPE_SIZES.slice(0, 18) } // Sch40 外徑壁厚同碳鋼，最大 DN600
+  };
 
-  const IEC_MOTORS = [3.7, 5.5, 7.5, 11, 15, 18.5, 22, 30, 37, 45, 55, 75, 90, 110, 132, 160, 200, 250, 315, 355, 400];
+  const IEC_MOTORS = [0.55, 0.75, 1.1, 1.5, 2.2, 3, 4, 5.5, 7.5, 11, 15, 18.5, 22, 30, 37, 45, 55, 75, 90, 110, 132, 160, 200, 250, 315, 355, 400];
+  // 軸功率 ×1.15 後取上一級；超過 400 kW 標記 over，不默默卡在頂端
+  function pickMotor(shaftKw) {
+    const m = IEC_MOTORS.find(v => v >= shaftKw * 1.15);
+    return { kw: m || IEC_MOTORS[IEC_MOTORS.length - 1], over: !m };
+  }
+  const motorText = (kw, over) => `${over ? '＞' : ''}${kw} kW`;
 
   const LOOP_SYSTEMS = {
-    CHWS:   { name: '冰水供水 CHWS', color: '#2563EB', dash: '' },
-    CHWR:   { name: '冰水回水 CHWR', color: '#EA580C', dash: '' },
-    CW:     { name: '冷卻水 CW',     color: '#16A34A', dash: '' },
-    PCW:    { name: '製程冷卻水 PCW', color: '#0891B2', dash: '' },
-    TCW:    { name: '液冷二次側 TCW', color: '#7C3AED', dash: '' },
-    BYPASS: { name: '旁通/定壓管',    color: '#64748B', dash: '6 4' }
+    CHWS:   { name: '冰水供水 CHWS', color: '#2563EB', ink: '#1D4ED8', dash: '' },
+    CHWR:   { name: '冰水回水 CHWR', color: '#EA580C', ink: '#B93C08', dash: '' },
+    CW:     { name: '冷卻水 CW',     color: '#16A34A', ink: '#15703A', dash: '' },
+    PCW:    { name: '製程冷卻水 PCW', color: '#0891B2', ink: '#0E6D88', dash: '' },
+    TCW:    { name: '液冷二次側 TCW', color: '#7C3AED', ink: '#6D28D9', dash: '' },
+    BYPASS: { name: '旁通/定壓管',    color: '#64748B', ink: '#475569', dash: '6 4' }
   };
 
   const VALVE_PACKAGES = {
@@ -112,7 +146,7 @@
     },
     MT_CHILLER: {
       cat: 'cat_source', name: '中溫冰水主機 MT', enName: 'Medium-Temp Chiller', abbr: 'MCH',
-      role: 'source', layer: 0, w: CW, h: CH, color: '#0284C7', bg: '#F0F9FF', common: false,
+      role: 'source', layer: 0, w: CW, h: CH, color: '#0369A1', bg: '#F0F9FF', common: false,
       defaultKw: 0, defaultDt: 5, defaultEquipDp: 45, defaultValvePkg: 'chiller_kit',
       purpose: '無塵室專供 13/18°C 乾盤管 DCC 使用，大幅提升壓縮機 COP。',
       upstreamHint: 'DCC 顯熱回水總管', downstreamHint: '緩衝水槽 / Fab 分集水器',
@@ -136,7 +170,7 @@
     },
     DRY_COOLER: {
       cat: 'cat_source', name: '自然冷卻乾冷器', enName: 'Free-Cooling Dry Cooler', abbr: 'FC',
-      role: 'source', layer: 0, w: CW, h: CH, color: '#0891B2', bg: '#ECFEFF', common: false,
+      role: 'source', layer: 0, w: CW, h: CH, color: '#0E7490', bg: '#ECFEFF', common: false,
       defaultKw: 0, defaultDt: 6, defaultEquipDp: 35, defaultValvePkg: 'chiller_kit',
       purpose: '低外氣時取代壓縮機直接散熱，用於資料中心或製程節能並聯冷源。',
       upstreamHint: '高溫回水 / 過濾器', downstreamHint: '緩衝水槽 / 冰水總管 (與高溫冰機並聯)',
@@ -147,8 +181,8 @@
     },
     COOLING_TOWER: {
       cat: 'cat_source', name: '冷卻水塔', enName: 'Cooling Tower', abbr: 'CT',
-      role: 'passthrough', layer: 0, w: CW, h: CH, color: '#16A34A', bg: '#ECFDF3', common: false,
-      defaultKw: 0, defaultDt: 5, defaultEquipDp: 30, defaultValvePkg: 'chiller_kit',
+      role: 'passthrough', layer: 0, w: CW, h: CH, color: '#15803D', bg: '#ECFDF3', common: false,
+      defaultKw: 0, defaultDt: 5, defaultEquipDp: 25, defaultValvePkg: 'chiller_kit',
       purpose: '將水冷式冰機冷凝器吸熱排出至大氣，維持冷卻水 32→37°C 循環。',
       upstreamHint: '冷凝器高溫冷卻水 (CW)', downstreamHint: '冷卻水泵 / 冰機冷凝器側',
       ports: [
@@ -216,7 +250,7 @@
 
     CW_PUMP: {
       cat: 'cat_pump', name: '冷卻水泵', enName: 'Condenser Water Pump', abbr: 'CWP',
-      role: 'passthrough', layer: 0, w: CW, h: CH, color: '#16A34A', bg: '#ECFDF3', common: true,
+      role: 'passthrough', layer: 0, w: CW, h: CH, color: '#15803D', bg: '#ECFDF3', common: true,
       defaultKw: 0, defaultDt: 5, defaultEquipDp: 0, defaultValvePkg: 'pump_kit',
       purpose: '克服冷卻水塔靜揚程、管路與主機冷凝器壓降，循環 32/37°C 冷卻水。',
       upstreamHint: '冷卻水塔出水', downstreamHint: '水冷主機冷凝器',
@@ -273,7 +307,7 @@
     },
     MAKEUP_UNIT: {
       cat: 'cat_tank', name: '自動補水定壓裝置', enName: 'Makeup Water Unit', abbr: 'MUW',
-      role: 'accessory', layer: 1, w: CW, h: CH, color: '#0284C7', bg: '#F0F9FF', common: false,
+      role: 'accessory', layer: 1, w: CW, h: CH, color: '#0369A1', bg: '#F0F9FF', common: false,
       defaultKw: 0, defaultDt: 5, defaultEquipDp: 0, defaultValvePkg: 'none',
       purpose: '監測系統回水壓並自動補充軟水或乙二醇溶液，避免水泵氣蝕。',
       upstreamHint: '軟水箱', downstreamHint: '系統回水定壓點',
@@ -431,7 +465,7 @@
     },
     MAU: {
       cat: 'cat_terminal', name: '外氣空調箱 MAU', enName: 'Make-Up Air Unit', abbr: 'MAU',
-      role: 'terminal', layer: 4, w: CW, h: CH, color: '#059669', bg: '#ECFDF5', common: true,
+      role: 'terminal', layer: 4, w: CW, h: CH, color: '#047857', bg: '#ECFDF5', common: true,
       defaultKw: 250, defaultDt: 7, defaultEquipDp: 45, defaultValvePkg: 'std_terminal',
       purpose: '無塵室與大型場館外氣深度冷卻除濕，維持正壓並承擔主要潛熱負荷。',
       upstreamHint: '低溫冰水幹線 (LT-CHWS 7°C)', downstreamHint: '冰水回水總管',
@@ -442,7 +476,7 @@
     },
     PAU: {
       cat: 'cat_terminal', name: '預冷新風機 PAU', enName: 'Pre-Cooled Air Unit', abbr: 'PAU',
-      role: 'terminal', layer: 4, w: CW, h: CH, color: '#0D9488', bg: '#F0FDFA', common: false,
+      role: 'terminal', layer: 4, w: CW, h: CH, color: '#0F766E', bg: '#F0FDFA', common: false,
       defaultKw: 90, defaultDt: 6, defaultEquipDp: 32, defaultValvePkg: 'std_terminal',
       purpose: '預先處理商辦與商場外氣焓值與濕度，減輕樓層 AHU/FCU 盤管負擔。',
       upstreamHint: '樓層立管 / 分集水器', downstreamHint: '系統末端',
@@ -453,7 +487,7 @@
     },
     FCU: {
       cat: 'cat_terminal', name: '小型送風機 FCU', enName: 'Fan Coil Unit', abbr: 'FCU',
-      role: 'terminal', layer: 4, w: CW, h: CH, color: '#6366F1', bg: '#EEF2FF', common: true,
+      role: 'terminal', layer: 4, w: CW, h: CH, color: '#4F46E5', bg: '#EEF2FF', common: true,
       defaultKw: 12, defaultDt: 5, defaultEquipDp: 20, defaultValvePkg: 'std_terminal',
       purpose: '辦公隔間、專櫃店鋪與走廊之分散式末端冷卻單元，設定台數可代表整層群組。',
       upstreamHint: '區分歧閥組 / 樓層支管', downstreamHint: '系統末端',
@@ -464,7 +498,7 @@
     },
     DCC: {
       cat: 'cat_terminal', name: '潔淨室乾盤管 DCC', enName: 'Dry Cooling Coil', abbr: 'DCC',
-      role: 'terminal', layer: 4, w: CW, h: CH, color: '#0284C7', bg: '#F0F9FF', common: true,
+      role: 'terminal', layer: 4, w: CW, h: CH, color: '#0369A1', bg: '#F0F9FF', common: true,
       defaultKw: 50, defaultDt: 5, defaultEquipDp: 28, defaultValvePkg: 'std_terminal',
       purpose: '無塵室天花回風通道專用顯熱盤管，須以高於露點之 13°C 冰水運轉防止結露。',
       upstreamHint: '中溫冰水幹線 (MT-CHWS)', downstreamHint: '系統末端',
@@ -510,7 +544,7 @@
     // 08 Data Center Liquid Cooling
     CDU: {
       cat: 'cat_dc_liq', name: '液冷分配單元 CDU', enName: 'Coolant Distribution Unit', abbr: 'CDU',
-      role: 'hx', layer: 2, w: CW, h: CH, color: '#0891B2', bg: '#ECFEFF', common: true,
+      role: 'hx', layer: 2, w: CW, h: CH, color: '#0E7490', bg: '#ECFEFF', common: true,
       defaultKw: 0, defaultDt: 7, defaultSecDt: 7, defaultEquipDp: 55, defaultValvePkg: 'chiller_kit',
       purpose: '隔離 Facility Water (一次冰水) 與高純度 Technology Water (二次液冷)，內建雙冗餘泵與板換。',
       upstreamHint: '一次側高溫冰水 (CHWS 12–18°C)', downstreamHint: 'Rack Manifold / 液冷機櫃 (TCW 紫色迴路)',
@@ -570,13 +604,14 @@
     DRY_COOLER:          { supT: 12, cop: 28 },   // 並聯自然冷卻：外氣夠低時可達系統供水溫
     HEAT_PUMP:           { supT: 7,  cop: 4.6 },
     ICE_TANK:            { supT: 7 },             // 融冰側經混水閥調至系統供水溫
-    COOLING_TOWER:       { cwRange: 5, cwSupT: 32 },
+    COOLING_TOWER:       { cwSupT: 32, staticLiftM: 5 }, // staticLiftM 集水盤到噴頭的靜揚程
     CW_PUMP: { eta: 0.78 },
     PRI_PUMP: { eta: 0.75 }, SEC_PUMP: { eta: 0.75 }, VFD_PUMP: { eta: 0.78 }, CDU_PUMP: { eta: 0.70 },
     PHE:           { approach: 1.5, secDp: 40 },
     SHELL_TUBE_HX: { approach: 3.0, secDp: 35 },
     CDU:           { approach: 2.0, secDp: 60 },
-    BUFFER_TANK:   { holdMin: 5 }
+    BUFFER_TANK:   { holdMin: 5 },
+    EXP_TANK:      { fillKpa: 150, maxKpa: 300, maxT: 30 } // 初充壓力、最高運轉壓力 (錶壓)、停機最高水溫
   };
   Object.entries(DETAIL).forEach(([k, v]) => { if (EQUIP_DEFS[k]) Object.assign(EQUIP_DEFS[k], v); });
   Object.values(EQUIP_DEFS).forEach(d => { if (d.cat === 'cat_valve') d.hidden = true; });
@@ -629,7 +664,7 @@
 
   global.HF_EQUIP = {
     VIEW, OUTS, MAX_OUTS, outCount, getSize, getPorts, canGroup, hasStandby, dutyUnits, standbyUnits,
-    FLUIDS,
+    FLUIDS, fluidAt, pickMotor, motorText,
     MATERIALS,
     PIPE_SIZES,
     IEC_MOTORS,

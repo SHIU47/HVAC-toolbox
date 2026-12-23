@@ -44,22 +44,42 @@
     zoom: 1,
     history: { past: [], future: [] },
     computed: null,
-    testResults: null
+    testResults: null,
+    isDirty: false
   };
 
+  const setOn = (el, on, aria = 'aria-pressed') => { el.classList.toggle('on', on); el.setAttribute(aria, on); };
+  const setMenu = (menu, btn, open) => { $(menu).hidden = !open; $(btn).setAttribute('aria-expanded', open); };
   function escHtml(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  function showToast(msg) {
+  function showToast(msg, ms, action) {
     const t = $('toast');
     t.textContent = msg;
+    if (action) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'toast-act'; b.textContent = action.label;
+      b.addEventListener('click', () => { t.classList.remove('show', 'has-act'); action.fn(); });
+      t.append(b);
+    }
+    t.classList.toggle('has-act', Boolean(action));
     t.classList.add('show');
     clearTimeout(showToast._tm);
-    showToast._tm = setTimeout(() => t.classList.remove('show'), 2300);
+    showToast._tm = setTimeout(() => t.classList.remove('show', 'has-act'), ms || (action ? 9000 : 2300));
   }
+
+  // 滑鼠按著時先不重畫面板：重畫會換掉按鈕，讓那一下點擊落空
+  let pointerHeld = false;
+  const waiting = [];
+  const releasePointer = () => { pointerHeld = false; setTimeout(() => waiting.splice(0).forEach(fn => fn()), 0); };
+  window.addEventListener('pointerdown', () => { pointerHeld = true; }, true);
+  window.addEventListener('pointerup', releasePointer, true);
+  window.addEventListener('pointercancel', releasePointer, true);
+  window.addEventListener('blur', () => { if (pointerHeld) releasePointer(); });
+  function whenReleased(fn) { if (pointerHeld) waiting.push(fn); else setTimeout(fn, 0); }
 
   const snapG = OPS.snap;
   const nodeById = id => state.nodes.find(n => n.id === id);
@@ -68,7 +88,7 @@
   function snapshot() {
     return JSON.stringify({
       scenario: state.scenario, projectName: state.projectName, fluidKey: state.fluidKey,
-      diversity: state.diversity, redundancy: state.redundancy, compact: D.VIEW.compact,
+      diversity: state.diversity, redundancy: state.redundancy, loopFactor: state.loopFactor, compact: D.VIEW.compact,
       nodes: state.nodes, pipes: state.pipes
     });
   }
@@ -79,6 +99,14 @@
     if (state.history.past.length > 60) state.history.past.shift();
     state.history.future = [];
     updateHistoryButtons();
+  }
+
+  // 與最近一次載入範本/匯入/存檔時相比，圖面是否改過
+  let cleanSnap = '';
+  function markClean() { cleanSnap = snapshot(); state.isDirty = false; persistState(); }
+  // 換掉整張圖之後：一律可以一鍵復原，改過的圖說得更明白
+  function replacedToast(msg, wasDirty) {
+    showToast(wasDirty ? `${msg}。原圖有未存檔的修改` : msg, 9000, { label: '復原', fn: undo });
   }
 
   function updateHistoryButtons() {
@@ -93,7 +121,9 @@
     if (!snap || snap === cur) { updateHistoryButtons(); return; }
     to.push(cur);
     const { compact, ...data } = JSON.parse(snap);
+    const shown = new Set(state.nodes.map(n => n.id)), swapped = !data.nodes.some(n => shown.has(n.id)) || compact !== D.VIEW.compact;
     Object.assign(state, data);
+    if (D.VIEW.compact !== compact && state.labelMode !== 'off') state.labelMode = compact ? 'dn' : 'full';
     D.VIEW.compact = compact;
     const ids = new Set(state.nodes.map(n => n.id));
     state.selectedNodeIds = new Set([...state.selectedNodeIds].filter(id => ids.has(id)));
@@ -101,6 +131,7 @@
     syncScenarioUI(); syncViewUI();
     updateHistoryButtons();
     recomputeAndRender();
+    if (swapped) fitToScreen(); // 換回另一張圖時，原本的視角對不上
     showToast(msg);
   }
   const undo = () => stepHistory(state.history.past, state.history.future, '已復原上一步');
@@ -138,7 +169,8 @@
     const geoms = RTR.routeAll(ends, state.nodes.map(OPS.box), state.routeStyle);
     state.geoms = geoms;
     const lineK = D.VIEW.compact ? 0.62 : 1;
-    let html = '', labels = '';
+    let html = '', arrows = '';
+    const list = [];
     // 選取/最不利畫在最上層
     const prio = p => (state.selectedPipeId === p.id ? 2 : (state.showCritical && comp.criticalPipeIds.has(p.id) ? 1 : 0));
     state.pipes.slice().sort((a, b) => prio(a) - prio(b)).forEach(p => {
@@ -163,26 +195,82 @@
         ${line(col, sw, dash)}${ret}
         ${state.showFlowAnim && !lod && pr.flowLpm > 0 && !loopMeta.dash && !pr.isReturn ? line('rgba(255,255,255,0.78)', Math.max(1.4, sw * 0.34), 'class="pipe-flow-anim"') : ''}
       </g>`;
-      labels += pipeLabel(p, pr, geom, { isSel, isCrit, col, lod });
+      const lb = labelBox(pr, geom, { isSel, lod });
+      if (lb) list.push({ p, pr, geom, lb, o: { isSel, isCrit, ink: pr.warning ? '#B91C1C' : loopMeta.ink } });
+      if (pr.flowLpm > 0) arrows += flowArrow(geom, lb, sw, col);
     });
+    placeLabels(list);
     $('pipesLayer').innerHTML = html;
-    $('labelsLayer').innerHTML = labels;
+    $('labelsLayer').innerHTML = arrows + list.map(l => pipeLabel(l.p, l.pr, l.lb, l.o)).join('');
   }
 
-  function pipeLabel(p, pr, g, { isSel, isCrit, col, lod }) {
-    const alert = isSel || pr.warning;
-    if ((state.labelMode === 'off' || lod) && !alert) return '';
-    const full = isSel || (state.labelMode === 'full' && !D.VIEW.compact && !lod) || (state.labelMode === 'full' && g.len > 110);
-    const border = isSel ? '#2563EB' : (pr.warning ? '#DC2626' : (isCrit ? '#F59E0B' : '#CBD5E1'));
+  // 標籤尺寸與預設位置；兩台設備靠得近時改用窄版三行
+  function labelBox(pr, g, { isSel, lod }) {
+    if ((state.labelMode === 'off' || lod) && !isSel && !pr.warning) return null;
+    const full = isSel || (state.labelMode === 'full' && (!D.VIEW.compact || g.len > 126));
+    const kind = !full ? 'dn' : (g.hor && g.len < 150 && !lod ? 'narrow' : 'full');
+    const [w, h] = { dn: [40, 15], narrow: [78, 44], full: [114, 33] }[kind];
     const k = lod ? Math.min(2.2, 0.8 / state.zoom) : 1;
-    const w = full ? 98 : 40, h = full ? 33 : 15;
-    const tr = `translate(${(g.mx - w * k / 2).toFixed(1)}, ${(g.my - h * k / 2).toFixed(1)}) scale(${k.toFixed(2)})`;
+    return { kind, k, flip: Boolean(g.seg && g.seg.b.x < g.seg.a.x), w: w * k, h: h * k, x: g.mx - w * k / 2, y: g.my - h * k / 2 };
+  }
+  // 壓到設備卡或別的標籤時：先就近挪，再沿管線找空位，還是不行就縮成只有管徑
+  function placeLabels(list) {
+    const cards = state.nodes.map(OPS.box), placed = [];
+    const hit = (a, x, y, b, m) => x < b.x + b.w + m && b.x < x + a.w + m && y < b.y + b.h + m && b.y < y + a.h + m;
+    list.sort((a, b) => (b.o.isSel ? 1 : 0) - (a.o.isSel ? 1 : 0)).forEach(({ lb, geom }) => {
+      const dy = lb.h + 4, dx = lb.w * 0.6;
+      const free = (x, y) => !cards.some(c => hit(lb, x, y, c, 1)) && !placed.some(c => hit(lb, x, y, c, 2));
+      const tries = geom.hor
+        ? [[0, 0], [dx, 0], [-dx, 0], [0, -dy], [0, dy], [dx, -dy], [-dx, -dy], [dx, dy], [-dx, dy]]
+        : [[0, 0], [0, dy], [0, -dy], [0, 2 * dy], [0, -2 * dy], [dx, 0], [-dx, 0]];
+      const t = tries.find(([a, b]) => free(lb.x + a, lb.y + b));
+      if (t) { lb.x += t[0]; lb.y += t[1]; }
+      else {
+        const along = [];
+        (geom.pts || []).slice(1).forEach((q, i) => {
+          const p = geom.pts[i], l = Math.hypot(q.x - p.x, q.y - p.y), n = Math.floor(l / 6);
+          for (let k = 0; k <= n; k++) along.push({ x: p.x + (q.x - p.x) * k / Math.max(1, n), y: p.y + (q.y - p.y) * k / Math.max(1, n) });
+        });
+        const near = c => Math.hypot(c.x - geom.mx, c.y - geom.my);
+        along.sort((a, b) => near(a) - near(b));
+        const seek = () => {
+          const c = along.find(q => free(q.x - lb.w / 2, q.y - lb.h / 2));
+          if (c) { lb.x = c.x - lb.w / 2; lb.y = c.y - lb.h / 2; }
+          return c;
+        };
+        if (!seek() && lb.kind !== 'dn') { Object.assign(lb, { kind: 'dn', w: 40 * lb.k, h: 15 * lb.k, x: geom.mx - 20 * lb.k, y: geom.my - 7.5 * lb.k }); seek(); }
+      }
+      placed.push(lb);
+    });
+  }
+  // 靜態流向箭頭：畫在標籤下游側的管段上，沒空位就省略（窄版標籤內另有箭頭）
+  function flowArrow(g, lb, sw, col) {
+    let x, y, ang;
+    if (g.seg) {
+      const { a, b } = g.seg, l = Math.hypot(b.x - a.x, b.y - a.y);
+      const cover = lb ? (Math.abs(b.x - a.x) > Math.abs(b.y - a.y) ? lb.w : lb.h) / 2 : 0;
+      if (l / 2 < cover + 26) return '';
+      const t = 0.5 + (cover + 9) / l;
+      x = a.x + (b.x - a.x) * t; y = a.y + (b.y - a.y) * t; ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+    } else ({ x, y, ang } = g.arrow);
+    const r = Math.max(4.5, sw * 0.95);
+    return `<path class="flow-arrow" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${ang.toFixed(0)})" d="M${-r * 0.8} ${-r} L${r} 0 L${-r * 0.8} ${r} Z" fill="${col}" stroke="#F8FAFC" stroke-width="1.4" stroke-linejoin="round" pointer-events="none"/>`;
+  }
+  function pipeLabel(p, pr, lb, { isSel, isCrit, ink }) {
+    const border = isSel ? '#2563EB' : (pr.warning ? '#DC2626' : (isCrit ? '#F59E0B' : '#CBD5E1'));
+    const w = lb.w / lb.k, h = lb.h / lb.k;
     const T = (x, y, a, sz, fw, c, t) => `<text x="${x}" y="${y}" text-anchor="${a}" font-family="JetBrains Mono, monospace" font-size="${sz}" font-weight="${fw}" fill="${c}">${t}</text>`;
-    return `<g class="svg-pipe-group" data-pipe-id="${p.id}" transform="${tr}">
-      <rect width="${w}" height="${h}" rx="${full ? 7 : 4}" fill="#FFFFFF" fill-opacity="0.96" stroke="${border}" stroke-width="${isSel || isCrit ? 1.6 : 1}"/>
-      ${full ? T(7, 13.5, 'start', 10.5, 700, col, `DN${pr.dn}`) + T(w - 7, 13.5, 'end', 9.5, 600, '#334155', `${pr.v.toFixed(2)}m/s`) +
-        T(7, 26.5, 'start', 9, 600, '#64748B', `${pr.lengthM || 0}m · ${pr.loopType}`) + T(w - 7, 26.5, 'end', 9, 700, '#0F172A', `${pr.loopDpKpa.toFixed(1)}k`)
-        : T(w / 2, 11, 'middle', 9.5, 700, col, `DN${pr.dn}`)}
+    const v = `${pr.v.toFixed(2)} m/s`, dp = `${pr.loopDpKpa.toFixed(1)} kPa`;
+    const body = {
+      dn: () => T(w / 2, 11, 'middle', 9.5, 700, ink, `DN${pr.dn}`),
+      narrow: () => T(7, 12.5, 'start', 10.5, 700, ink, `DN${pr.dn}`) + (pr.flowLpm > 0 ? `<path d="M${w - 17} 9 H${w - 8} M${w - 11.5} 5.8 L${w - 8} 9 L${w - 11.5} 12.2" fill="none" stroke="${ink}" stroke-width="1.5" class="lb-arrow"${lb.flip ? ` transform="rotate(180 ${w - 12.5} 9)"` : ''}/>` : '') +
+        T(7, 25, 'start', 9, 600, '#334155', v) + T(7, 37.5, 'start', 9, 700, '#0F172A', dp),
+      full: () => T(7, 13.5, 'start', 10.5, 700, ink, `DN${pr.dn}`) + T(w - 7, 13.5, 'end', 9.5, 600, '#334155', v) +
+        T(7, 26.5, 'start', 9, 600, '#475569', `${pr.lengthM || 0}m ${pr.loopType}`) + T(w - 7, 26.5, 'end', 9, 700, '#0F172A', dp)
+    }[lb.kind]();
+    return `<g class="svg-pipe-group" data-pipe-id="${p.id}" transform="translate(${lb.x.toFixed(1)}, ${lb.y.toFixed(1)}) scale(${lb.k.toFixed(2)})">
+      <rect width="${w}" height="${h}" rx="${lb.kind === 'dn' ? 4 : 7}" fill="#FFFFFF" fill-opacity="0.96" stroke="${border}" stroke-width="${isSel || isCrit ? 1.6 : 1}"/>
+      ${body}
     </g>`;
   }
 
@@ -195,9 +283,21 @@
     })).join('');
   }
 
+  // 匯出用：以 100% 比例、無選取框重畫完整圖面，取完再還原畫面
+  function withFullDrawing(fn) {
+    const keep = { zoom: state.zoom, ids: state.selectedNodeIds, pipe: state.selectedPipeId, link: state.linkFrom };
+    Object.assign(state, { zoom: 1, selectedNodeIds: new Set(), selectedPipeId: null, linkFrom: null });
+    try { renderPipes(); renderNodes(); fn(); }
+    finally {
+      Object.assign(state, { zoom: keep.zoom, selectedNodeIds: keep.ids, selectedPipeId: keep.pipe, linkFrom: keep.link });
+      renderCanvas();
+    }
+  }
+
   function renderCanvas() {
     renderPipes(); renderNodes(); applyView();
     renderMini(); renderLegend();
+    $('emptyState').hidden = state.nodes.length > 0;
   }
 
   // 拖曳中：只重走管線、平移被拖的卡片
@@ -312,9 +412,9 @@
     const body = $('inspectorBody');
     const tab = state.rightTab;
 
-    $('tabOverview').classList.toggle('on', tab === 'overview');
-    $('tabProp').classList.toggle('on', tab === 'prop');
-    $('tabSchedule').classList.toggle('on', tab === 'schedule');
+    setOn($('tabOverview'), tab === 'overview', 'aria-selected');
+    setOn($('tabProp'), tab === 'prop', 'aria-selected');
+    setOn($('tabSchedule'), tab === 'schedule', 'aria-selected');
 
     if (tab === 'prop') {
       if (state.selectedNodeIds.size > 1) { renderBatchInspector(comp, body); return; }
@@ -352,14 +452,13 @@
 
   // 供水溫不同的熱源不能併成一組選型，改逐組列出
   function plantSizingRows(comp) {
-    const src = state.nodes.filter(n => comp.sourceInfo[n.id]?.cop && !n.isStandby && comp.sourceInfo[n.id].loadKw > 0);
-    const temps = new Set(src.map(n => comp.temps[n.id]?.sup).filter(t => t != null).map(t => t.toFixed(1)));
-    if (temps.size > 1) {
-      return src.map(n => `<div class="cp-step"><span>${escHtml(n.tag)}（${comp.temps[n.id].sup.toFixed(0)}°C）</span><b class="mono" style="color:var(--accent);">${D.dutyUnits(n)}運${D.standbyUnits(n)}備 × ${comp.sourceInfo[n.id].sugRt} RT</b></div>`).join('') +
+    const ps = HYD.plantSizing(state.nodes, comp);
+    if (ps.split) {
+      return ps.sources.map(s => `<div class="cp-step"><span>${escHtml(s.tag)}（${s.supT.toFixed(0)}°C）</span><b class="mono" style="color:var(--accent);">${s.duty}運${s.standby}備 × ${s.rt} RT</b></div>`).join('') +
         '<div class="cp-step"><span>冰水泵組</span><b>各系統分開選，見下方摘要</b></div>';
     }
     return `<div class="cp-step"><span>建議冰水主機</span><b class="mono" style="color:var(--accent);">${comp.dutyN + comp.standbyN} 台 × ${comp.unitChillerRt} RT (${comp.dutyN}運${comp.standbyN}備)</b></div>
-          <div class="cp-step"><span>建議冰水泵組</span><b class="mono">${Math.round(comp.flowPerPumpLpm)} LPM · ${comp.designHeadM.toFixed(1)}m · ${comp.recMotorKw} kW</b></div>`;
+          <div class="cp-step"><span>${comp.decBestPath.totalKpa > 0 ? '建議一次側泵組' : '建議冰水泵組'}</span><b class="mono">${Math.round(comp.flowPerPumpLpm)} LPM · ${comp.designHeadM.toFixed(1)}m · ${D.motorText(comp.recMotorKw, comp.recMotorOver)}</b></div>`;
   }
 
   function equipSummaryHtml(comp) {
@@ -369,16 +468,37 @@
     }).join('');
     const pumpRows = state.nodes.filter(n => comp.pumpDuty[n.id]).map(n => {
       const p = comp.pumpDuty[n.id];
-      return `<tr class="clickable" onclick="HF.selectNode('${n.id}')"><td><b>${escHtml(n.tag)}</b></td><td class="r mono">${Math.round(p.perLpm)}×${p.duty}${p.standby ? '+' + p.standby : ''}</td><td class="r mono">${p.headM.toFixed(1)} m</td><td class="r mono">${p.motorKw} kW</td></tr>`;
+      return `<tr class="clickable" onclick="HF.selectNode('${n.id}')"><td><b>${escHtml(n.tag)}</b></td><td class="r mono">${Math.round(p.perLpm)}×${p.duty}${p.standby ? '+' + p.standby : ''}</td><td class="r mono">${p.headM.toFixed(1)} m</td><td class="r mono ${p.motorOver ? 'txt-warn' : ''}">${D.motorText(p.motorKw, p.motorOver)}</td></tr>`;
     }).join('');
     if (!srcRows && !pumpRows) return '';
     return `<div class="panel-box">
         <div class="panel-box-h"><span>設備運轉摘要</span><span class="hint">點列可選取</span></div>
-        <table class="mini-tbl">
-          ${srcRows ? `<thead><tr><th>熱源</th><th class="r">負荷</th><th class="r">耗電</th><th class="r">回水</th></tr></thead><tbody>${srcRows}</tbody>` : ''}
-          ${pumpRows ? `<thead><tr><th>泵浦</th><th class="r">LPM×台</th><th class="r">揚程</th><th class="r">馬達</th></tr></thead><tbody>${pumpRows}</tbody>` : ''}
-        </table>
+        ${srcRows ? `<div class="tbl-x"><table class="mini-tbl"><thead><tr><th>熱源</th><th class="r">負荷</th><th class="r">耗電</th><th class="r">回水</th></tr></thead><tbody>${srcRows}</tbody></table></div>` : ''}
+        ${pumpRows ? `<div class="tbl-x"><table class="mini-tbl"><thead><tr><th>泵浦</th><th class="r">LPM×台</th><th class="r">揚程</th><th class="r">馬達</th></tr></thead><tbody>${pumpRows}</tbody></table></div>` : ''}
       </div>`;
+  }
+
+  const freezeText = comp => comp.fluid.key === 'water'
+    ? '純水供水低於 4°C，蒸發器有結冰破管風險。請提高供水溫度或改用乙二醇。'
+    : `${comp.fluid.label} 凍結點約 ${comp.fluid.freeze}°C，供水溫已低於建議下限 ${comp.fluid.minSup}°C。請提高供水溫度或濃度。`;
+  const crossText = (comp, id) => {
+    const t = comp.temps[id];
+    return `一次側回水 ${fx1(t.ret)}°C 不低於二次側回水 ${fx1(t.secRet)}°C，熱量傳不過去。請降低一次側 ΔT，或提高二次側溫度與 ΔT。`;
+  };
+  const loopOf = (comp, id) => comp.waterLoops.find(L => L.exp && L.nodeIds.includes(id) && L.volM3 > 0);
+  // 會讓數字不可信的問題放在面板最上方
+  function alertsHtml(comp) {
+    const link = id => `<button type="button" class="link-btn" onclick="HF.locateNode('${id}')">${escHtml(comp.nodeMap[id].tag)}</button>`;
+    const box = (cls, title, text) => `<div class="alert ${cls}"><b>${title}：</b>${text}</div>`;
+    const over = Object.keys(comp.pumpDuty).filter(id => comp.pumpDuty[id].motorOver);
+    return [
+      comp.hasCycle && box('fail', '供水管接成環路', `${[...comp.cycleNodeIds].map(link).join('、')}。環路內流量無法計算，請檢查管線方向或改接回水口。`),
+      comp.orphanCount > 0 && box(comp.orphanKw > 0 ? 'fail' : 'warn', `${comp.orphanCount} 台設備未連線`, `${comp.orphanKw > 0 ? `末端負荷 ${fx0(comp.orphanKw)} kW 沒有計入系統。` : ''}<button type="button" class="link-btn" onclick="HF.selectOrphans()">全部選取</button>`),
+      ...comp.hxCrossIds.map(id => box('fail', '板換溫度交叉', `${link(id)} ${crossText(comp, id)}`)),
+      comp.freezeIds.length && box('fail', '凍結風險', `${comp.freezeIds.map(link).join('、')} ${freezeText(comp)}`),
+      over.length && box('fail', '馬達超過 400 kW', `${over.map(link).join('、')}。請增加並聯台數或改高壓馬達。`),
+      comp.missingReturnWarn && box('warn', '單程 ×1 但沒有畫回水管', '揚程只含供水管，約少算一半管損。請補畫回水管，或切回「供回 ×2」。')
+    ].filter(Boolean).join('');
   }
 
   function renderOverviewTab(comp, body) {
@@ -387,11 +507,12 @@
     const bp = comp.bestPath;
     const tankEstimate = scen.tankMode === 'buffer'
       ? { label: '5 分鐘應急蓄冷緩衝水槽', val: `${((comp.designLpm * 5) / 1000).toFixed(1)} m³`, sub: `依設計流量 ${Math.round(comp.designLpm)} LPM × 5 min` }
-      : { label: '閉式系統定壓膨脹水箱', val: `${Math.max(100, Math.round(comp.sysWaterVolM3 * 1000 * 0.045)).toLocaleString()} L`, sub: `系統水容積 ${comp.sysWaterVolM3.toFixed(2)} m³ × 4.5%` };
+      : HYD.expansionSummary(comp);
 
     body.innerHTML = `
+      ${alertsHtml(comp)}
       <div class="basis-bar">
-        <div class="basis-meta"><span>${scen.tempBasis}</span><span>${comp.fluid.label.split(' ')[0]}</span></div>
+        <div class="basis-meta"><span>${scen.tempBasis}</span><span title="ρ ${comp.fluid.rho.toFixed(0)} kg/m³ · cp ${comp.fluid.cp.toFixed(3)} · μ ${(comp.fluid.mu * 1000).toFixed(2)} mPa·s">${comp.fluid.label.replace(' Water', '')} · 平均 ${comp.fluid.tC.toFixed(1)}°C</span></div>
         <div class="basis-row">
           <div>
             <label style="font-size:10.5px;font-weight:700;color:var(--muted);display:block;margin-bottom:2px;">同時使用率 Diversity</label>
@@ -423,17 +544,17 @@
         <div class="kpi-mini">
           <div class="k">系統設計總流量</div>
           <div class="v">${Math.round(comp.designLpm).toLocaleString()} <small style="font-size:11px;">LPM</small></div>
-          <div class="s">${(comp.designLpm * 0.06).toFixed(1)} m³/h</div>
+          <div class="s">${(comp.designLpm * 0.06).toFixed(1)} m³/h${state.diversity < 1 ? ` · 含使用率 ${Math.round(state.diversity * 100)}%` : ''}</div>
         </div>
         <div class="kpi-mini warn">
           <div class="k">一次側最不利揚程 (+15%)</div>
-          <div class="v">${comp.designHeadM.toFixed(1)} <small style="font-size:11px;">mAq</small></div>
+          <div class="v">${comp.designHeadM.toFixed(1)} <small style="font-size:11px;">${comp.headUnit}</small></div>
           <div class="s">${comp.designHeadKpa.toFixed(1)} kPa</div>
         </div>
         <div class="kpi-mini">
           <div class="k">主機耗電 (壓縮機)</div>
-          <div class="v">${Math.round(comp.plantKwe).toLocaleString()} <small style="font-size:11px;">kWe</small></div>
-          <div class="s">${comp.designRt > 0 ? (comp.plantKwe / comp.designRt).toFixed(3) : '—'} kW/RT · 泵軸 ${pumpTotalShaft(comp).toFixed(1)} kW</div>
+          <div class="v">${Math.round(comp.chillerKwe).toLocaleString()} <small style="font-size:11px;">kWe</small></div>
+          <div class="s">${comp.chillerKwPerRt != null ? comp.chillerKwPerRt.toFixed(3) : '—'} kW/RT · 泵軸 ${pumpTotalShaft(comp).toFixed(1)} kW</div>
         </div>
       </div>
 
@@ -449,19 +570,19 @@
       ${equipSummaryHtml(comp)}
 
       <div class="panel-box">
-        <div class="panel-box-h"><span>最不利迴路 &amp; 工程規範檢核</span><span class="mono" style="color:var(--warn);">${bp.totalKpa.toFixed(1)} kPa</span></div>
+        <div class="panel-box-h"><span>最不利迴路 &amp; 工程規範檢核</span><span class="mono" style="color:var(--warn-ink);">${bp.totalKpa.toFixed(1)} kPa</span></div>
         <div class="panel-box-b">
           <div class="dp-bar">${dpBar(bp)}</div>
-          <div class="cp-step"><span>管網 (含供回 ×${state.loopFactor})</span><b class="mono">${bp.pipeDpKpa.toFixed(1)} kPa</b></div>
-          <div class="cp-step"><span>設備本體內阻</span><b class="mono">${(bp.equipDpKpa - bp.trimDpKpa).toFixed(1)} kPa</b></div>
-          <div class="cp-step"><span>內建閥件</span><b class="mono">${bp.trimDpKpa.toFixed(1)} kPa</b></div>
+          <div class="cp-step"><span><i class="dp-dot" style="background:#2563EB"></i>管網 (含供回 ×${state.loopFactor})</span><b class="mono">${bp.pipeDpKpa.toFixed(1)} kPa</b></div>
+          <div class="cp-step"><span><i class="dp-dot" style="background:#0F766E"></i>設備本體內阻</span><b class="mono">${(bp.equipDpKpa - bp.trimDpKpa).toFixed(1)} kPa</b></div>
+          <div class="cp-step"><span><i class="dp-dot" style="background:#D97706"></i>內建閥件</span><b class="mono">${bp.trimDpKpa.toFixed(1)} kPa</b></div>
+          ${comp.decBestPath.totalKpa > 0 ? `<div class="cp-step"><span>二次泵側（水槽/分離器後）迴路壓損</span><b class="mono">${comp.decBestPath.totalKpa.toFixed(1)} kPa</b></div>` : ''}
           ${comp.secBestPath.totalKpa > 0 ? `<div class="cp-step"><span>二次側 (PHE/CDU) 迴路壓損</span><b class="mono">${comp.secBestPath.totalKpa.toFixed(1)} kPa</b></div>` : ''}
           <div style="font-size:10.5px;color:var(--muted);margin:5px 0 8px;">路徑：${bp.chain.map(c => escHtml(c.tag)).join(' → ') || '—'}</div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;">
             <span class="check-pill ${comp.overloadCount===0?'pass':'fail'}">${comp.overloadCount===0?'流速全數合規':`流速超標 ${comp.overloadCount} 條`}</span>
             <span class="check-pill ${comp.dpHighCount===0?'pass':'warn'}">${comp.dpHighCount===0?'比摩阻 ≤ 400 Pa/m':`高摩阻 ${comp.dpHighCount} 條`}</span>
             ${comp.lowDtCount > 0 ? `<span class="check-pill warn">低 ΔT 熱源 ${comp.lowDtCount} 台</span>` : ''}
-            ${comp.orphanCount > 0 ? `<button type="button" class="check-pill warn as-btn" onclick="HF.selectOrphans()">未連線設備 ${comp.orphanCount} 台 · 點選定位</button>` : ''}
           </div>
         </div>
       </div>
@@ -476,15 +597,17 @@
   const fx0 = v => Math.round(v || 0).toLocaleString();
 
   function numField(field, label, value, unit, step, opts = {}) {
+    // 手動覆寫中的欄位：可一鍵恢復自動
+    if (opts.allowEmpty && value !== '' && value != null) opts.hint = `<button type="button" class="link-btn" data-act="auto" data-f="${field}">恢復自動</button>`;
     const ph = opts.placeholder != null ? `placeholder="${escHtml(opts.placeholder)}"` : '';
     return `
       <div class="field">
         <label><span>${label}</span>${opts.hint ? `<span class="hint">${opts.hint}</span>` : ''}</label>
         <div class="iw">
-          <input type="number" class="mono" data-f="${field}" data-kind="${opts.int ? 'int' : 'float'}" data-min="${opts.min ?? 0}" ${opts.allowEmpty ? 'data-empty="1"' : ''} step="${step}" value="${value ?? ''}" ${ph}>
+          <input type="number" class="mono" data-f="${field}" data-kind="${opts.int ? 'int' : 'float'}" data-min="${opts.min ?? 0}" min="${opts.min ?? 0}" ${opts.max != null ? `data-max="${opts.max}" max="${opts.max}"` : ''} aria-label="${label}" ${opts.allowEmpty ? 'data-empty="1"' : ''} step="${step}" value="${value ?? ''}" ${ph}>
           <div class="stepper">
-            <button type="button" data-act="step" data-f="${field}" data-d="${step}" data-min="${opts.min ?? 0}" tabindex="-1">▲</button>
-            <button type="button" data-act="step" data-f="${field}" data-d="${-step}" data-min="${opts.min ?? 0}" tabindex="-1">▼</button>
+            <button type="button" data-act="step" data-f="${field}" data-d="${step}" data-min="${opts.min ?? 0}" data-max="${opts.max ?? ''}" tabindex="-1">▲</button>
+            <button type="button" data-act="step" data-f="${field}" data-d="${-step}" data-min="${opts.min ?? 0}" data-max="${opts.max ?? ''}" tabindex="-1">▼</button>
           </div>
           <span class="u">${unit}</span>
         </div>
@@ -498,16 +621,18 @@
     const k = (cls, key, val, sub) => `<div class="kpi-mini ${cls}"><div class="k">${key}</div><div class="v">${val}</div><div class="s">${sub}</div></div>`;
     const u = s => `<small style="font-size:11px;">${s}</small>`;
     const tt = (t.sup != null && t.ret != null) ? `${fx1(t.sup)} → ${fx1(t.ret)} °C` : '供回水溫 —';
+    const divTxt = comp.divFactorByNode[n.id] < 1 ? ` · 含使用率 ${Math.round(comp.divFactorByNode[n.id] * 100)}%` : '';
 
     if (def.role === 'source') {
       const si = comp.sourceInfo[n.id] || {};
       const dtTxt = si.actualDt != null ? `實際 ΔT ${fx1(si.actualDt)} / 設計 ${fx1(si.designDt)}` : '';
       return `<div class="kpi-2x2">
         ${k('accent', si.units > 1 ? `單台負荷 (×${si.units} 並聯)` : '分攤冷凍負荷', `${fx0(si.unitRt)} ${u('RT')}`, `${si.units > 1 ? '合計 ' : ''}${fx0(si.loadKw)} kW${si.loadPct != null ? ` · 負載率 ${Math.round(si.loadPct)}%` : ''}`)}
-        ${k('', '冰水流量', `${fx0(lpm)} ${u('LPM')}`, tt)}
+        ${k('', '冰水流量', `${fx0(lpm)} ${u('LPM')}`, tt + divTxt)}
         ${si.cop ? k('', '壓縮機耗電', `${fx0(si.kwe)} ${u('kWe')}`, `${si.kwPerRt.toFixed(3)} kW/RT · COP ${si.cop}`) : k('', '熱源型式', '免壓縮機', '不計壓縮機耗電')}
-        ${si.cwLpm ? k('', '冷凝器冷卻水', `${fx0(si.cwLpm)} ${u('LPM')}`, `排熱 ${fx0(si.condKw)} kW`) : k(si.lowDt ? 'warn' : '', '回水溫差', si.actualDt != null ? `${fx1(si.actualDt)} ${u('°C')}` : '—', dtTxt)}
+        ${si.cwLpm ? k('', '冷凝器冷卻水', `${fx0(si.cwLpm)} ${u('LPM')}`, `排熱 ${fx0(si.condKw)} kW${comp.auxInfo[n.id] ? ` · 冷凝器+閥件 ${fx1(comp.auxInfo[n.id].total)} kPa` : ''}`) : k(si.lowDt ? 'warn' : '', '回水溫差', si.actualDt != null ? `${fx1(si.actualDt)} ${u('°C')}` : '—', dtTxt)}
       </div>
+      ${comp.freezeIds.includes(n.id) ? `<div class="alert fail"><b>凍結風險：</b>${freezeText(comp)}</div>` : ''}
       ${si.lowDt ? `<div class="alert warn"><b>低 ΔT：</b>${dtTxt} °C（&lt; 80%）。多為並聯熱源供水溫不同而混水，或末端 ΔT 小於主機設計值。</div>` : ''}
       ${si.loadPct != null && si.loadPct > 100 ? `<div class="alert fail"><b>超載：</b>單台分攤 ${fx0(si.unitRt)} RT 超過額定 ${fx0(si.capRt)} RT。</div>` : ''}`;
     }
@@ -515,18 +640,19 @@
       const pd = comp.pumpDuty[n.id];
       if (!pd) return '';
       return `<div class="kpi-2x2">
-        ${k('accent', '單台流量', `${fx0(pd.perLpm)} ${u('LPM')}`, `${(pd.perLpm * 0.06).toFixed(1)} m³/h · ${pd.duty} 運${pd.standby ? ` ${pd.standby} 備` : ''}`)}
-        ${k('warn', pd.isManual ? '揚程 (手動)' : '揚程 (路徑 +15%)', `${fx1(pd.headM)} ${u('m')}`, `${fx1(pd.headKpa)} kPa · 路徑 ${fx1(pd.pathKpa)} kPa`)}
+        ${k('accent', '單台流量', `${fx0(pd.perLpm)} ${u('LPM')}`, `${(pd.perLpm * 0.06).toFixed(1)} m³/h · ${pd.duty} 運${pd.standby ? ` ${pd.standby} 備` : ''}${divTxt}`)}
+        ${k('warn', pd.isManual ? '揚程 (手動)' : (pd.staticKpa ? '揚程 (摩擦 +15% + 靜揚程)' : '揚程 (路徑 +15%)'), `${fx1(pd.headM)} ${u(pd.headUnit)}`, `${fx1(pd.headKpa)} kPa · 路徑 ${fx1(pd.pathKpa)}${pd.staticKpa ? ` · 靜 ${fx1(pd.staticKpa)}` : ''} kPa`)}
         ${k('', '軸功率', `${pd.shaftKw.toFixed(2)} ${u('kW')}`, `η泵 ${Math.round(pd.eta * 100)}%`)}
-        ${k('', '建議馬達 (IEC)', `${pd.motorKw} ${u('kW')}`, '軸功率 ×1.15 餘裕')}
-      </div>`;
+        ${k('', '建議馬達 (IEC)', `${pd.motorOver ? '＞' : ''}${pd.motorKw} ${u('kW')}`, '軸功率 ×1.15 餘裕')}
+      </div>${pd.motorOver ? '<div class="alert fail"><b>馬達超過 400 kW：</b>已超出 IEC 低壓標準級距，請增加並聯台數或改高壓馬達。</div>' : ''}`;
     }
     if (def.role === 'hx') {
-      return `<div class="kpi-2x2">
+      const hi = comp.hxInfo[n.id], ax = comp.auxInfo[n.id];
+      return `${hi?.cross ? `<div class="alert fail"><b>溫度交叉：</b>${crossText(comp, n.id)}</div>` : ''}<div class="kpi-2x2">
         ${k('accent', '一次側流量', `${fx0(lpm)} ${u('LPM')}`, tt)}
-        ${k('', '二次側熱量', `${fx0(comp.hxSecKw[n.id])} ${u('kW')}`, `${((comp.hxSecKw[n.id] || 0) / 3.51685).toFixed(1)} RT`)}
+        ${k('', '二次側熱量', `${fx0(comp.hxSecKw[n.id])} ${u('kW')}`, `${((comp.hxSecKw[n.id] || 0) / 3.51685).toFixed(1)} RT${hi?.lmtd ? ` · LMTD ${hi.lmtd.toFixed(2)} K` : ''}`)}
         ${k('', '二次側流量', `${fx0(comp.hxSecLpm[n.id])} ${u('LPM')}`, t.secSup != null ? `${fx1(t.secSup)} → ${fx1(t.secRet)} °C` : '二次側未接')}
-        ${k('warn', '一次側設備損失', `${fx1(L.total)} ${u('kPa')}`, `本體 ${fx1(L.equip)} + 閥件 ${fx1(L.trimKpa)}`)}
+        ${k('warn', '設備損失 一次 / 二次', `${fx1(L.total)} / ${ax ? fx1(ax.total) : '—'} ${u('kPa')}`, `閥件 ${fx1(L.trimKpa)} / ${ax ? fx1(ax.trim) : '—'} kPa`)}
       </div>`;
     }
     if (n.type === 'BUFFER_TANK') {
@@ -540,9 +666,21 @@
       return `<div class="kpi-2x2">
         ${k('accent', '排熱量', `${fx0(comp.cwKwByNode[n.id])} ${u('kW')}`, '由連接主機冷凝器推算')}
         ${k('', '冷卻水量', `${fx0(comp.cwLpmByNode[n.id])} ${u('LPM')}`, `${((comp.cwLpmByNode[n.id] || 0) * 0.06).toFixed(1)} m³/h`)}
+        ${(ti => k('', '進 / 出水溫', ti?.range != null ? `${fx1(ti.ret)}/${fx1(ti.sup)} ${u('°C')}` : '—', ti?.range != null ? `溫差 ${fx1(ti.range)}°C（由排熱與水量反算）` : '尚未接主機'))(comp.towerInfo[n.id])}
+        ${k('warn', '摩擦損失 + 靜揚程', `${fx1(L.total)} ${u('kPa')}`, `噴頭 ${fx1(L.equip)} + 閥件 ${fx1(L.trimKpa)} · 靜揚程 ${fx1(Number(n.staticLiftM ?? def.staticLiftM))} m`)}
       </div>`;
     }
-    const sizing = HYD.selectAutoPipeSize(lpm, 0.046, comp.fluid);
+    if (n.type === 'EXP_TANK') {
+      const lp = loopOf(comp, n.id), x = lp?.exp;
+      if (!x) return '<div class="alert warn"><b>尚未接到系統：</b>把水箱接到冰水管路後，依該迴路水量計算容積。</div>';
+      return `${x.ok ? '' : '<div class="alert fail"><b>壓力設定錯誤：</b>最高壓力必須大於初充壓力，氣囊才有作用空間。</div>'}<div class="kpi-2x2">
+        ${k('accent', '建議水箱容積', `${x.ok ? fx0(Math.ceil(x.tankL)) : '—'} ${u('L')}`, x.ok ? `系統水量的 ${(x.ratio * 100).toFixed(2)}%` : '')}
+        ${k('', '膨脹水量', `${fx1(x.expandL)} ${u('L')}`, `${fx1(x.t1)} → ${fx1(x.t2)} °C`)}
+        ${k('', '迴路水量', `${fx1(lp.volM3)} ${u('m³')}`, `管網 ${fx1(lp.pipeM3)} + 水槽 ${fx1(lp.tankM3)}`)}
+        ${k('', '有效接受率', `${(x.accept * 100).toFixed(0)} ${u('%')}`, `${fx0(x.fillKpa)} → ${fx0(x.maxKpa)} kPa 錶壓`)}
+      </div>`;
+    }
+    const sizing = HYD.selectAutoPipeSize(lpm, D.MATERIALS.steel, comp.fluid);
     return `<div class="kpi-2x2">
       ${k('accent', def.role === 'terminal' ? '設計流量' : '通過流量', `${fx0(lpm)} ${u('LPM')}`, `建議口徑 DN${sizing.dn}`)}
       ${def.role === 'terminal'
@@ -620,11 +758,11 @@
     if (def.role === 'source') {
       design = `${units}
         <div class="f-row2">
-          ${numField('supT', '供水溫度', n.supT ?? def.supT ?? 7, '°C', 0.5, { min: -10 })}
+          ${numField('supT', '供水溫度', n.supT ?? def.supT ?? 7, '°C', 0.5, { min: -20, max: 30 })}
           ${numField('dt', '設計 ΔT', n.dt ?? def.defaultDt, '°C', 0.5, { min: 0.5 })}
         </div>
         <div class="f-row2">
-          ${def.cop ? numField('cop', '設計 COP', n.cop ?? def.cop, '', 0.1, { min: 1 }) : ''}
+          ${def.cop ? numField('cop', '設計 COP', n.cop ?? def.cop, '', 0.1, { min: 1, max: 40 }) : ''}
           ${numField('capRt', '單台額定容量', n.capRt || '', 'RT', 25, { allowEmpty: true, placeholder: '不指定', hint: si && si.sugRt ? `<button type="button" class="link-btn" data-act="set-cap" data-v="${si.sugRt}">建議 ${si.sugRt}</button>` : '' })}
         </div>
         <div class="f-row2">
@@ -635,7 +773,7 @@
     } else if (isPump) {
       design = `${units}
         <div class="f-row2">
-          ${numField('eta', '泵效率', Math.round((Number(n.eta) || def.eta || 0.75) * 100), '%', 1, { min: 30 })}
+          ${numField('eta', '泵效率', Math.round((Number(n.eta) || def.eta || 0.75) * 100), '%', 1, { min: 30, max: 92 })}
           ${numField('headM', '手動揚程', n.headM || '', 'm', 1, { allowEmpty: true, placeholder: '自動' })}
         </div>`;
     } else if (def.role === 'hx') {
@@ -665,11 +803,17 @@
           ${numField('equipDpKpa', '本體 ΔP', n.equipDpKpa ?? def.defaultEquipDp, 'kPa', 2)}
         </div>`;
     } else if (n.type === 'COOLING_TOWER') {
-      design = `${units}<div class="f-row2">${numField('cwSupT', '出水溫度', n.cwSupT ?? def.cwSupT, '°C', 0.5)}${numField('equipDpKpa', '噴頭+靜揚程', n.equipDpKpa ?? def.defaultEquipDp, 'kPa', 5)}</div>`;
+      const ti = comp.towerInfo[n.id] || {};
+      design = `${units}<div class="f-row2">${numField('cwSupT', '出水溫度', n.cwSupT ?? def.cwSupT, '°C', 0.5, { min: 5, max: 45 })}${ti.sourceIds?.length && ti.range != null ? numField('cwRange', '冷卻水溫差', Number(ti.range.toFixed(1)), '°C', 0.5, { min: 1, max: 15 }) : '<div></div>'}</div>
+        <div class="f-row2">${numField('staticLiftM', '靜揚程', n.staticLiftM ?? def.staticLiftM, 'm', 0.5, { max: 30 })}${numField('equipDpKpa', '噴頭 ΔP', n.equipDpKpa ?? def.defaultEquipDp, 'kPa', 5)}</div>
+        <div class="hint">靜揚程是集水盤水面到噴頭的高差。改溫差時，會一併修改這座水塔所連主機的冷卻水 ΔT。</div>`;
+    } else if (n.type === 'EXP_TANK') {
+      design = `<div class="f-row2">${numField('fillKpa', '初充壓力 (錶壓)', n.fillKpa ?? def.fillKpa, 'kPa', 10)}${numField('maxKpa', '最高壓力 (錶壓)', n.maxKpa ?? def.maxKpa, 'kPa', 10)}</div>
+        <div class="f-row2">${numField('maxT', '停機最高水溫', n.maxT ?? def.maxT, '°C', 1, { max: 60 })}<div></div></div>`;
     } else {
       const outs = D.OUTS[n.type];
       design = `<div class="f-row2">${numField('equipDpKpa', '本體內阻 ΔP', n.equipDpKpa ?? def.defaultEquipDp, 'kPa', 5)}
-        ${outs ? numField('outs', '分歧出口數', D.outCount(n), '孔', 1, { min: 1, int: true, hint: '接管時自動增加' }) : '<div></div>'}</div>`;
+        ${outs ? numField('outs', '分歧出口數', D.outCount(n), '孔', 1, { min: 1, max: D.MAX_OUTS, int: true, hint: '接管時自動增加' }) : '<div></div>'}</div>`;
     }
     return design;
   }
@@ -688,10 +832,10 @@
     }).join('') + '<div class="hint" style="padding:0 2px;">改一格即套用到該型全部選取設備；數值不一致的欄位顯示「多個值」。</div>';
     // 值不一致 → 清空並提示
     Object.entries(groups).forEach(([type, list]) => {
-      body.querySelectorAll(`[data-batch="${type}"] [data-f]`).forEach(el => { el.dataset.type = type; });
+      body.querySelectorAll(`[data-batch="${type}"] [data-f], [data-batch="${type}"] [data-act="set-cap"]`).forEach(el => { el.dataset.type = type; });
       body.querySelectorAll(`[data-batch="${type}"] input[data-f]`).forEach(el => {
         const f = el.dataset.f;
-        if (new Set(list.map(n => n[f] ?? null)).size > 1) { el.value = ''; el.placeholder = '多個值'; }
+        if (new Set(list.map(n => curField(n, f))).size > 1) { el.value = ''; el.placeholder = '多個值'; }
       });
     });
   }
@@ -708,7 +852,7 @@
       const loopMeta = D.LOOP_SYSTEMS[pt.loop] || D.LOOP_SYSTEMS.CHWS;
       return `<tr>
           <td style="font-weight:700;">${escHtml(pt.name)}</td>
-          <td class="mono"><span style="color:${loopMeta.color};font-weight:700;">${pt.loop}</span> · ${pt.flowDir === 'out' ? '出' : (pt.flowDir === 'in' ? '進' : '雙向')}</td>
+          <td class="mono"><span style="color:${loopMeta.ink};font-weight:700;">${pt.loop}</span> · ${pt.flowDir === 'out' ? '出' : (pt.flowDir === 'in' ? '進' : '雙向')}</td>
           <td class="r">${conn.length ? `<span class="check-pill pass">已接 ${conn.length}</span>` : `<span class="check-pill warn">空</span>`}</td>
         </tr>`;
     }).join('');
@@ -731,7 +875,7 @@
       ${trimEditorHtml(n, def, comp)}
       <details class="panel-box fold">
         <summary class="panel-box-h"><span>接口 Ports</span><span class="mono">${D.getPorts(n).length} 孔</span></summary>
-        <table class="mini-tbl"><tbody>${portRows}</tbody></table>
+        <div class="tbl-x"><table class="mini-tbl"><tbody>${portRows}</tbody></table></div>
       </details>
       <details class="panel-box fold">
         <summary class="panel-box-h"><span>設備說明</span><span></span></summary>
@@ -746,7 +890,6 @@
         <button type="button" class="btn danger" onclick="HF.deleteSelected()">刪除設備 <kbd>Del</kbd></button>
       </div>
     `;
-    $('inpNodeTag').addEventListener('focus', () => pushHistory(), { once: true });
     $('inpNodeTag').addEventListener('input', e => {
       n.tag = e.target.value;
       $('inspectorHeader').textContent = `設備屬性 · ${n.tag || def.name}`;
@@ -774,11 +917,15 @@
     if (!Number.isFinite(v)) return undefined;
     const min = Number(el.dataset.min);
     if (Number.isFinite(min)) v = Math.max(min, v);
+    if (el.dataset.max) v = Math.min(Number(el.dataset.max), v);
     return v;
   }
   function storeField(n, field, v) {
     if (field === 'eta') n.eta = v == null ? null : v / 100;
+    // 水塔溫差由主機冷卻水 ΔT 決定：在水塔改，等於改接在它上面的主機
+    else if (field === 'cwRange') state.computed.towerInfo[n.id].sourceIds.forEach(id => { nodeById(id).cwDt = v; });
     else n[field] = v;
+    OPS.fixStandby(n);
   }
 
   // 欄位作用對象：單選=該台；批次面板=該型所有選取設備
@@ -792,14 +939,15 @@
     const def = D.EQUIP_DEFS[n.type] || D.EQUIP_DEFS.AHU;
     if (f === 'eta') return Math.round((Number(n.eta) || def.eta || 0.75) * 100);
     if (f === 'outs') return D.outCount(n);
-    const dflt = { supT: def.supT, dt: def.defaultDt, cop: def.cop, equipDpKpa: def.defaultEquipDp, secDpKpa: def.secDp, approach: def.approach, cwDt: 5, condDpKpa: 60, cwSupT: def.cwSupT, qty: 1 };
+    if (f === 'cwRange') return Number((state.computed.towerInfo[n.id]?.range || 0).toFixed(1));
+    const dflt = { supT: def.supT, dt: def.defaultDt, cop: def.cop, equipDpKpa: def.defaultEquipDp, secDpKpa: def.secDp, approach: def.approach, cwDt: 5, condDpKpa: 60, cwSupT: def.cwSupT, staticLiftM: def.staticLiftM, fillKpa: def.fillKpa, maxKpa: def.maxKpa, maxT: def.maxT, qty: 1 };
     return Number(n[f] ?? dflt[f]) || 0;
   };
 
   function setupInspectorDelegation() {
     const body = $('inspectorBody');
     body.addEventListener('focusin', e => {
-      if (e.target.matches('input[data-f], input[data-trimdp], #inpPipeLen, #inpPipeFit')) pushHistory();
+      if (e.target.matches('input[data-f], input[data-trimdp], #inpPipeLen, #inpPipeFit, #inpNodeTag')) pushHistory();
     });
     body.addEventListener('input', e => {
       const el = e.target;
@@ -839,8 +987,12 @@
         recomputeAndRender();
         return;
       }
-      // 等焦點移到下一欄再重畫
-      if (el.matches('input[data-f], input[data-trimdp], #inpPipeLen, #inpPipeFit')) setTimeout(renderInspector, 0);
+      if (el.matches('input[data-f]') && el.value !== '') {
+        const raw = parseFloat(el.value), v = parseFieldVal(el);
+        if (Number.isFinite(raw) && raw !== v) showToast(`${el.getAttribute('aria-label')}可輸入 ${el.dataset.min}–${el.dataset.max || '∞'}，已改為 ${v}`);
+      }
+      // 等焦點移到下一欄、滑鼠放開後再重畫
+      if (el.matches('input[data-f], input[data-trimdp], #inpPipeLen, #inpPipeFit')) whenReleased(renderInspector);
     });
     body.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) e.target.blur(); });
     body.addEventListener('click', e => {
@@ -855,9 +1007,17 @@
         pushHistory();
         const f = btn.dataset.f;
         ts.forEach(t => {
-          storeField(t, f, Math.max(Number(btn.dataset.min) || 0, Number((curField(t, f) + Number(btn.dataset.d)).toFixed(2))));
+          const hi = btn.dataset.max ? Number(btn.dataset.max) : Infinity;
+          storeField(t, f, Math.min(hi, Math.max(Number(btn.dataset.min) || 0, Number((curField(t, f) + Number(btn.dataset.d)).toFixed(2)))));
           if (f === 'outs') OPS.tidyPorts(state, t.id);
         });
+        recomputeAndRender();
+        return;
+      }
+      if (act === 'auto') {
+        e.preventDefault();
+        pushHistory();
+        ts.forEach(t => { delete t[btn.dataset.f]; });
         recomputeAndRender();
         return;
       }
@@ -872,8 +1032,14 @@
         const others = state.nodes.filter(x => x.type === n.type && x.id !== n.id);
         pushHistory();
         // 台數、編號、位置屬各台自己的，不覆蓋
-        const keys = ['kw', 'dt', 'equipDpKpa', 'supT', 'cop', 'capRt', 'eta', 'headM', 'approach', 'secDpKpa', 'cwDt', 'cwSupT', 'condDpKpa', 'volM3', 'trim', 'trimDp'];
-        others.forEach(o => keys.forEach(k => { if (n[k] !== undefined) o[k] = JSON.parse(JSON.stringify(n[k])); }));
+        const keys = ['kw', 'dt', 'equipDpKpa', 'supT', 'cop', 'capRt', 'eta', 'headM', 'approach', 'secDpKpa', 'cwDt', 'cwSupT', 'condDpKpa', 'staticLiftM', 'fillKpa', 'maxKpa', 'maxT', 'volM3', 'trimDp'];
+        const copy = v => JSON.parse(JSON.stringify(v));
+        others.forEach(o => {
+          // 這台是「自動/不指定」時，同型的手動值也一併清掉
+          keys.forEach(k => { if (n[k] == null) delete o[k]; else o[k] = copy(n[k]); });
+          o.trim = copy(TRIM.getTrim(n, def));
+          delete o.valvePkg;
+        });
         recomputeAndRender();
         showToast(`已套用到 ${others.length} 台${def.name}`);
         return;
@@ -892,6 +1058,25 @@
     });
   }
 
+  function pipeResultsHtml(p, pr) {
+    return `<div class="kpi-2x2">
+        <div class="kpi-mini accent">
+          <div class="k">管徑與流速 (上限 ${pr.maxV} m/s)</div>
+          <div class="v">DN${pr.dn} <small style="font-size:11.5px;">· ${pr.v.toFixed(2)} m/s</small></div>
+          <div class="s">${pr.vs.label} · ${Math.round(pr.flowLpm)} LPM${state.diversity < 1 && pr.loopType !== 'CW' ? (pr.divFactor < 1 ? `（主幹，含使用率 ${Math.round(pr.divFactor * 100)}%）` : '（支管，滿載 100%）') : ''}</div>
+        </div>
+        <div class="kpi-mini warn">
+          <div class="k">${pr.isReturn ? `回水管壓降${state.loopFactor === 2 ? ' (已含於供水 ×2)' : ''}` : `迴路壓降 (${state.loopFactor === 2 ? '供回×2' : '單程'})`}</div>
+          <div class="v">${pr.loopDpKpa.toFixed(2)} <small style="font-size:11px;">kPa</small></div>
+          <div class="s">比摩阻 ${pr.dpPerM.toFixed(1)} Pa/m</div>
+        </div>
+      </div>`;
+  }
+  function refreshPipeInspResults() {
+    const p = state.pipes.find(x => x.id === state.selectedPipeId), box = $('pipeResults');
+    if (p && box) box.innerHTML = pipeResultsHtml(p, state.computed.pipeResults[p.id]);
+  }
+
   function renderPipeInspector(p, comp, body) {
     const pr = comp.pipeResults[p.id];
     const upN = comp.nodeMap[pr.upId], dnN = comp.nodeMap[pr.dnId];
@@ -899,31 +1084,20 @@
     $('inspectorHeader').textContent = `管段屬性 · ${upN?.tag || ''} → ${dnN?.tag || ''}`;
 
     body.innerHTML = `
-      <div class="kpi-2x2">
-        <div class="kpi-mini accent">
-          <div class="k">管徑與流速 (上限 ${pr.maxV} m/s)</div>
-          <div class="v">DN${pr.dn} <small style="font-size:11.5px;">· ${pr.v.toFixed(2)} m/s</small></div>
-          <div class="s">${pr.vs.label} · ${Math.round(pr.flowLpm)} LPM</div>
-        </div>
-        <div class="kpi-mini warn">
-          <div class="k">迴路壓降 (${state.loopFactor === 2 ? '供回×2' : '單程'})</div>
-          <div class="v">${pr.loopDpKpa.toFixed(2)} <small style="font-size:11px;">kPa</small></div>
-          <div class="s">比摩阻 ${pr.dpPerM.toFixed(1)} Pa/m</div>
-        </div>
-      </div>
+      <div id="pipeResults">${pipeResultsHtml(p, pr)}</div>
 
       <div class="f-stack">
         <div class="cp-step" style="background:#F8FAFC;padding:6px 8px;border-radius:7px;border:1px solid var(--line);">
           <span>流體系統迴路</span>
-          <b style="color:${loopMeta.color};">${loopMeta.name}</b>
+          <b style="color:${loopMeta.ink};">${loopMeta.name}</b>
         </div>
         <div class="field">
           <label>單程管長 Length (m)</label>
           <div class="iw">
             <input type="number" class="mono" id="inpPipeLen" min="0" step="2" value="${p.lengthM ?? 15}">
             <div class="stepper">
-              <button type="button" onclick="HF.stepPipeField('${p.id}','lengthM',2,0)">▲</button>
-              <button type="button" onclick="HF.stepPipeField('${p.id}','lengthM',-2,0)">▼</button>
+              <button type="button" onclick="HF.stepPipeField('${p.id}','lengthM',2,0)" tabindex="-1">▲</button>
+              <button type="button" onclick="HF.stepPipeField('${p.id}','lengthM',-2,0)" tabindex="-1">▼</button>
             </div>
             <span class="u">m</span>
           </div>
@@ -937,7 +1111,7 @@
             <div class="iw"><input type="number" class="mono" id="inpPipeFit" min="0" step="5" value="${p.fittingPct ?? 25}"><span class="u">%</span></div>
           </div>
           <div class="field">
-            <label>管材粗糙度</label>
+            <label>管材（粗糙度與內徑）</label>
             <select id="inpPipeMat" class="sel-sm">
               ${Object.entries(D.MATERIALS).map(([k, v]) => `<option value="${k}" ${(p.material||'steel')===k?'selected':''}>${v.label.split(' ')[0]}</option>`).join('')}
             </select>
@@ -946,8 +1120,8 @@
         <div class="field">
           <label>管徑選用模式 (自動 / 手動指定)</label>
           <select id="inpPipeDn" class="sel-sm">
-            <option value="">自動選徑 (推薦 DN${HYD.selectAutoPipeSize(pr.flowLpm, (D.MATERIALS[p.material||'steel']).epsMm, comp.fluid).dn})</option>
-            ${D.PIPE_SIZES.map(s => `<option value="${s.dn}" ${Number(p.manualDn)===s.dn?'selected':''}>強制指定 DN${s.dn} (ID ${s.idMm} mm)</option>`).join('')}
+            <option value="">自動選徑 (推薦 DN${pr.autoDn})</option>
+            ${(D.MATERIALS[p.material] || D.MATERIALS.steel).sizes.map(s => `<option value="${s.dn}" ${Number(p.manualDn)===s.dn?'selected':''}>強制指定 DN${s.dn} (ID ${s.idMm} mm)</option>`).join('')}
           </select>
         </div>
         <div class="panel-box">
@@ -961,7 +1135,7 @@
       </div>
     `;
 
-    const live = f => e => { p[f] = Math.max(0, parseFloat(e.target.value) || 0); recomputeAndRender(true); };
+    const live = f => e => { p[f] = Math.max(0, parseFloat(e.target.value) || 0); recomputeAndRender(true); refreshPipeInspResults(); };
     $('inpPipeLen').addEventListener('input', live('lengthM'));
     $('inpPipeFit').addEventListener('input', live('fittingPct'));
     $('inpPipeMat').addEventListener('change', e => { pushHistory(); updatePipeField(p.id, 'material', e.target.value); });
@@ -969,7 +1143,7 @@
   }
 
   function renderScheduleTab(comp, body) {
-    $('inspectorHeader').textContent = `管網明細與 A–E 驗收測試 (${state.pipes.length} 段)`;
+    $('inspectorHeader').textContent = `管網明細與驗收測試 (${state.pipes.length} 段)`;
     const list = Object.values(comp.pipeResults);
     const dnAgg = {};
     list.forEach(p => {
@@ -986,19 +1160,19 @@
         </div>
         <div style="font-size:10.5px;color:var(--muted);">預期：${escHtml(tc.expected)}</div>
         <div class="mono" style="font-size:10.5px;color:var(--ink);">實測：${escHtml(tc.actual)}</div>
-      </div>`).join('') : `<div style="font-size:11.5px;color:var(--muted);">點擊上方按鈕即時驗證 5 大工程案例 (單支/PHE隔離/多熱源並聯/CDU液冷/最不利迴路)。</div>`;
+      </div>`).join('') : `<div style="font-size:11.5px;color:var(--muted);">按「執行測試」驗證計算核心：熱平衡、並聯分流、泵浦揚程、物性、膨脹水箱、板換檢核等。</div>`;
 
     body.innerHTML = `
       <div class="panel-box">
         <div class="panel-box-h"><span>管網水力明細 (點選高亮)</span><span class="mono">${list.length} 段</span></div>
-        <table class="mini-tbl">
+        <div class="tbl-x"><table class="mini-tbl">
           <thead><tr><th>迴路 · 起→終</th><th>DN</th><th class="r">LPM</th><th class="r">m/s</th><th class="r">kPa</th></tr></thead>
           <tbody>
             ${list.map(pr => {
               const u = comp.nodeMap[pr.upId]?.tag || '', d = comp.nodeMap[pr.dnId]?.tag || '';
               return `
                 <tr class="clickable ${state.selectedPipeId===pr.id?'selected':''}" onclick="HF.selectPipe('${pr.id}')">
-                  <td style="max-width:118px;overflow:hidden;text-overflow:ellipsis;"><b style="color:${pr.loopColor}">${pr.loopType}</b> ${escHtml(u)}→${escHtml(d)}</td>
+                  <td style="max-width:118px;overflow:hidden;text-overflow:ellipsis;"><b style="color:${(D.LOOP_SYSTEMS[pr.loopType] || D.LOOP_SYSTEMS.CHWS).ink}">${pr.loopType}</b> ${escHtml(u)}→${escHtml(d)}</td>
                   <td class="mono" style="font-weight:700;">DN${pr.dn}</td>
                   <td class="r mono">${Math.round(pr.flowLpm)}</td>
                   <td class="r mono">${pr.v.toFixed(2)}</td>
@@ -1006,22 +1180,22 @@
                 </tr>`;
             }).join('')}
           </tbody>
-        </table>
+        </table></div>
       </div>
 
       <div class="panel-box">
-        <div class="panel-box-h"><span>材料彙整 BOQ</span><span class="mono">總水量 ${comp.sysWaterVolM3.toFixed(2)} m³</span></div>
-        <table class="mini-tbl">
+        <div class="panel-box-h"><span>材料彙整 BOQ</span><span class="mono">管內水量 ${comp.pipeWaterVolM3.toFixed(2)} m³</span></div>
+        <div class="tbl-x"><table class="mini-tbl">
           <thead><tr><th>管徑</th><th class="r">段</th><th class="r">總管長</th><th class="r">水量 (L)</th></tr></thead>
           <tbody>
             ${boq.map(r => `<tr><td class="mono" style="font-weight:700;color:var(--accent);">DN${r.dn}</td><td class="r mono">${r.count}</td><td class="r mono" style="font-weight:700;">${r.len.toFixed(1)}m</td><td class="r mono">${Math.round(r.volL).toLocaleString()}</td></tr>`).join('')}
           </tbody>
-        </table>
+        </table></div>
       </div>
 
       <div class="panel-box">
         <div class="panel-box-h">
-          <span>工程水力驗收測試 (Cases A–E)</span>
+          <span>工程水力驗收測試</span>
           <button type="button" class="btn primary" style="height:24px;padding:0 8px;font-size:11px;" id="btnRunTests" onclick="HF.runTestsUI()">執行測試</button>
         </div>
         <div class="panel-box-b" style="display:flex;flex-direction:column;gap:6px;" id="testResultsWrap">${testsHtml}</div>
@@ -1044,38 +1218,40 @@
     const recSet = new Set(scen.recommended);
     const q = state.searchQuery.trim().toLowerCase();
 
-    $('paletteTitle').textContent = state.paletteFilter === 'recommended'
+    if (!q) $('paletteTitle').textContent = state.paletteFilter === 'recommended'
       ? `${scen.short} 推薦設備 (${scen.recommended.length})`
       : (state.paletteFilter === 'common' ? '常用工程設備' : `完整設備圖庫 (${VISIBLE_COUNT})`);
 
-    $('filterRecBtn').classList.toggle('on', state.paletteFilter === 'recommended');
-    $('filterCommonBtn').classList.toggle('on', state.paletteFilter === 'common');
-    $('filterAllBtn').classList.toggle('on', state.paletteFilter === 'all');
+    setOn($('filterRecBtn'), state.paletteFilter === 'recommended');
+    setOn($('filterCommonBtn'), state.paletteFilter === 'common');
+    setOn($('filterAllBtn'), state.paletteFilter === 'all');
 
-    let html = '';
-    D.CATEGORIES.filter(c => !c.hidden).forEach(cat => {
+    let html = '', found = 0;
+    const cats = D.CATEGORIES.filter(c => !c.hidden);
+    // 搜尋時跨全部分類，本案推薦排最前
+    (q ? [{ id: '_rec', label: '本案推薦' }, ...cats] : cats).forEach(cat => {
       const items = Object.entries(D.EQUIP_DEFS).filter(([type, d]) => {
-        if (d.cat !== cat.id || d.hidden) return false;
-        // Strictly respect active filter tab even when searching!
-        if (state.paletteFilter === 'recommended' && !recSet.has(type)) return false;
-        if (state.paletteFilter === 'common' && !d.common) return false;
+        if (d.hidden) return false;
         if (q) {
-          const hay = `${d.name} ${d.enName} ${d.abbr} ${type} ${d.purpose}`.toLowerCase();
-          if (!hay.includes(q)) return false;
+          if (cat.id === '_rec' ? !recSet.has(type) : (d.cat !== cat.id || recSet.has(type))) return false;
+          return `${d.name} ${d.enName} ${d.abbr} ${type} ${d.purpose}`.toLowerCase().includes(q);
         }
-        return true;
+        if (d.cat !== cat.id) return false;
+        if (state.paletteFilter === 'recommended' && !recSet.has(type)) return false;
+        return state.paletteFilter !== 'common' || d.common;
       });
+      found += items.length;
       if (!items.length) return;
       const isCol = Boolean(state.collapsedCats[cat.id]) && !q;
       html += `
         <div class="cat-group ${isCol ? 'collapsed' : ''}" data-cat="${cat.id}">
-          <button type="button" class="cat-header" onclick="HF.toggleCat('${cat.id}')">
+          <button type="button" class="cat-header" aria-expanded="${!isCol}" onclick="HF.toggleCat('${cat.id}')">
             <span>${cat.label}</span>
             <span class="mono">${items.length} ${isCol ? '▸' : '▾'}</span>
           </button>
           <div class="stencil-grid">
             ${items.map(([type, d]) => `
-              <div class="stencil-card" data-equip-type="${type}" title="${escHtml(d.purpose)}">
+              <div class="stencil-card" role="button" tabindex="0" aria-label="放置${escHtml(d.name)}" data-equip-type="${type}" title="${escHtml(d.purpose)}">
                 <svg viewBox="${SYM.VIEWBOX}" xmlns="http://www.w3.org/2000/svg">${SYM.getSymbolSvg(type)}</svg>
                 <div class="stencil-name">${escHtml(d.name)}</div>
                 <div class="stencil-sub">${d.abbr} · ${d.ports.length} 接口</div>
@@ -1086,11 +1262,18 @@
     });
 
     if (!html) {
-      html = `<div style="text-align:center;color:var(--muted);padding:22px 10px;font-size:12px;">目前篩選條件下無符合「${escHtml(state.searchQuery)}」之設備；請切換「全部」試試。</div>`;
+      html = `<div style="text-align:center;color:var(--muted);padding:22px 10px;font-size:12px;">圖庫裡沒有「${escHtml(state.searchQuery)}」。試試中文名稱或縮寫，例如 CDU、板換。</div>`;
     }
+    if (q) $('paletteTitle').textContent = `搜尋全部設備 (${found})`;
     body.innerHTML = html;
 
     body.querySelectorAll('.stencil-card').forEach(card => {
+      card.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault(); e.stopPropagation();
+        const r = $('canvasWrap').getBoundingClientRect();
+        addEquipmentAt(card.dataset.equipType, (r.width * 0.5 - state.pan.x) / state.zoom, (r.height * 0.5 - state.pan.y) / state.zoom);
+      });
       card.addEventListener('mousedown', e => {
         if (e.button !== 0) return;
         e.preventDefault();
@@ -1229,12 +1412,13 @@
     return { x: (cx - rect.left - state.pan.x) / state.zoom, y: (cy - rect.top - state.pan.y) / state.zoom };
   }
 
-  function startPortConnection(fromId, fromPortId, e) {
+  // anyPort：從卡片本體拉線（連線模式），放下時才挑起點接口
+  function startPortConnection(fromId, fromPortId, e, anyPort) {
     const fromNode = nodeById(fromId);
     if (!fromNode) return;
     const fromPort = D.getPorts(fromNode).find(p => p.id === fromPortId);
     if (!fromPort) return;
-    const startPt = { x: fromNode.x + fromPort.x, y: fromNode.y + fromPort.y };
+    const srcPorts = anyPort ? D.getPorts(fromNode) : [fromPort], aPort = anyPort ? undefined : fromPortId;
     const ghostPipe = $('ghostPipe'), snapRing = $('snapRing'), tt = $('portTooltip'), wrap = $('canvasWrap');
     wrap.classList.add('connecting');
     ghostPipe.style.display = 'block';
@@ -1244,7 +1428,7 @@
     const okPorts = new Set();
     state.nodes.forEach(n => {
       if (n.id === fromId) return;
-      D.getPorts(n).forEach(pt => { if (OPS.check(state, fromNode, fromPort, n, pt).valid) okPorts.add(`${n.id}|${pt.id}`); });
+      D.getPorts(n).forEach(pt => { if (srcPorts.some(sp => OPS.check(state, fromNode, sp, n, pt).valid)) okPorts.add(`${n.id}|${pt.id}`); });
     });
     $('nodesLayer').querySelectorAll('.port-hit').forEach(g => g.classList.add(okPorts.has(`${g.dataset.nodeId}|${g.dataset.portId}`) ? 'can' : 'cannot'));
 
@@ -1265,24 +1449,24 @@
       if (!target || !okPorts.has(`${target.node.id}|${target.port.id}`)) {
         const n = target ? target.node : state.nodes.find(x => { const b = OPS.box(x); return x.id !== fromId && wp.x >= b.x && wp.x <= b.x + b.w && wp.y >= b.y && wp.y <= b.y + b.h; });
         if (n) {
-          const c = OPS.best(state, fromNode, n, { aPort: fromPortId });
+          const c = OPS.best(state, fromNode, n, { aPort });
           result = c;
           target = { node: n, port: c.valid ? (c.up === n ? c.pu : c.pd) : null };
         }
       } else {
-        const c = OPS.best(state, fromNode, target.node, { aPort: fromPortId, bPort: target.port.id });
+        const c = OPS.best(state, fromNode, target.node, { aPort, bPort: target.port.id });
         result = c;
       }
       const tx = target && target.port ? target.node.x + target.port.x : wp.x, ty = target && target.port ? target.node.y + target.port.y : wp.y;
-      ghostPipe.setAttribute('d', `M ${startPt.x} ${startPt.y} L ${tx} ${ty}`);
       const good = result && result.valid;
+      const sp = good ? (result.up === fromNode ? result.pu : result.pd) : fromPort;
+      ghostPipe.setAttribute('d', `M ${fromNode.x + sp.x} ${fromNode.y + sp.y} L ${tx} ${ty}`);
       ghostPipe.setAttribute('stroke', target ? (good ? '#15803D' : '#DC2626') : (D.LOOP_SYSTEMS[fromPort.loop] || D.LOOP_SYSTEMS.CHWS).color);
       snapRing.style.display = good ? 'block' : 'none';
       if (good) { snapRing.setAttribute('cx', tx); snapRing.setAttribute('cy', ty); }
       tt.textContent = target ? `${target.node.tag}${target.port ? ' · ' + target.port.name : ''} — ${result.reason}` : '放在設備上直接接管，放在空白處新增設備';
       tt.className = `port-tooltip ${target ? (good ? 'valid' : 'invalid') : ''}`;
-      tt.style.left = `${ev.clientX}px`; tt.style.top = `${ev.clientY}px`;
-      tt.hidden = false;
+      placeTooltip(ev.clientX, ev.clientY);
     };
     const cleanup = () => {
       wrap.classList.remove('connecting');
@@ -1336,13 +1520,15 @@
       onPick: (type, count, grouped) => {
         pushHistory();
         const n1 = nodeById(fromNode.id), sz = D.getSize(n1), nw = D.VIEW.compact ? 168 : 208;
+        const split = grouped && count > 1 && !D.canGroup(D.EQUIP_DEFS[type]); // 集管、水槽等不能合成一張
+        if (split) grouped = false;
         const cards = grouped ? 1 : count, pitch = D.VIEW.compact ? 76 : 180;
         const cx = wp ? wp.x + (isIn ? -nw / 2 : nw / 2) : n1.x + (isIn ? -90 - nw / 2 : sz.w + 90 + nw / 2);
         const cy = wp ? wp.y : n1.y + sz.h / 2;
         const ids = [];
         for (let i = 0; i < cards; i++) {
           const n = OPS.addNode(state, type, cx, cy + (i - (cards - 1) / 2) * pitch);
-          if (grouped) n.qty = D.canGroup(D.EQUIP_DEFS[type]) ? count : 1;
+          if (grouped) n.qty = count;
           OPS.link(state, n1.id, n.id, { aPort: fromPort.id });
           ids.push(n.id);
         }
@@ -1351,7 +1537,7 @@
         selectNodes(ids);
         recomputeAndRender();
         reveal([n1.id, ...ids]);
-        showToast(`已新增並接好 ${ids.length} 台${D.EQUIP_DEFS[type].name}${grouped && count > 1 ? ` (×${count})` : ''}`);
+        showToast(`已新增並接好 ${ids.length} 台${D.EQUIP_DEFS[type].name}${grouped && count > 1 ? ` (×${count})` : ''}${split ? '；這種設備不能合成一張，已各畫一張' : ''}`);
       }
     });
   }
@@ -1363,16 +1549,22 @@
     window.addEventListener('keydown', e => {
       const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
       if (typing || POP.isOpen()) return;
-      if (e.code === 'Space') { spaceHeld = true; wrap.classList.add('panning'); }
-      if (e.ctrlKey || e.metaKey) { /* 組合鍵不觸發工具切換 */ }
-      else if (e.key.toLowerCase() === 'v') setToolMode('select');
-      else if (e.key.toLowerCase() === 'c') setToolMode('connect');
-      else if (e.key.toLowerCase() === 'm') setToolMode('marquee');
-      else if (e.key.toLowerCase() === 'h') setToolMode('pan');
-      else if (e.key.toLowerCase() === 't') toggleTable();
-      else if (e.key.toLowerCase() === 'f') toggleFocus();
-      if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); selectNodes(state.nodes.map(n => n.id)); renderCanvas(); renderInspector(); return; }
-      const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (e.altKey) return;
+      const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+      if (e.code === 'Space' && !mod) {
+        // 用 Tab 移到按鈕上時，空白鍵仍是按下該按鈕
+        if (document.activeElement?.matches('button:focus-visible, summary:focus-visible')) return;
+        e.preventDefault(); spaceHeld = true; wrap.classList.add('panning');
+      }
+      if (mod) { /* 組合鍵不觸發工具切換 */ }
+      else if (key === 'v') setToolMode('select');
+      else if (key === 'c') setToolMode('connect');
+      else if (key === 'm') setToolMode('marquee');
+      else if (key === 'h') setToolMode('pan');
+      else if (key === 't') toggleTable();
+      else if (key === 'f') toggleFocus();
+      if (mod && key === 'a') { e.preventDefault(); selectNodes(state.nodes.map(n => n.id)); renderCanvas(); renderInspector(); return; }
+      const arrow = !mod && { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       if (arrow && state.selectedNodeIds.size) {
         e.preventDefault();
         if (!e.repeat) pushHistory();
@@ -1383,12 +1575,13 @@
       if ((e.key === 'Delete' || e.key === 'Backspace') && (state.selectedNodeIds.size || state.selectedPipeId)) {
         e.preventDefault(); deleteSelected();
       }
-      if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); return; }
-      if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
-      if (e.ctrlKey && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); redo(); }
-      if (e.key === 'Escape') { $('fileMenu').hidden = true; $('viewMenu').hidden = true; cancelLink(); setToolMode('select'); }
+      if (mod && key === 'd') { e.preventDefault(); duplicateSelected(); return; }
+      if (mod && !e.shiftKey && key === 'z') { e.preventDefault(); undo(); }
+      if (mod && (key === 'y' || (e.shiftKey && key === 'z'))) { e.preventDefault(); redo(); }
+      if (e.key === 'Escape') { setMenu('fileMenu', 'fileMenuBtn', false); setMenu('viewMenu', 'viewMenuBtn', false); cancelLink(); setToolMode('select'); }
     });
     window.addEventListener('keyup', e => { if (e.code === 'Space') { spaceHeld = false; wrap.classList.remove('panning'); } });
+    window.addEventListener('blur', () => { spaceHeld = false; wrap.classList.remove('panning'); });
     svg.addEventListener('contextmenu', e => e.preventDefault());
 
     svg.addEventListener('mousemove', e => {
@@ -1399,9 +1592,7 @@
         if (node && pt) {
           tt.textContent = `${node.tag} · ${pt.name} (${pt.loop}/${pt.flowDir === 'out' ? '出' : (pt.flowDir === 'in' ? '進' : '雙向')})　點一下新增下一台，拖曳接管`;
           tt.className = 'port-tooltip';
-          tt.style.left = `${e.clientX}px`;
-          tt.style.top = `${e.clientY}px`;
-          tt.hidden = false;
+          placeTooltip(e.clientX, e.clientY);
           return;
         }
       }
@@ -1410,7 +1601,8 @@
 
     svg.addEventListener('wheel', e => {
       e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      const dy = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
+      const factor = Math.exp(-Math.max(-120, Math.min(120, dy)) * 0.0022); // 觸控板小量連續捲動不會暴衝
       const newZoom = Math.min(2.5, Math.max(0.12, state.zoom * factor));
       const rect = svg.getBoundingClientRect();
       const mx = e.clientX - rect.left, my = e.clientY - rect.top;
@@ -1421,7 +1613,7 @@
     }, { passive: false });
 
     svg.addEventListener('mousedown', e => {
-      $('fileMenu').hidden = true; $('viewMenu').hidden = true;
+      setMenu('fileMenu', 'fileMenuBtn', false); setMenu('viewMenu', 'viewMenuBtn', false);
       if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
 
       if (e.button === 1 || e.button === 2 || spaceHeld || state.toolMode === 'pan') {
@@ -1484,8 +1676,9 @@
         const nodeId = nodeEl.dataset.nodeId;
         if (state.toolMode === 'connect') {
           const ports = D.getPorts(nodeById(nodeId));
-          const firstOut = ports.find(x => x.flowDir === 'out') || ports[0];
-          startPortConnection(nodeId, firstOut.id, e);
+          const out = ports.filter(x => x.flowDir !== 'in');
+          const first = out.find(x => x.loop !== 'CHWR') || out[0] || ports[0];
+          startPortConnection(nodeId, first.id, e, true);
           return;
         }
         if (e.shiftKey) {
@@ -1536,6 +1729,7 @@
       const pipeEl = e.target.closest('.svg-pipe-group');
       if (pipeEl && e.button === 0) {
         e.stopPropagation();
+        cancelLink();
         state.selectedNodeIds = new Set();
         state.selectedPipeId = pipeEl.dataset.pipeId;
         state.rightTab = 'prop';
@@ -1552,7 +1746,8 @@
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
         wrap.classList.remove('panning');
-        if (!panned) {
+        if (!panned && state.linkFrom) cancelLink();
+        else if (!panned) {
           state.selectedNodeIds = new Set();
           state.selectedPipeId = null;
           state.rightTab = 'overview';
@@ -1587,36 +1782,42 @@
   function toggleReturn() { state.showReturn = !state.showReturn; syncViewUI(); renderCanvas(); persistState(); }
   function syncViewUI() {
     const c = D.VIEW.compact;
-    $('cardCompactBtn').classList.toggle('on', c); $('cardDetailBtn').classList.toggle('on', !c);
-    document.querySelectorAll('#labelSeg button').forEach(b => b.classList.toggle('on', b.dataset.label === state.labelMode));
-    $('returnBtn').classList.toggle('on', state.showReturn);
-    $('routeOrthoBtn').classList.toggle('on', state.routeStyle === 'ortho');
-    $('routeCurveBtn').classList.toggle('on', state.routeStyle === 'curve');
+    setOn($('cardCompactBtn'), c); setOn($('cardDetailBtn'), !c);
+    document.querySelectorAll('#labelSeg button').forEach(b => setOn(b, b.dataset.label === state.labelMode));
+    setOn($('returnBtn'), state.showReturn);
+    setOn($('routeOrthoBtn'), state.routeStyle === 'ortho');
+    setOn($('routeCurveBtn'), state.routeStyle === 'curve');
     $('loopToggleBtn').textContent = state.loopFactor === 2 ? '供回 ×2' : '單程 ×1';
     $('loopToggleBtn').classList.toggle('warn-on', state.loopFactor === 2);
   }
   function toggleViewMenu(e) {
     e.stopPropagation();
-    const m = $('viewMenu'); m.hidden = !m.hidden;
+    const m = $('viewMenu'); setMenu('viewMenu', 'viewMenuBtn', m.hidden);
     if (!m.hidden) {
       const b = $('viewMenuBtn').getBoundingClientRect(), w = $('canvasWrap').getBoundingClientRect();
       m.style.left = `${Math.min(b.left - w.left, w.width - m.offsetWidth - 8)}px`;
       m.style.bottom = `${w.bottom - b.top + 8}px`;
     }
   }
+  // 收合面板時畫布左緣會移動，平移補回來，圖面看起來不動
+  function keepView(fn) {
+    const x0 = $('cadSvg').getBoundingClientRect().left;
+    fn();
+    state.pan.x += x0 - $('cadSvg').getBoundingClientRect().left;
+    applyView();
+  }
   function toggleFocus() {
     const ws = $('workspace');
     const on = !(ws.classList.contains('palette-collapsed') && ws.classList.contains('inspector-collapsed'));
-    ws.classList.toggle('palette-collapsed', on); ws.classList.toggle('inspector-collapsed', on);
+    keepView(() => { ws.classList.toggle('palette-collapsed', on); ws.classList.toggle('inspector-collapsed', on); });
     $('btnOpenLeft').hidden = !on; $('btnOpenRight').hidden = !on;
-    $('focusBtn').classList.toggle('on', on);
-    setTimeout(fitToScreen, 60);
+    setOn($('focusBtn'), on);
   }
   function toggleTable(on) {
     const open = TBL.toggle(on);
-    $('tableBtn').classList.toggle('on', open);
+    setOn($('tableBtn'), open);
     $('canvasWrap').classList.toggle('with-table', open);
-    setTimeout(fitToScreen, 30);
+    applyView();
   }
   function locate(kind, id) {
     if (kind === 'node') selectNodes([id]);
@@ -1667,17 +1868,12 @@
   const zoomBy = f => zoomTo(state.zoom * f);
 
   // ---- Field & State Controllers ----
-  function updateNodeField(id, field, val, reRenderInsp) {
-    const n = state.nodes.find(x => x.id === id);
-    if (!n) return;
-    n[field] = val;
-    recomputeAndRender(!reRenderInsp);
-  }
   function stepNodeField(id, field, delta, minVal) {
     const n = state.nodes.find(x => x.id === id);
     if (!n) return;
     pushHistory();
-    n[field] = Math.max(minVal, Number(((Number(n[field]) || 0) + delta).toFixed(2)));
+    n[field] = Math.max(minVal, Number(((Number(n[field]) || (field === 'qty' ? 1 : 0)) + delta).toFixed(2)));
+    OPS.fixStandby(n);
     recomputeAndRender();
   }
   function updatePipeField(id, field, val) {
@@ -1710,6 +1906,7 @@
     OPS.separate(state, new Set(add));
     selectNodes(add);
     recomputeAndRender();
+    reveal(add);
     showToast(`已複製 ${add.length} 台設備`);
   }
 
@@ -1732,14 +1929,20 @@
   function syncScenarioUI() {
     $('projNameInput').value = state.projectName;
     $('fluidSelect').value = state.fluidKey;
-    document.querySelectorAll('.scen-btn').forEach(b => b.classList.toggle('on', b.dataset.scen === state.scenario));
+    document.querySelectorAll('.scen-btn').forEach(b => setOn(b, b.dataset.scen === state.scenario, 'aria-selected'));
     buildPalette();
   }
 
-  function switchScenario(key) {
+  function switchScenario(key, reload) {
     const cfg = SCN.SCENARIOS[key];
     if (!cfg) return;
-    if (state.nodes.length) pushHistory();
+    if (!reload && key === state.scenario && state.nodes.length) {
+      showToast(`目前就是「${cfg.short}」情境；要重新載入範本請用「檔案 ▾」`, 3500);
+      return;
+    }
+    setMenu('fileMenu', 'fileMenuBtn', false);
+    const wasDirty = state.isDirty;
+    pushHistory();
     state.scenario = key;
     state.projectName = cfg.name;
     state.diversity = cfg.diversity;
@@ -1757,11 +1960,13 @@
     syncScenarioUI();
     recomputeAndRender();
     fitToScreen();
-    showToast(`已切換情境：${cfg.name}`);
+    markClean();
+    replacedToast(`已載入範本：${cfg.name}`, wasDirty);
   }
 
   function loadCase(key) {
-    $('fileMenu').hidden = true;
+    setMenu('fileMenu', 'fileMenuBtn', false);
+    const wasDirty = state.isDirty;
     pushHistory();
     D.VIEW.compact = true;
     const c = SCN.buildCase(key);
@@ -1772,7 +1977,8 @@
     syncScenarioUI(); syncViewUI();
     recomputeAndRender();
     fitToScreen();
-    showToast(`已開啟：${c.name}（復原可回到原本的圖）`);
+    markClean();
+    replacedToast(`已開啟：${c.name}`, wasDirty);
   }
 
   function setToolMode(mode) {
@@ -1780,21 +1986,22 @@
     const wrap = $('canvasWrap');
     wrap.classList.remove('mode-select', 'mode-connect', 'mode-marquee', 'mode-pan');
     wrap.classList.add(`mode-${mode}`);
-    document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+    document.querySelectorAll('.mode-btn').forEach(b => setOn(b, b.dataset.mode === mode));
   }
 
   function setRouteStyle(style) { state.routeStyle = style; syncViewUI(); renderCanvas(); persistState(); }
-  function toggleLoopFactor() { state.loopFactor = state.loopFactor === 2 ? 1 : 2; syncViewUI(); recomputeAndRender(); }
+  function toggleLoopFactor() { pushHistory(); state.loopFactor = state.loopFactor === 2 ? 1 : 2; syncViewUI(); recomputeAndRender(); }
 
   function toggleCriticalHighlight() {
     state.showCritical = !state.showCritical;
     $('critToggleBtn').classList.toggle('warn-on', state.showCritical);
+    $('critToggleBtn').setAttribute('aria-pressed', state.showCritical);
     renderCanvas();
   }
 
   function toggleFlowAnim() {
     state.showFlowAnim = !state.showFlowAnim;
-    $('flowAnimBtn').classList.toggle('on', state.showFlowAnim);
+    setOn($('flowAnimBtn'), state.showFlowAnim);
     renderCanvas();
   }
 
@@ -1802,10 +2009,11 @@
 
   function togglePane(side) {
     const ws = $('workspace');
-    if (side === 'left') { const c = ws.classList.toggle('palette-collapsed'); $('btnOpenLeft').hidden = !c; }
-    else { const c = ws.classList.toggle('inspector-collapsed'); $('btnOpenRight').hidden = !c; }
-    $('focusBtn').classList.toggle('on', ws.classList.contains('palette-collapsed') && ws.classList.contains('inspector-collapsed'));
-    setTimeout(fitToScreen, 60);
+    keepView(() => {
+      if (side === 'left') { const c = ws.classList.toggle('palette-collapsed'); $('btnOpenLeft').hidden = !c; }
+      else { const c = ws.classList.toggle('inspector-collapsed'); $('btnOpenRight').hidden = !c; }
+    });
+    setOn($('focusBtn'), ws.classList.contains('palette-collapsed') && ws.classList.contains('inspector-collapsed'));
   }
 
   function toggleCat(catId) {
@@ -1813,18 +2021,41 @@
     buildPalette();
   }
 
-  function toggleFileMenu(e) { e.stopPropagation(); $('fileMenu').hidden = !$('fileMenu').hidden; }
-  document.addEventListener('click', e => { $('fileMenu').hidden = true; if (!e.target.closest('#viewMenu')) $('viewMenu').hidden = true; });
+  function toggleFileMenu(e) {
+    e.stopPropagation();
+    const m = $('fileMenu'); setMenu('fileMenu', 'fileMenuBtn', m.hidden);
+    setMenu('viewMenu', 'viewMenuBtn', false);
+    if (m.hidden) return;
+    const b = $('fileMenuBtn').getBoundingClientRect();
+    m.style.left = `${Math.max(8, Math.min(b.left, window.innerWidth - m.offsetWidth - 8))}px`;
+    m.style.top = `${Math.max(8, Math.min(b.bottom + 6, window.innerHeight - m.offsetHeight - 8))}px`;
+  }
+  // 提示框預設在游標右側，靠邊時翻到左側並夾在視窗內
+  function placeTooltip(x, y) {
+    const tt = $('portTooltip');
+    tt.hidden = false;
+    const w = tt.offsetWidth, h = tt.offsetHeight;
+    const left = x + 14 + w > window.innerWidth - 8 ? x - 14 - w : x + 14;
+    tt.style.left = `${Math.max(8, Math.min(left, window.innerWidth - w - 8))}px`;
+    tt.style.top = `${Math.max(8, Math.min(y - h / 2, window.innerHeight - h - 8))}px`;
+  }
+  document.addEventListener('click', e => { setMenu('fileMenu', 'fileMenuBtn', false); if (!e.target.closest('#viewMenu')) setMenu('viewMenu', 'viewMenuBtn', false); });
 
   function clearCanvas() {
+    if (!state.nodes.length) { showToast('畫布已經是空的'); return; }
+    const wasDirty = state.isDirty, count = state.nodes.length;
     pushHistory();
     state.nodes = []; state.pipes = [];
-    OPS.addNode(state, 'CENTRIFUGAL_CHILLER', 240, 300);
     state.selectedNodeIds = new Set();
     state.selectedPipeId = null;
     state.rightTab = 'overview';
     recomputeAndRender();
-    fitToScreen();
+    replacedToast(`已清空 ${count} 台設備`, wasDirty);
+  }
+  function addFirstChiller() {
+    Object.assign(state, { zoom: 1, pan: { x: 0, y: 0 } });
+    const r = $('cadSvg').getBoundingClientRect();
+    addEquipmentAt('CENTRIFUGAL_CHILLER', r.width * 0.28, r.height * 0.5);
   }
 
   function runTestsUI() {
@@ -1835,12 +2066,13 @@
   }
 
   function persistState() {
+    state.isDirty = snapshot() !== cleanSnap;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         scenario: state.scenario, projectName: state.projectName,
         fluidKey: state.fluidKey, diversity: state.diversity, redundancy: state.redundancy,
         routeStyle: state.routeStyle, loopFactor: state.loopFactor,
-        layoutVersion: 9, cardMode: D.VIEW.compact ? 'compact' : 'detail',
+        isDirty: state.isDirty, layoutVersion: 9, modelVersion: 10, cardMode: D.VIEW.compact ? 'compact' : 'detail',
         showReturn: state.showReturn, labelMode: state.labelMode,
         nodes: state.nodes, pipes: state.pipes
       }));
@@ -1852,15 +2084,12 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return false;
       const d = JSON.parse(raw);
-      if (!Array.isArray(d.nodes) || !d.nodes.length) return false;
-      const mig = SCN.migrateJsonProject(d);
+      if (!Array.isArray(d.nodes)) return false; // 清空後的空白畫布也要保留
+      const { skippedNodes, skippedPipes, ...mig } = SCN.migrateJsonProject(d);
       Object.assign(state, mig);
-      state.routeStyle = d.routeStyle === 'curve' ? 'curve' : 'ortho';
-      state.loopFactor = d.loopFactor === 1 ? 1 : 2;
       D.VIEW.compact = d.cardMode === 'compact';
-      state.showReturn = Boolean(d.showReturn);
-      state.labelMode = ['full', 'dn', 'off'].includes(d.labelMode) ? d.labelMode : 'full';
       syncScenarioUI(); syncViewUI();
+      cleanSnap = d.isDirty === false ? snapshot() : '';
       return true;
     } catch (err) {
       // 還原失敗時另存一份，不讓範本蓋掉使用者的圖
@@ -1881,16 +2110,16 @@
       try {
         const raw = JSON.parse(ev.target.result);
         if (!Array.isArray(raw.nodes) || !Array.isArray(raw.pipes)) throw new Error('Invalid');
+        const { skippedNodes, skippedPipes, ...mig } = SCN.migrateJsonProject(raw);
         pushHistory();
-        const mig = SCN.migrateJsonProject(raw);
         Object.assign(state, mig);
         D.VIEW.compact = raw.cardMode === 'compact';
-        state.labelMode = D.VIEW.compact ? 'dn' : 'full';
         syncViewUI();
         state.selectedNodeIds = new Set();
         state.selectedPipeId = null;
-        syncScenarioUI(); recomputeAndRender(); fitToScreen();
-        showToast(`已匯入專案 (${mig.nodes.length} 台設備 / ${mig.pipes.length} 條管線)`);
+        syncScenarioUI(); recomputeAndRender(); fitToScreen(); markClean();
+        const lost = [skippedNodes && `${skippedNodes} 台無法辨識的設備`, skippedPipes && `${skippedPipes} 條端點不存在的管線`].filter(Boolean).join('、');
+        showToast(`已匯入 ${mig.nodes.length} 台設備 / ${mig.pipes.length} 條管線` + (lost ? `，注意：略過 ${lost}` : ''), 9000, { label: '復原', fn: undo });
       } catch (_) { showToast('JSON 格式不正確或結構毀損'); }
     };
     reader.readAsText(file); e.target.value = '';
@@ -1910,6 +2139,7 @@
     setRightTab,
     togglePane,
     toggleFileMenu,
+    closeMenus: () => { setMenu('fileMenu', 'fileMenuBtn', false); setMenu('viewMenu', 'viewMenuBtn', false); },
     autoLayout,
     fitToScreen,
     zoomBy, zoomTo, loadCase, setCardMode, setLabelMode, toggleReturn, toggleViewMenu, toggleFocus, toggleTable, selectOrphans,
@@ -1924,9 +2154,11 @@
     duplicateSelected,
     deleteSelected,
     clearCanvas,
+    addFirstChiller,
+    locateNode: id => { locate('node', id); HF.selectNode(id); },
     runTestsUI,
-    exportJson: () => EXP.exportJson(state, showToast),
-    exportSvg: () => EXP.exportSvg($('cadSvg'), state, showToast),
+    exportJson: () => { EXP.exportJson(state, showToast); markClean(); },
+    exportSvg: () => withFullDrawing(() => EXP.exportSvg($('cadSvg'), state, showToast)),
     exportExcel: () => EXP.exportExcel(state, showToast)
   };
 
@@ -1943,15 +2175,16 @@
     const up = () => { window.removeEventListener('mousemove', go); window.removeEventListener('mouseup', up); };
     go(e); window.addEventListener('mousemove', go); window.addEventListener('mouseup', up);
   });
-  TBL.init($('tableDrawer'), { state, pushHistory, recompute: () => { state.nodes.forEach(n => { if (n.outs) OPS.tidyPorts(state, n.id); }); recomputeAndRender(); }, toast: showToast, locate });
+  TBL.init($('tableDrawer'), { state, pushHistory, recompute: () => { state.nodes.forEach(n => { if (n.outs) OPS.tidyPorts(state, n.id); }); recomputeAndRender(); }, toast: showToast, locate, whenReleased });
   window.addEventListener('resize', () => { if (state.computed) applyView(); });
   syncViewUI();
   setupCanvasEvents();
   setupInspectorDelegation();
   if (!restoreState()) {
-    switchScenario('cleanroom');
+    switchScenario('cleanroom', true);
     state.history = { past: [], future: [] };
     updateHistoryButtons();
+    $('toast').classList.remove('show', 'has-act');
   } else {
     recomputeAndRender();
     fitToScreen();

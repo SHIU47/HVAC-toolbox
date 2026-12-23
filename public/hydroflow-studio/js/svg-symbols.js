@@ -36,8 +36,8 @@
   function tubes(x1, x2, y, col) {
     return `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${col}" stroke-width="0.9" stroke-dasharray="3 1.6"/>`;
   }
-  function label(x, y, s, col, size) {
-    return `<text x="${x}" y="${y}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="${size || 5.4}" font-weight="700" fill="${col}" stroke="#fff" stroke-width="1.6" paint-order="stroke">${s}</text>`;
+  function label(x, y, s, col, size, onDark) {
+    return `<text x="${x}" y="${y}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="${size || 5.4}" font-weight="700" fill="${col}"${onDark ? '' : ' stroke="#fff" stroke-width="1.6" paint-order="stroke"'}>${s}</text>`;
   }
   function badge(x, y, s, col) {
     const w = s.length * 3.6 + 5;
@@ -129,7 +129,7 @@
       comp + panel(96, 8, 16, 26) +
       (o.cwNozzles !== false ? hz(2, 14, 18, C.CW, 'R') + hz(2, 14, 25, C.CW, 'R') : '') +
       hz(2, 14, 40, C.CHWR, 'R') + hz(92, 118, 44, C.CHWS, 'L') +
-      (o.badge ? badge(96, 37, o.badge, o.accent) : '');
+      (o.badge ? badge(117.5 - o.badge.length * 3.6 - 5, 34.8, o.badge, o.accent) : '');
   }
 
   function horizPump(o) {
@@ -436,7 +436,7 @@
         `<rect x="41" y="${y + 1.6}" width="10" height="3.2" rx="0.6" fill="#7C3AED"/><rect x="54" y="${y + 1.6}" width="10" height="3.2" rx="0.6" fill="#7C3AED"/>` +
         `<circle cx="76" cy="${y + 3.2}" r="0.9" fill="#22C55E"/>`).join('') +
       `<line x1="88" y1="4" x2="88" y2="56" stroke="${C.TCW}" stroke-width="2.4"/><line x1="92" y1="4" x2="92" y2="56" stroke="#C084FC" stroke-width="2.4"/>` +
-      label(60, 56.5, 'GPU DLC', '#C4B5FD', 4.6) +
+      label(60, 56.5, 'GPU DLC', '#C4B5FD', 4.6, true) +
       hz(2, 34, 40, C.TCW, 'R') + `<path d="M92 44 H118" stroke="${C.TCW}" stroke-width="3"/>`,
 
     RDHX:
@@ -461,7 +461,8 @@
   Object.entries(LEGACY).forEach(([k, v]) => { SYMBOLS[k] = `<g transform="translate(16 7)">${v}</g>`; });
 
   function getSymbolSvg(type) {
-    return SYMBOLS[type] || SYMBOLS.AHU;
+    // 統一內縮，線端與箭頭不超出 [2..118, 2..58]
+    return `<g transform="translate(4 2) scale(0.9333)">${SYMBOLS[type] || SYMBOLS.AHU}</g>`;
   }
 
   global.HF_SVG = { SYMBOLS, getSymbolSvg, VIEWBOX: VB, W: 120, H: 60 };

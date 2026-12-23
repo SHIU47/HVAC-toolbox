@@ -103,22 +103,26 @@
       const def = D.EQUIP_DEFS[n.type];
       if (!def || def.hidden) return;
       const trim = getTrim(n, def);
-      const ins = (comp.inEdges[n.id] || []).map(e => comp.pipeResults[e.pipe.id]).filter(Boolean);
-      const outs = (comp.outEdges[n.id] || []).map(e => comp.pipeResults[e.pipe.id]).filter(Boolean)
-        .filter(pr => !pr.isSecEdge);
+      // 主機冷凝器側、板換二次側是另一組接管，各配一套閥件
+      const isAux = (e, out) => def.role === 'source' ? comp.pipeResults[e.pipe.id]?.loopType === 'CW'
+        : def.role === 'hx' && (out ? e.isSecEdge : ['sec_in', 'tcr_in'].includes(e.toPortId));
+      const list = (edges, out, aux) => (edges || []).filter(e => Boolean(isAux(e, out)) === aux).map(e => comp.pipeResults[e.pipe.id]).filter(Boolean);
       const duty = D.dutyUnits(n);
       const mult = duty + D.standbyUnits(n);
       // 多台末端：閥件裝在每台設備上，口徑依單台流量選管 (同流速/比摩阻準則)，非分支管 DN
       const unitDn = pr => {
         if (duty <= 1 || !global.HF_HYD) return pr.dn;
         const mat = D.MATERIALS[pr.material || 'steel'] || D.MATERIALS.steel;
-        return global.HF_HYD.selectAutoPipeSize(pr.flowLpm / duty, mat.epsMm, comp.fluid).dn;
+        return global.HF_HYD.selectAutoPipeSize(pr.flowLpm / duty, mat, pr.loopType === 'CW' ? comp.cwFluid : comp.fluid).dn;
       };
-      [['in', ins, outs], ['out', outs, ins]].forEach(([s, own, other]) => {
-        const list = own.length ? own : other.slice(0, 1);
-        if (!list.length) return;
+      [false, true].flatMap(aux => {
+        const ins = list(comp.inEdges[n.id], false, aux), outs = list(comp.outEdges[n.id], true, aux);
+        return [['in', ins, outs], ['out', outs, ins]];
+      }).forEach(([s, own, other]) => {
+        const conn = own.length ? own : other.slice(0, 1);
+        if (!conn.length) return;
         // 末端設備回水側通常未畫出：以進水管 DN 計 1 組
-        const use = (s === 'out' && !own.length) ? list.slice(0, 1) : list;
+        const use = (s === 'out' && !own.length) ? conn.slice(0, 1) : conn;
         Object.entries(trim[s] || {}).forEach(([key, cnt]) => {
           if (!cnt || !ITEMS[key]) return;
           use.forEach(pr => add(key, unitDn(pr), cnt * mult, n.tag || def.abbr));

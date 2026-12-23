@@ -22,10 +22,25 @@
     el = document.createElement('div');
     el.className = 'hf-pop';
     el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
     el.innerHTML = html;
+    el.setAttribute('aria-label', el.querySelector('.hf-pop-h b').textContent);
     document.body.appendChild(el);
     place(x, y);
-    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+    el.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
+      if (e.key === 'Tab') { // 焦點留在選單內循環
+        const f = [...el.querySelectorAll('button,input')], i = f.indexOf(document.activeElement);
+        if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+        return;
+      }
+      if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || document.activeElement.type === 'number') return;
+      const items = [...el.querySelectorAll('.hf-pop-item')], q = el.querySelector('[data-q]');
+      if (!items.length) return;
+      e.preventDefault(); e.stopPropagation();
+      const i = items.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1);
+      if (i < 0) { if (q) q.focus(); } else items[Math.min(i, items.length - 1)].focus();
+    });
     setTimeout(() => document.addEventListener('mousedown', outside, true), 0);
     return el;
   }
@@ -41,7 +56,7 @@
       <div class="hf-pop-h"><b>${esc(opt.title)}</b><button type="button" class="hf-pop-x" aria-label="關閉">✕</button></div>
       ${opt.withCount ? `<div class="hf-pop-cnt">
         <label>台數 <input type="number" min="1" max="24" value="1" class="mono" data-cnt></label>
-        <div class="seg-sm"><button type="button" class="on" data-g="0">各畫一張</button><button type="button" data-g="1">合成一張 ×N</button></div>
+        <div class="seg-sm"><button type="button" class="on" aria-pressed="true" data-g="0">各畫一張</button><button type="button" aria-pressed="false" data-g="1">合成一張 ×N</button></div>
       </div>` : ''}
       <input type="search" class="search-box" placeholder="輸入名稱或縮寫篩選，Enter 選第一個" data-q>
       <div class="hf-pop-list"></div>`);
@@ -60,7 +75,8 @@
       const l = opt.types.filter(t => { const d = D.EQUIP_DEFS[t]; return !s || `${d.name} ${d.enName} ${d.abbr}`.toLowerCase().includes(s); });
       list.innerHTML = l.map(t => {
         const d = D.EQUIP_DEFS[t];
-        return `<button type="button" class="hf-pop-item" data-t="${t}"><svg viewBox="${SYM.VIEWBOX}">${SYM.getSymbolSvg(t)}</svg><span><b>${esc(d.name)}</b><i>${d.abbr}${opt.recommended && opt.recommended.has(t) ? ' · 本案推薦' : ''}</i></span></button>`;
+        const solo = grouped && !D.canGroup(d) ? ' · 只能各畫一張' : '';
+        return `<button type="button" class="hf-pop-item" data-t="${t}"><svg viewBox="${SYM.VIEWBOX}">${SYM.getSymbolSvg(t)}</svg><span><b>${esc(d.name)}</b><i>${d.abbr}${opt.recommended && opt.recommended.has(t) ? ' · 本案推薦' : ''}${solo}</i></span></button>`;
       }).join('') || '<div class="hf-pop-empty">沒有可相接的設備</div>';
     };
     draw();
@@ -70,7 +86,7 @@
     box.addEventListener('click', e => {
       if (e.target.closest('.hf-pop-x')) return close();
       const g = e.target.closest('[data-g]');
-      if (g) { grouped = g.dataset.g === '1'; box.querySelectorAll('[data-g]').forEach(b => b.classList.toggle('on', b === g)); return; }
+      if (g) { grouped = g.dataset.g === '1'; box.querySelectorAll('[data-g]').forEach(b => { b.classList.toggle('on', b === g); b.setAttribute('aria-pressed', b === g); }); draw(); return; }
       const it = e.target.closest('[data-t]');
       if (it) pick(it.dataset.t);
     });

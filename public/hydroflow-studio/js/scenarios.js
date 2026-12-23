@@ -22,7 +22,8 @@
           {"id":"ahu-1","type":"AHU","tag":"AHU-低區","x":1420,"y":200,"qty":4,"kw":110,"dt":5,"equipDpKpa":35},
           {"id":"fcu-1","type":"FCU","tag":"FCU-標準層","x":1420,"y":400,"qty":24,"kw":12,"dt":5,"equipDpKpa":20},
           {"id":"phe-1","type":"PHE","tag":"PHE-高區","x":1420,"y":600,"qty":1,"kw":0,"dt":5,"equipDpKpa":40},
-          {"id":"ahu-2","type":"AHU","tag":"AHU-高區","x":1760,"y":600,"qty":2,"kw":140,"dt":5,"equipDpKpa":35}
+          {"id":"pmp-2","type":"SEC_PUMP","tag":"CHWP-高區","x":1760,"y":600,"qty":1,"kw":0,"dt":5,"equipDpKpa":0},
+          {"id":"ahu-2","type":"AHU","tag":"AHU-高區","x":2100,"y":600,"qty":2,"kw":140,"dt":5,"equipDpKpa":35}
         ],
         pipes: [
           {"id":"p1","fromId":"ch-1","fromPortId":"chws_out","toId":"pmp-1","toPortId":"suction","lengthM":8,"fittingPct":25,"material":"steel","loopType":"CHWS"},
@@ -33,7 +34,8 @@
           {"id":"p6","fromId":"ris-1","fromPortId":"top_2","toId":"ahu-1","toPortId":"chw_in","lengthM":30,"fittingPct":25,"material":"steel","loopType":"CHWS"},
           {"id":"p7","fromId":"ris-2","fromPortId":"top_1","toId":"fcu-1","toPortId":"chw_in","lengthM":42,"fittingPct":35,"material":"steel","loopType":"CHWS"},
           {"id":"p8","fromId":"ris-2","fromPortId":"top_2","toId":"phe-1","toPortId":"pri_in","lengthM":18,"fittingPct":25,"material":"steel","loopType":"CHWS"},
-          {"id":"p9","fromId":"phe-1","fromPortId":"sec_out","toId":"ahu-2","toPortId":"chw_in","lengthM":26,"fittingPct":25,"material":"steel","loopType":"CHWS"}
+          {"id":"p10","fromId":"phe-1","fromPortId":"sec_out","toId":"pmp-2","toPortId":"suction","lengthM":6,"fittingPct":25,"material":"steel","loopType":"CHWS"},
+          {"id":"p9","fromId":"pmp-2","fromPortId":"discharge","toId":"ahu-2","toPortId":"chw_in","lengthM":26,"fittingPct":25,"material":"steel","loopType":"CHWS"}
         ]
       })
     },
@@ -52,17 +54,19 @@
           {"id":"ice-1","type":"ICE_TANK","tag":"ICE-融冰","x":60,"y":440,"qty":1,"kw":0,"dt":6,"equipDpKpa":25},
           {"id":"hdr-1","type":"SUPPLY_HEADER","tag":"HDR-MAIN","x":400,"y":280,"qty":1,"kw":0,"dt":6,"equipDpKpa":10},
           {"id":"sp-1","type":"SEC_PUMP","tag":"SCHP-中庭","x":740,"y":100,"qty":1,"kw":0,"dt":6,"equipDpKpa":0},
-          {"id":"zmv-1","type":"MANIFOLD","tag":"ZMV-餐飲影城","x":740,"y":460,"qty":1,"kw":0,"dt":6,"equipDpKpa":8},
+          {"id":"sp-2","type":"SEC_PUMP","tag":"SCHP-餐飲","x":740,"y":460,"qty":1,"kw":0,"dt":6,"equipDpKpa":0},
+          {"id":"zmv-1","type":"MANIFOLD","tag":"ZMV-餐飲影城","x":1080,"y":460,"qty":1,"kw":0,"dt":6,"equipDpKpa":8},
           {"id":"ahu-1","type":"AHU","tag":"AHU-挑空中庭","x":1080,"y":0,"qty":4,"kw":160,"dt":6,"equipDpKpa":38},
           {"id":"pau-1","type":"PAU","tag":"PAU-外氣","x":1080,"y":200,"qty":3,"kw":110,"dt":6,"equipDpKpa":32},
-          {"id":"ahu-2","type":"AHU","tag":"AHU-餐飲區","x":1080,"y":400,"qty":3,"kw":130,"dt":6,"equipDpKpa":35},
-          {"id":"fcu-1","type":"FCU","tag":"FCU-專櫃店鋪","x":1080,"y":600,"qty":36,"kw":10,"dt":6,"equipDpKpa":20}
+          {"id":"ahu-2","type":"AHU","tag":"AHU-餐飲區","x":1420,"y":400,"qty":3,"kw":130,"dt":6,"equipDpKpa":35},
+          {"id":"fcu-1","type":"FCU","tag":"FCU-專櫃店鋪","x":1420,"y":600,"qty":36,"kw":10,"dt":6,"equipDpKpa":20}
         ],
         pipes: [
           {"id":"p1","fromId":"ch-1","fromPortId":"chws_out","toId":"hdr-1","toPortId":"main_in","lengthM":14,"fittingPct":25,"material":"steel","loopType":"CHWS"},
           {"id":"p2","fromId":"ice-1","fromPortId":"out","toId":"hdr-1","toPortId":"aux_in","lengthM":18,"fittingPct":30,"material":"steel","loopType":"CHWS"},
           {"id":"p3","fromId":"hdr-1","fromPortId":"branch_1","toId":"sp-1","toPortId":"suction","lengthM":16,"fittingPct":25,"material":"steel","loopType":"CHWS"},
-          {"id":"p4","fromId":"hdr-1","fromPortId":"branch_3","toId":"zmv-1","toPortId":"main_in","lengthM":48,"fittingPct":25,"material":"steel","loopType":"CHWS"},
+          {"id":"p9","fromId":"hdr-1","fromPortId":"branch_3","toId":"sp-2","toPortId":"suction","lengthM":8,"fittingPct":25,"material":"steel","loopType":"CHWS"},
+          {"id":"p4","fromId":"sp-2","fromPortId":"discharge","toId":"zmv-1","toPortId":"main_in","lengthM":40,"fittingPct":25,"material":"steel","loopType":"CHWS"},
           {"id":"p5","fromId":"sp-1","fromPortId":"discharge","toId":"ahu-1","toPortId":"chw_in","lengthM":38,"fittingPct":25,"material":"steel","loopType":"CHWS"},
           {"id":"p6","fromId":"sp-1","fromPortId":"discharge","toId":"pau-1","toPortId":"chw_in","lengthM":30,"fittingPct":25,"material":"steel","loopType":"CHWS"},
           {"id":"p7","fromId":"zmv-1","fromPortId":"br_1","toId":"ahu-2","toPortId":"chw_in","lengthM":42,"fittingPct":30,"material":"steel","loopType":"CHWS"},
@@ -78,7 +82,7 @@
       redundancy: '2+1',
       fluidKey: 'water',
       tankMode: 'buffer',
-      recommended: ['CENTRIFUGAL_CHILLER', 'MT_CHILLER', 'COOLING_TOWER', 'CW_PUMP', 'PRI_PUMP', 'BUFFER_TANK', 'AIR_DIRT_SEP', 'SUPPLY_HEADER', 'MANIFOLD', 'PHE', 'MAU', 'DCC', 'PCW_TOOL', 'AHU'],
+      recommended: ['CENTRIFUGAL_CHILLER', 'MT_CHILLER', 'COOLING_TOWER', 'CW_PUMP', 'PRI_PUMP', 'SEC_PUMP', 'BUFFER_TANK', 'AIR_DIRT_SEP', 'SUPPLY_HEADER', 'MANIFOLD', 'PHE', 'MAU', 'DCC', 'PCW_TOOL', 'AHU'],
       template: () => ({
         nodes: [
           {"id":"ch-1","type":"CENTRIFUGAL_CHILLER","tag":"CH-LT01","x":60,"y":120,"qty":1,"kw":0,"dt":6,"equipDpKpa":45},
@@ -86,7 +90,8 @@
           {"id":"hdr-lt","type":"SUPPLY_HEADER","tag":"HDR-LT","x":740,"y":120,"qty":1,"kw":0,"dt":6,"equipDpKpa":10},
           {"id":"mau-1","type":"MAU","tag":"MAU-01","x":1080,"y":0,"qty":2,"kw":250,"dt":7,"equipDpKpa":45},
           {"id":"phe-pcw","type":"PHE","tag":"PHE-PCW","x":1080,"y":220,"qty":1,"kw":0,"dt":5,"equipDpKpa":40},
-          {"id":"pcw-1","type":"PCW_TOOL","tag":"TOOL-ETCH","x":1420,"y":220,"qty":3,"kw":85,"dt":5,"equipDpKpa":35},
+          {"id":"pmp-pcw","type":"SEC_PUMP","tag":"PCWP-01","x":1420,"y":220,"qty":1,"kw":0,"dt":5,"equipDpKpa":0},
+          {"id":"pcw-1","type":"PCW_TOOL","tag":"TOOL-ETCH","x":1760,"y":220,"qty":3,"kw":85,"dt":5,"equipDpKpa":35},
           {"id":"mch-1","type":"MT_CHILLER","tag":"MCH-01","x":60,"y":500,"qty":1,"kw":0,"dt":5,"equipDpKpa":45},
           {"id":"bft-1","type":"BUFFER_TANK","tag":"BFT-MT","x":400,"y":500,"qty":1,"kw":0,"dt":5,"equipDpKpa":12},
           {"id":"pmp-mt","type":"PRI_PUMP","tag":"CHWP-MT","x":740,"y":500,"qty":1,"kw":0,"dt":5,"equipDpKpa":0},
@@ -99,7 +104,8 @@
           {"id":"p2","fromId":"pmp-lt","fromPortId":"discharge","toId":"hdr-lt","toPortId":"main_in","lengthM":14,"fittingPct":25,"material":"steel","loopType":"CHWS"},
           {"id":"p3","fromId":"hdr-lt","fromPortId":"branch_1","toId":"mau-1","toPortId":"chw_in","lengthM":36,"fittingPct":25,"material":"steel","loopType":"CHWS"},
           {"id":"p4","fromId":"hdr-lt","fromPortId":"branch_3","toId":"phe-pcw","toPortId":"pri_in","lengthM":28,"fittingPct":25,"material":"steel","loopType":"CHWS"},
-          {"id":"p5","fromId":"phe-pcw","fromPortId":"sec_out","toId":"pcw-1","toPortId":"pcw_in","lengthM":42,"fittingPct":35,"material":"sus","loopType":"PCW"},
+          {"id":"p11","fromId":"phe-pcw","fromPortId":"sec_out","toId":"pmp-pcw","toPortId":"suction","lengthM":6,"fittingPct":25,"material":"sus","loopType":"PCW"},
+          {"id":"p5","fromId":"pmp-pcw","fromPortId":"discharge","toId":"pcw-1","toPortId":"pcw_in","lengthM":42,"fittingPct":35,"material":"sus","loopType":"PCW"},
           {"id":"p6","fromId":"mch-1","fromPortId":"chws_out","toId":"bft-1","toPortId":"in_main","lengthM":12,"fittingPct":25,"material":"steel","loopType":"CHWS"},
           {"id":"p7","fromId":"bft-1","fromPortId":"out_main","toId":"pmp-mt","toPortId":"suction","lengthM":10,"fittingPct":25,"material":"steel","loopType":"CHWS"},
           {"id":"p8","fromId":"pmp-mt","fromPortId":"discharge","toId":"zmv-b","toPortId":"main_in","lengthM":38,"fittingPct":25,"material":"steel","loopType":"CHWS"},
@@ -120,7 +126,7 @@
       template: () => ({
         nodes: [
           {"id":"hch-1","type":"HT_CHILLER","tag":"HTCH-01","x":60,"y":120,"qty":1,"kw":0,"dt":6,"equipDpKpa":45},
-          {"id":"fc-1","type":"DRY_COOLER","tag":"FC-DRY","x":60,"y":440,"qty":1,"kw":0,"dt":6,"equipDpKpa":35},
+          {"id":"fc-1","type":"DRY_COOLER","tag":"FC-DRY","isStandby":true,"x":60,"y":440,"qty":1,"kw":0,"dt":6,"equipDpKpa":35},
           {"id":"bft-1","type":"BUFFER_TANK","tag":"BFT-5min","x":400,"y":280,"qty":1,"kw":0,"dt":6,"equipDpKpa":12},
           {"id":"pmp-1","type":"PRI_PUMP","tag":"CHWP-01","x":740,"y":280,"qty":1,"kw":0,"dt":6,"equipDpKpa":0},
           {"id":"hdr-1","type":"SUPPLY_HEADER","tag":"HDR-RING","x":1080,"y":280,"qty":1,"kw":0,"dt":6,"equipDpKpa":10},
@@ -203,6 +209,10 @@
     const nodes = (raw.nodes || []).map(n => {
       const mappedType = typeAlias[n.type] || n.type;
       if (!D.EQUIP_DEFS[mappedType]) return null;
+      // 舊版水塔把噴頭與靜揚程合成一個 ΔP：預設值改用新拆分，使用者自訂值原樣保留
+      if (mappedType === 'COOLING_TOWER' && !(raw.modelVersion >= 10) && n.staticLiftM == null) {
+        n = Number(n.equipDpKpa ?? 30) === 30 ? { ...n, equipDpKpa: 25 } : { ...n, staticLiftM: 0 };
+      }
       // v8 以前卡片 176×118，v9 放大為 208×150：等比拉開座標避免重疊
       if (raw.layoutVersion !== 9) {
         return { ...n, type: mappedType, x: Math.round((Number(n.x) || 0) * 1.2 / 20) * 20, y: Math.round((Number(n.y) || 0) * 1.32 / 20) * 20 };
@@ -222,7 +232,14 @@
       return { ...p, fromPortId: fp, toPortId: tp };
     }).filter(Boolean);
 
+    const compact = raw.cardMode === 'compact';
     return {
+      skippedNodes: (raw.nodes || []).length - nodes.length,
+      skippedPipes: (raw.pipes || []).length - pipes.length,
+      routeStyle: raw.routeStyle === 'curve' ? 'curve' : 'ortho',
+      loopFactor: Number(raw.loopFactor) === 1 ? 1 : 2,
+      showReturn: Boolean(raw.showReturn),
+      labelMode: ['full', 'dn', 'off'].includes(raw.labelMode) ? raw.labelMode : (compact ? 'dn' : 'full'),
       scenario: SCENARIOS[raw.scenario] ? raw.scenario : 'cleanroom',
       projectName: raw.projectName || '匯入專案',
       fluidKey: D.FLUIDS[raw.fluidKey] ? raw.fluidKey : 'water',
