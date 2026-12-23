@@ -6595,6 +6595,12 @@ test('V12.2-U-P0-1/2 Step 5 scenario save works and thermal ledger includes fan 
   win.ViewDashboard.render(container);
   assert(/室內機風扇發熱/.test(container.innerHTML), 'zh-TW thermal ledger shows fan heat');
   win.ViewDashboard.promptSaveScenario();
+  const modalForm = win.document.getElementById('itFormModalForm');
+  if (modalForm && typeof modalForm.onsubmit === 'function') {
+    const nameIn = win.document.getElementById('itModalField_name');
+    if (nameIn) nameIn.value = 'Test Scenario';
+    modalForm.onsubmit({ preventDefault() {} });
+  }
   assert(win.AppStore.state.scenarios.length >= 1, 'scenario saved');
   win.I18N.setLang('en');
   win.ViewDashboard.render(container);
@@ -6709,6 +6715,84 @@ test('V12.2-C10 closed tower default approach is 5.0C and chw_primary_pump runs 
   const mockSys = { hydraulics: { pumps: [{ key: 'chw_primary_pump', q_kw: 1000, power_kw: 10, operation: 'mechanical', constantSpeed: true }] } };
   assert.strictEqual(S.mechPumpKw(mockSys, 0), 0, 'primary pump off when chiller off');
   assert.strictEqual(S.mechPumpKw(mockSys, 200), 10, 'primary pump runs constant 100% power when chiller on');
+});
+
+test('V12.2-U-P1 Phase 3 UI/UX checks (catalog 2B, Step 4/5/6, CSV, i18n, ViewWeather)', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  // U-P1-3: unified IT_EQUIP_CATALOG GB300 is 187 kW / 87% liquid (decision 2B)
+  assert(win.IT_EQUIP_CATALOG && Array.isArray(win.IT_EQUIP_CATALOG.GPU), 'IT_EQUIP_CATALOG exposed');
+  const gb300 = win.IT_EQUIP_CATALOG.GPU.find(x => /GB300/.test(x.model));
+  assert(gb300, 'GB300 present');
+  assert.strictEqual(gb300.itLoadKw, 187);
+  assert.strictEqual(gb300.liquidPct, 87);
+  assert.strictEqual(gb300.airPct, 13);
+  assert(win.IT_MODAL && typeof win.IT_MODAL.open === 'function', 'IT_MODAL helper exposed');
+
+  // U-P1-6: I18N fallback & missing keys
+  assert.strictEqual(win.I18N.t('__nonexistent_key_xyz__', null, 'FB_OK'), 'FB_OK', 'I18N.t uses 3rd fallback');
+  assert(win.I18N.dict['zh-TW']['topo.districtSupplyDetail'] && win.I18N.dict['en']['topo.districtSupplyDetail'], 'topo.districtSupplyDetail defined in both langs');
+  assert(win.I18N.dict['zh-TW']['schematic.peakBasisMaxDb'] && win.I18N.dict['en']['schematic.peakBasisMaxDb'], 'schematic.peakBasisMaxDb defined in both langs');
+  assert(!/[\u4e00-\u9fff]/.test(win.I18N.dict['en']['topo.districtSupplyDetail']), 'EN districtSupplyDetail has no CJK');
+  assert(!/[\u4e00-\u9fff]/.test(win.I18N.dict['en']['schematic.peakBasisMaxDb']), 'EN peakBasisMaxDb has no CJK');
+
+  win.AppStore.calculate();
+  const c = win.document.getElementById('stepContent');
+
+  // U-P1-1/2/4: Step 4 anchors, Section 5 controls, 5 liquid archs, head buttons, min-w select
+  win.ViewCooling.render(c);
+  assert(/5 款液冷架構/.test(c.innerHTML), 'stepDesc says 5 liquid archs');
+  assert(!/系統已鎖定無法前往 Step 5/.test(c.innerHTML), 'no outdated locked wording');
+  assert(/href="#step4sec1"/.test(c.innerHTML) && /href="#step4sec5"/.test(c.innerHTML), 'anchor links present');
+  assert(/id="btnApplyHeadLiq"/.test(c.innerHTML) && /id="btnApplyHeadAir"/.test(c.innerHTML), 'head apply button ids present');
+  assert(/min-w-\[200px\]/.test(c.innerHTML), 'terminal select has min-w-[200px]');
+  const sec5Idx = c.innerHTML.indexOf('id="step4sec5"');
+  const focusIdx = c.innerHTML.indexOf('smartAccordion()');
+  assert(sec5Idx >= 0 && focusIdx > sec5Idx, 'expand/filter buttons moved inside Section 5 header');
+
+  // U-P1-2/6: Step 5 -> 6 CTA, heatmap KPI pue/db, inline-flex, active tab after EN toggle
+  win.ViewDashboard.render(c);
+  const ctaMatches = (c.innerHTML.match(/window\.App\.goToStep\(6\)/g) || []).length;
+  assert(ctaMatches >= 2, 'Step 5 has top & bottom Step 6 CTA buttons');
+  win.ViewDashboard.setHeatmapMode('pue');
+  assert(/inline-flex items-center gap-1\.5/.test(win.document.getElementById('btnHeatmapPue').className), 'setHeatmapMode preserves inline-flex');
+  assert(/尖峰小時 PUE/.test(win.document.getElementById('heatmapKpiContainer').innerHTML), 'pue KPI cards rendered');
+  win.ViewDashboard.setHeatmapMode('db');
+  assert(/最高乾球溫/.test(win.document.getElementById('heatmapKpiContainer').innerHTML), 'db KPI cards rendered');
+  win.I18N.setLang('en');
+  win.ViewDashboard.render(c);
+  assert(/bg-surface text-primary/.test(win.document.getElementById('btnHeatmapDb').className), 'active heatmap tab preserved after EN switch');
+
+  // U-P1-5: ViewReport §6 numbering & loop label, print hides footer, CSV matches Appendix B
+  win.I18N.setLang('zh-TW');
+  win.ViewReport.render(c);
+  assert(/header,\s*footer,\s*\.no-print/.test(c.innerHTML), '@media print hides footer');
+  const h3s = (c.innerHTML.match(/<h3 class="rpt-h3">6\.\d+[^<]+<\/h3>/g) || []);
+  assert(h3s.length >= 1, '§6 has subsections');
+  h3s.forEach((h, i) => {
+    assert(h.includes(`6.${i + 1}`), `§6 numbering continuous: ${h}`);
+    assert(/（(液冷|氣冷)）/.test(h), `§6 has loop label: ${h}`);
+  });
+  let capturedCsv = '';
+  const OrigBlob = win.Blob;
+  win.Blob = function (parts) { capturedCsv = parts.join(''); this.parts = parts; };
+  win.URL = win.URL || {};
+  win.URL.createObjectURL = () => 'blob:test';
+  const origCreateEl = win.document.createElement.bind(win.document);
+  win.document.createElement = (tag) => {
+    const el = origCreateEl(tag);
+    if (tag === 'a') el.click = () => {};
+    return el;
+  };
+  win.ViewDashboard.download8760DetailedCsv();
+  win.Blob = OrigBlob;
+  const header = capturedCsv.split('\n')[0] || '';
+  assert(/CRAH風扇耗電/.test(header) && /排熱設備耗電/.test(header) && /機械冷卻負載/.test(header) && /耗水\(m³\)/.test(header), 'CSV header matches Appendix B');
+
+  // U-P1-7: ViewWeather dynamic station label (no hardcoded 165 global label) & truncation notice
+  win.ViewWeather.render(c);
+  assert(!/165 站全球氣候資料庫/.test(c.innerHTML), 'no hardcoded 165 station label');
+  assert(/僅顯示前 50 \//.test(c.innerHTML), 'truncation notice shown when > 50 stations');
 });
 
 console.log(`\n${passCount} passed, ${failCount} failed, ${skipCount} skipped`);

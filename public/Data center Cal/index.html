@@ -62,60 +62,64 @@
 <body class="bg-bg text-primary min-h-screen flex flex-col antialiased">
     <!-- Header -->
     <header class="bg-surface border-b border-border sticky top-0 z-40 shadow-[0_1px_2px_rgba(24,24,27,0.04),0_2px_8px_rgba(24,24,27,0.03)]">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col md:flex-row items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-                <img src="app_icon.png" class="w-9 h-9 rounded-lg shadow-[0_2px_6px_-1px_rgba(31,99,84,0.4)] object-cover" alt="PUE Logo">
+        <div class="max-w-7xl mx-auto px-3 sm:px-5 lg:px-6 py-2 flex flex-col lg:flex-row items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 shrink-0">
+                <img src="app_icon.png" class="w-8 h-8 rounded-lg shadow-[0_2px_6px_-1px_rgba(31,99,84,0.4)] object-cover" alt="PUE Logo">
                 <div>
-                    <h1 class="text-base font-semibold text-primary leading-tight"><span data-i18n="app.title">PUE 計算系統</span> <span class="text-[11px] px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 font-medium ml-1" id="appVersionTag">V12.1</span></h1>
-                    <p class="text-[11px] text-secondary" data-i18n="app.subtitle"> 全球 8,760hr 年度PUE估算</p>
+                    <h1 class="text-sm font-semibold text-primary leading-tight whitespace-nowrap"><span data-i18n="app.title">PUE 計算系統</span> <span class="text-[10px] px-1.5 py-0.5 rounded bg-brand-50 text-brand-700 font-medium ml-1" id="appVersionTag">V12.1</span></h1>
+                    <p class="text-[10px] text-secondary whitespace-nowrap" data-i18n="app.subtitle">全球 8,760hr 年度PUE估算</p>
                 </div>
             </div>
 
-            <div class="flex items-center gap-3 flex-wrap">
+            <div class="flex items-center gap-2 flex-nowrap overflow-x-auto max-w-full">
                 <!-- 專案存檔 / 開啟 / 重置控制 -->
-                <div class="flex items-center gap-1.5 bg-bg px-2.5 py-1.5 rounded-lg border border-border">
-                    <button onclick="window.App.exportProjectFile()" class="px-2.5 py-1 bg-surface hover:bg-border-subtle text-primary text-[11px] font-medium rounded-md border border-border transition flex items-center gap-1.5">
+                <div class="flex items-center gap-1 bg-bg px-2 py-1 rounded-lg border border-border shrink-0">
+                    <button onclick="window.App.exportProjectFile()" class="px-2 py-1 bg-surface hover:bg-border-subtle text-primary text-[11px] font-medium rounded-md border border-border transition flex items-center gap-1 whitespace-nowrap">
                         <i data-lucide="save" class="w-3.5 h-3.5"></i> <span data-i18n="app.save">儲存專案</span>
                     </button>
-                    <button onclick="document.getElementById('projectFileInput').click()" class="px-2.5 py-1 bg-surface hover:bg-border-subtle text-primary text-[11px] font-medium rounded-md border border-border transition flex items-center gap-1.5">
+                    <button onclick="document.getElementById('projectFileInput').click()" class="px-2 py-1 bg-surface hover:bg-border-subtle text-primary text-[11px] font-medium rounded-md border border-border transition flex items-center gap-1 whitespace-nowrap">
                         <i data-lucide="folder-open" class="w-3.5 h-3.5"></i> <span data-i18n="app.open">開啟專案</span>
                     </button>
                     <input type="file" id="projectFileInput" accept=".json" class="hidden" onchange="window.App.importProjectFile(event)">
-                    <button onclick="window.App.resetProject()" class="px-2 py-1 bg-surface hover:bg-danger-50 hover:text-danger-600 text-tertiary text-[11px] font-medium rounded-md border border-border transition" title="重置為初始範例專案" data-i18n-title="app.resetTitle">
+                    <button onclick="window.App.resetProject()" class="px-1.5 py-1 bg-surface hover:bg-danger-50 hover:text-danger-600 text-tertiary text-[11px] font-medium rounded-md border border-border transition" title="重置為初始範例專案" data-i18n-title="app.resetTitle">
                         <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
                     </button>
                 </div>
 
                 <!-- 語言切換 (中 / EN) -->
-                <div class="flex items-center bg-bg p-0.5 rounded-lg border border-border" id="langSwitchGroup">
-                    <button type="button" onclick="window.I18N && window.I18N.setLang('zh-TW')" id="langBtnZh" class="px-2.5 py-1 text-[11px] font-semibold rounded-md transition bg-surface text-primary shadow-sm">中</button>
-                    <button type="button" onclick="window.I18N && window.I18N.setLang('en')" id="langBtnEn" class="px-2.5 py-1 text-[11px] font-medium rounded-md transition text-secondary hover:text-primary">EN</button>
+                <div class="flex items-center bg-bg p-0.5 rounded-lg border border-border shrink-0" id="langSwitchGroup">
+                    <button type="button" onclick="window.I18N && window.I18N.setLang('zh-TW')" id="langBtnZh" class="px-2 py-1 text-[11px] font-semibold rounded-md transition bg-surface text-primary shadow-sm">中</button>
+                    <button type="button" onclick="window.I18N && window.I18N.setLang('en')" id="langBtnEn" class="px-2 py-1 text-[11px] font-medium rounded-md transition text-secondary hover:text-primary">EN</button>
                 </div>
 
                 <!-- 常駐 KPI -->
-                <div class="flex items-center gap-3 bg-bg px-3.5 py-1.5 rounded-lg border border-border text-xs shadow-[inset_0_1px_2px_rgba(24,24,27,0.03)]">
-                    <div>
-                        <span class="text-[9px] font-medium text-tertiary uppercase tracking-wide" data-i18n="kpi.designPue">設計 PUE</span>
-                        <div class="text-sm font-semibold text-brand-600 tabular-nums" id="stickyPue">1.071</div>
+                <div class="flex items-center gap-2.5 bg-bg px-3 py-1 rounded-lg border border-border text-xs shadow-[inset_0_1px_2px_rgba(24,24,27,0.03)] shrink-0 whitespace-nowrap">
+                    <div class="max-w-[96px]">
+                        <span class="text-[9px] font-medium text-tertiary uppercase tracking-wide block leading-none" data-i18n="kpi.site">案場</span>
+                        <div class="text-xs font-semibold text-primary truncate mt-0.5" id="stickySiteName">—</div>
                     </div>
-                    <div class="border-l border-border pl-2.5">
-                        <span class="text-[9px] font-medium text-tertiary uppercase tracking-wide" data-i18n="kpi.waterWue">耗水 WUE</span>
-                        <div class="text-sm font-semibold text-primary tabular-nums" id="stickyWue">0.00 L/kWh</div>
+                    <div class="border-l border-border pl-2">
+                        <span class="text-[9px] font-medium text-tertiary uppercase tracking-wide block leading-none" data-i18n="kpi.designPue">設計 PUE</span>
+                        <div class="text-sm font-semibold text-brand-600 tabular-nums leading-tight mt-0.5" id="stickyPue">1.071</div>
                     </div>
-                    <div class="border-l border-border pl-2.5">
-                        <span class="text-[9px] font-medium text-tertiary uppercase tracking-wide" data-i18n="kpi.itCapacity">IT 容量</span>
-                        <div class="text-sm font-semibold text-primary tabular-nums" id="stickyIt">1.08 MW</div>
+                    <div class="border-l border-border pl-2">
+                        <span class="text-[9px] font-medium text-tertiary uppercase tracking-wide block leading-none" data-i18n="kpi.waterWue">耗水 WUE</span>
+                        <div class="text-sm font-semibold text-primary tabular-nums leading-tight mt-0.5" id="stickyWue">0.00 L/kWh</div>
                     </div>
-                    <div class="border-l border-border pl-2.5">
-                        <span class="text-[9px] font-medium text-tertiary uppercase tracking-wide" title="全廠自然冷卻時數佔比（液冷與氣冷兩側同時為自然冷卻）" data-i18n="kpi.freeCooling" data-i18n-title="kpi.freeCoolingTitle">自然冷卻（液／氣）</span>
-                        <div class="text-sm font-semibold text-brand-600 tabular-nums" id="stickyFc">100.0%</div>
+                    <div class="border-l border-border pl-2">
+                        <span class="text-[9px] font-medium text-tertiary uppercase tracking-wide block leading-none" data-i18n="kpi.itCapacity">IT 容量</span>
+                        <div class="text-sm font-semibold text-primary tabular-nums leading-tight mt-0.5" id="stickyIt">1.08 MW</div>
+                    </div>
+                    <div class="border-l border-border pl-2">
+                        <span class="text-[9px] font-medium text-tertiary uppercase tracking-wide block leading-none" title="全廠自然冷卻時數佔比（液冷與氣冷兩側同時為自然冷卻）" data-i18n="kpi.freeCooling" data-i18n-title="kpi.freeCoolingTitle">自然冷卻（液／氣）</span>
+                        <div class="text-sm font-semibold text-brand-600 tabular-nums leading-tight mt-0.5" id="stickyFc">100.0%</div>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- 5 步驟導航條 -->
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 border-t border-border-subtle overflow-x-auto flex items-center gap-2">
+        <!-- 6 步驟導航條 -->
+        <div class="max-w-7xl mx-auto px-3 sm:px-5 lg:px-6 py-1.5 border-t border-border-subtle overflow-x-auto flex items-center gap-1.5 whitespace-nowrap">
             <button data-step="1" class="step-btn flex items-center gap-2 px-3 py-2 rounded-lg transition bg-brand-50 text-brand-800 border border-brand-200 font-semibold">
                 <span class="step-circle w-6 h-6 rounded-md bg-brand-600 text-white flex items-center justify-center text-xs font-semibold">1</span>
                 <span class="step-title text-xs font-semibold text-brand-800" data-i18n="nav.step1">案場 8760h 氣象</span>

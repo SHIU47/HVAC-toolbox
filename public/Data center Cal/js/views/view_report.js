@@ -143,7 +143,7 @@
                 .rpt-toc, .rpt-ol { list-style: decimal; }
                 @media print {
                     @page { size: A4; margin: 12mm; }
-                    header, .no-print, #stickyBar { display: none !important; }
+                    header, footer, .no-print, #stickyBar { display: none !important; }
                     body { background: #fff !important; }
                     main#stepContent { max-width: none !important; padding: 0 !important; }
                     .rpt-page { border: none; padding: 0; margin: 0; page-break-after: always; }
@@ -379,15 +379,16 @@
 
             // ── §6 水力 ──
             let pumpExample = null;
-            const hydBlocks = systems.filter(sy => !sy.terminalOnly).map((sy, i) => {
-                const pumps = sy.sys.hydraulics?.pumps || [];
-                if (!pumps.length) return '';
+            const hydSystems = systems.filter(sy => !sy.terminalOnly && (sy.sys.hydraulics?.pumps || []).length > 0);
+            const hydBlocks = hydSystems.map((sy, i) => {
+                const pumps = sy.sys.hydraulics.pumps;
+                const loopLabel = sy.loop === 'liquid' ? L('液冷', 'Liquid') : L('氣冷', 'Air');
                 const rows = pumps.map(p => {
                     if (!pumpExample && p.power_kw > 0) pumpExample = p;
                     const pipe = (p.pipe_dn || '—') + ((p.pipe_parallel || 1) > 1 ? ' × ' + p.pipe_parallel : '');
                     return [esc(this.pumpLabel(p)), num(p.q_kw, 0), num(p.dt_c, 1), num(p.cp, 3), num(p.flow_lpm, 0), num(p.flow_lpm * 0.06, 1), esc(pipe), num(p.friction_pa_m, 0), num(p.velocity_mps, 2), num(p.head_m, 1), num(p.eta_pump, 2), num(p.eta_motor, 2), num(p.power_kw, 1), p.operation === 'mechanical' ? (p.constantSpeed ? L('冰機運轉時（定速）', 'chiller on (const)') : L('冰機運轉時', 'chiller on')) : L('連續', 'always')];
                 });
-                return `<h3 class="rpt-h3">6.${i + 1}　${esc(sy.title)}</h3>${this.table([L('泵組', 'Pump set'), 'Q kW', 'ΔT K', 'cp', 'L/min', 'm³/h', L('主管', 'Main'), 'Pa/m', 'm/s', L('揚程 m', 'Head m'), 'η<sub>p</sub>', 'η<sub>m</sub>', L('設計 kW', 'Design kW'), L('運轉', 'Operation')], rows, { alignRight: [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12] })}`;
+                return `<h3 class="rpt-h3">6.${i + 1}　${esc(sy.title)}（${loopLabel}）</h3>${this.table([L('泵組', 'Pump set'), 'Q kW', 'ΔT K', 'cp', 'L/min', 'm³/h', L('主管', 'Main'), 'Pa/m', 'm/s', L('揚程 m', 'Head m'), 'η<sub>p</sub>', 'η<sub>m</sub>', L('設計 kW', 'Design kW'), L('運轉', 'Operation')], rows, { alignRight: [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12] })}`;
             }).join('');
             const ex = pumpExample;
             const s5 = this.sec('hyd', '6', L('水力與泵耗', 'Hydraulics and pump power'), `
@@ -488,10 +489,11 @@
             if (cs.hoursAbove10 > 0) open.push(L('冰機 COP 有超過 10 的時段，需對照型錄。', 'Chiller COP exceeds 10 in some hours; check catalogue.'));
             if (comp.status !== 'pass') open.push(L('合格檢核未通過，見第 9 節。', 'Compliance checks not passed; see Section 9.'));
             const eqW = (root.EquipmentSchedule ? root.EquipmentSchedule.build(st).warnings : []);
-            const noSrc = eqW.filter(w => w.type === 'noSource').map(w => w.model);
-            const unver = eqW.filter(w => w.type === 'unverified').map(w => w.model);
-            const noPwr = eqW.filter(w => w.type === 'noPower').map(w => w.model);
-            const misRate = eqW.filter(w => w.type === 'ratingMismatch').map(w => w.model + L('（', ' (') + (w.issues || []).join(L('；', '; ')) + L('）', ')'));
+            const uniq = (arr) => Array.from(new Set(arr));
+            const noSrc = uniq(eqW.filter(w => w.type === 'noSource').map(w => w.model));
+            const unver = uniq(eqW.filter(w => w.type === 'unverified').map(w => w.model));
+            const noPwr = uniq(eqW.filter(w => w.type === 'noPower').map(w => w.model));
+            const misRate = uniq(eqW.filter(w => w.type === 'ratingMismatch').map(w => w.model + L('（', ' (') + (w.issues || []).join(L('；', '; ')) + L('）', ')')));
             if (noSrc.length) open.push(L('下列設備型錄沒有出處，需以送審型錄核對：', 'No catalogue source for: ') + esc(noSrc.join('、')));
             if (unver.length) open.push(L('下列設備型錄有出處但未驗證：', 'Catalogue source present but unverified: ') + esc(unver.join('、')));
             if (misRate.length) open.push(L('下列設備的型錄額定工況與本案設計工況不符，型錄容量不宜直接套用，請向廠商取得本案工況選型：', 'Catalogue rating conditions differ from design; obtain vendor selection at project conditions: ') + esc(misRate.join('、')));

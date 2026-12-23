@@ -211,14 +211,14 @@
                     <div class="p-4 bg-red-50 border-2 border-red-400 rounded-2xl space-y-2 text-xs">
                         <div class="flex items-center gap-2 font-black text-red-900 text-sm">
                             <i data-lucide="alert-triangle" class="w-4 h-4 text-red-600 shrink-0"></i>
-                            <span>${_t('cooling.lockedBanner', { n: proceedStatus.failedItems.length }, `尚有 ${proceedStatus.failedItems.length} 項設備容量未達 N+1 規範，系統已鎖定無法前往 Step 5：`)}</span>
+                            <span>${_t('cooling.lockedBanner', { n: proceedStatus.failedItems.length }, `有 ${proceedStatus.failedItems.length} 項選型不合格（仍可檢視 Step 5，結果將標示為不合格）：`)}</span>
                         </div>
                         <ul class="list-disc list-inside text-red-800 space-y-1 pl-1 font-medium">
                             ${errList}
                         </ul>
                         <div class="pt-1 text-[11px] text-red-600 flex items-center gap-1.5">
                             <i data-lucide="info" class="w-3.5 h-3.5 text-red-500 shrink-0"></i>
-                            <span>${_t('cooling.lockedTip', null, '系統已自動為您展開需調整之單元，請增加配置使所有檢核燈號全數轉為綠色即可解鎖。')}</span>
+                            <span>${_t('cooling.lockedTip', null, '系統已自動展開需調整之單元，增加配置使所有檢核燈號轉綠即為合格。')}</span>
                         </div>
                     </div>
                 `;
@@ -259,26 +259,12 @@
                                     <span>${_t('cooling.stepTitle', null, 'Step 4: 冷卻系統設計 (共用群組 & 雙迴路選型)')}</span>
                                 </h2>
                                 <p class="text-sm text-slate-500 mt-1">
-                                    ${_t('cooling.stepDesc', null, '支援單元獨立或共用冷卻系統群組 (N/N+1/N+2/2N 冗餘)，4 款液冷架構、4 款氣冷架構 (含 RDHX 背板) 與真實設備型錄庫。')}
+                                    ${_t('cooling.stepDesc', null, '支援單元獨立或共用冷卻系統群組 (N/N+1/N+2/2N 冗餘)，5 款液冷架構、4 款氣冷架構 (含 RDHX 背板) 與真實設備型錄庫。')}
                                 </p>
                             </div>
-                            <div class="flex items-center gap-2 bg-slate-100 p-1.5 rounded-xl border border-slate-200 flex-wrap">
-                                <button onclick="ViewCooling.smartAccordion()" class="px-3 py-1.5 text-xs font-bold rounded-lg transition bg-white text-slate-900 shadow-2xs hover:bg-slate-50 flex items-center gap-1.5">
-                                    <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-500"></i>
-                                    <span>${_t('cooling.smartFocus', null, '智慧聚焦')}</span>
-                                </button>
-                                <button onclick="ViewCooling.expandAll()" class="px-2.5 py-1.5 text-xs font-bold rounded-lg transition text-slate-700 hover:bg-white hover:text-slate-900 flex items-center gap-1.5">
-                                    <i data-lucide="folder-open" class="w-3.5 h-3.5"></i>
-                                    <span>${_t('cooling.expandAll', null, '全部展開')}</span>
-                                </button>
-                                <button onclick="ViewCooling.collapseAll()" class="px-2.5 py-1.5 text-xs font-bold rounded-lg transition text-slate-700 hover:bg-white hover:text-slate-900 flex items-center gap-1.5">
-                                    <i data-lucide="folder" class="w-3.5 h-3.5"></i>
-                                    <span>${_t('cooling.collapseAll', null, '全部收合')}</span>
-                                </button>
-                                <button onclick="ViewCooling.toggleFilterAttention()" class="px-3 py-1.5 text-xs font-bold rounded-lg transition ${filterMode==='attention' ? 'bg-red-600 text-white' : 'text-red-700 hover:bg-red-50'} flex items-center gap-1.5">
-                                    <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i>
-                                    <span>${_t('cooling.attentionOnly', { n: attentionCount }, `僅看需調整 (${attentionCount})`)}</span>
-                                </button>
+                            <div class="flex items-center gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200 flex-wrap text-xs">
+                                <span class="text-[11px] font-bold text-slate-500 px-1">${_t('cooling.anchorJump', null, '快速跳轉：')}</span>
+                                ${[1, 2, 3, 4, 5].map(n => `<a href="#step4sec${n}" class="px-2 py-1 rounded-lg bg-white hover:bg-sky-50 hover:text-sky-700 border border-slate-200 font-bold text-slate-700 transition">${['①', '②', '③', '④', '⑤'][n - 1]}</a>`).join('')}
                             </div>
                         </div>
                     </div>${sharedPlantNoticesHtml ? `\n\n                    ${sharedPlantNoticesHtml}` : ''}
@@ -324,7 +310,28 @@
                     </div>`)}
 
                     <!-- V10：⑤ 各單元細節 -->
-                    ${this.sectionHeader(5, _t('cooling.sec5Title', null, '各單元細節'), _t('cooling.sec5Desc', null, '只有例外才需要展開：某個單元要獨立設定水溫、或沒有加入共用機房時的設備選型。'), this.secStatus(attentionCount === 0, attentionCount === 0 ? _t('cooling.secAllOk', null, '全部合格') : _t('cooling.secNeedFix', { n: attentionCount }, `${attentionCount} 個單元需調整`)))}
+                    ${this.sectionHeader(5, _t('cooling.sec5Title', null, '各單元細節'), _t('cooling.sec5Desc', null, '只有例外才需要展開：某個單元要獨立設定水溫、或沒有加入共用機房時的設備選型。'), `
+                        <div class="flex items-center gap-2 flex-wrap justify-end">
+                            <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 flex-wrap">
+                                <button onclick="ViewCooling.smartAccordion()" class="px-2.5 py-1 text-[11px] font-bold rounded-lg transition bg-white text-slate-900 shadow-2xs hover:bg-slate-50 flex items-center gap-1">
+                                    <i data-lucide="sparkles" class="w-3 h-3 text-amber-500"></i>
+                                    <span>${_t('cooling.smartFocus', null, '智慧聚焦')}</span>
+                                </button>
+                                <button onclick="ViewCooling.expandAll()" class="px-2 py-1 text-[11px] font-bold rounded-lg transition text-slate-700 hover:bg-white hover:text-slate-900 flex items-center gap-1">
+                                    <i data-lucide="folder-open" class="w-3 h-3"></i>
+                                    <span>${_t('cooling.expandAll', null, '全部展開')}</span>
+                                </button>
+                                <button onclick="ViewCooling.collapseAll()" class="px-2 py-1 text-[11px] font-bold rounded-lg transition text-slate-700 hover:bg-white hover:text-slate-900 flex items-center gap-1">
+                                    <i data-lucide="folder" class="w-3 h-3"></i>
+                                    <span>${_t('cooling.collapseAll', null, '全部收合')}</span>
+                                </button>
+                                <button onclick="ViewCooling.toggleFilterAttention()" class="px-2.5 py-1 text-[11px] font-bold rounded-lg transition ${filterMode==='attention' ? 'bg-red-600 text-white' : 'text-red-700 hover:bg-red-50'} flex items-center gap-1">
+                                    <i data-lucide="alert-circle" class="w-3 h-3"></i>
+                                    <span>${_t('cooling.attentionOnly', { n: attentionCount }, `僅看需調整 (${attentionCount})`)}</span>
+                                </button>
+                            </div>
+                            ${this.secStatus(attentionCount === 0, attentionCount === 0 ? _t('cooling.secAllOk', null, '全部合格') : _t('cooling.secNeedFix', { n: attentionCount }, `${attentionCount} 個單元需調整`))}
+                        </div>`)}
 
                     <!-- 逐單元智慧折疊列表 -->
                     <div class="space-y-6">
@@ -790,7 +797,7 @@ ${inputsHtml}
                             </div>
 
                             <!-- 全寬拓樸圖 SVG (獲得完整呼吸空間與極致視覺) -->
-                            ${ViewCooling.collapsible('schem_cdu_' + targetId, _t('cooling.showSchematic', null, '系統示意圖'), cduTopoDiagram)}
+                            ${ViewCooling.collapsible('schem_cdu_' + targetId, _t('cooling.showSchematic', null, '系統示意圖'), '<div class="overflow-x-auto">' + cduTopoDiagram + '</div>')}
                             `}
 
                             <!-- 下方 2 欄子面板: 水溫設定 (左) + 設備選型清單 (右) -->
@@ -946,7 +953,7 @@ ${inputsHtml}
                             </div>
 
                             <!-- 全寬氣冷拓樸圖 SVG (系統 2 專屬拓樸圖) -->
-                            ${ViewCooling.collapsible('schem_fw_' + targetId, _t('cooling.showSchematic', null, '系統示意圖'), fwTopoDiagram)}
+                            ${ViewCooling.collapsible('schem_fw_' + targetId, _t('cooling.showSchematic', null, '系統示意圖'), '<div class="overflow-x-auto">' + fwTopoDiagram + '</div>')}
                             `}
 
                             <!-- 下方 2 欄子面板: 水溫設定 (左) + 設備選型清單 (右) -->
@@ -1415,7 +1422,7 @@ ${inputsHtml}
 
 
                     <!-- 全寬拓樸圖 SVG（預設收合） -->
-                    ${ViewCooling.collapsible('schem_plant_' + plant.id, _t('cooling.showSchematic', null, '系統示意圖'), topoDiagram)}
+                    ${ViewCooling.collapsible('schem_plant_' + plant.id, _t('cooling.showSchematic', null, '系統示意圖'), '<div class="overflow-x-auto">' + topoDiagram + '</div>')}
 
                     <!-- V10 Phase 8：主機房設備表佔整列寬；水溫連動時參數面板改成一行摘要（水溫由全廠設計條件決定） -->
                     <div class="space-y-2.5 pt-1">
@@ -1846,10 +1853,10 @@ ${inputsHtml}
                     ${liquidRow}
                     <div class="flex flex-wrap items-center gap-x-3 gap-y-2 pt-2 border-t border-slate-100">
                         <span class="text-xs font-black text-slate-700">${_t('cooling.siteBatch', null, '批次設定')}</span>
-                        ${lbl(_t('cooling.siteHeadLiq', null, '液冷泵揚程 m'))}<input type="number" id="siteHeadLiqIn" value="${headOf('liquid')}" step="1" class="w-16 text-xs font-bold text-center border border-slate-300 rounded-md py-1 bg-white">
-                        <button class="${btn}" onclick="ViewCooling.applyHeadAll('liquid')">${_t('cooling.applyAll', null, '套用到全部')}</button>
-                        ${lbl(_t('cooling.siteHeadAir', null, '氣冷泵揚程 m'))}<input type="number" id="siteHeadAirIn" value="${headOf('air')}" step="1" class="w-16 text-xs font-bold text-center border border-slate-300 rounded-md py-1 bg-white">
-                        <button class="${btn}" onclick="ViewCooling.applyHeadAll('air')">${_t('cooling.applyAll', null, '套用到全部')}</button>
+                        ${lbl(_t('cooling.siteHeadLiq', null, '液冷泵揚程 m'))}<input type="number" id="siteHeadLiqIn" value="${headOf('liquid')}" step="1" oninput="ViewCooling.markHeadDirty('liquid')" class="w-16 text-xs font-bold text-center border border-slate-300 rounded-md py-1 bg-white">
+                        <button id="btnApplyHeadLiq" class="${btn}" onclick="ViewCooling.applyHeadAll('liquid')">${_t('cooling.applyAll', null, '套用到全部')}</button>
+                        ${lbl(_t('cooling.siteHeadAir', null, '氣冷泵揚程 m'))}<input type="number" id="siteHeadAirIn" value="${headOf('air')}" step="1" oninput="ViewCooling.markHeadDirty('air')" class="w-16 text-xs font-bold text-center border border-slate-300 rounded-md py-1 bg-white">
+                        <button id="btnApplyHeadAir" class="${btn}" onclick="ViewCooling.applyHeadAll('air')">${_t('cooling.applyAll', null, '套用到全部')}</button>
                         ${lbl(_t('cooling.siteOutdoorFluid', null, '室外迴路流體'))}
                         <select id="siteFluidSel" title="${_t('cooling.siteOutdoorFluidTip', null, '直接進入乾冷器／冷卻水塔的迴路（有板熱時為板熱外側）。影響泵流量與設備工況比對。')}" onchange="window.AppStore.setOutdoorFluid(this.value); ViewCooling.render(document.getElementById('stepContent'))" class="text-xs font-bold border border-slate-300 rounded-md py-1 px-1 bg-white">
                             <option value="water" ${(sc.liquid.outdoorFluid || 'water') === 'water' ? 'selected' : ''}>${_t('cooling.fluidWater', null, '清水')}</option>
@@ -1857,7 +1864,19 @@ ${inputsHtml}
                         </select>
                         ${lbl(_t('cooling.siteRedundancy', null, '冗餘等級'))}
                         <select id="siteRedSel" class="text-xs font-bold border border-slate-300 rounded-md py-1 px-1 bg-white">
-                            ${['N', 'N+1', 'N+2', '2N'].map(r => `<option value="${r}" ${r === 'N+1' ? 'selected' : ''}>${r}</option>`).join('')}
+                            ${(() => {
+                                const counts = {};
+                                const tally = (sys) => (sys?.sizing || []).forEach(it => {
+                                    if (it && it.redundancy && it.requiredKw > 0) counts[it.redundancy] = (counts[it.redundancy] || 0) + 1;
+                                });
+                                plants.forEach(p => tally(p.system));
+                                units.forEach(u => { tally(u.plantDesign?.cduSystem); tally(u.plantDesign?.fanwallSystem); });
+                                let maj = this._lastSiteRedundancy || 'N+1';
+                                let maxC = 0;
+                                Object.keys(counts).forEach(k => { if (counts[k] > maxC) { maxC = counts[k]; maj = k; } });
+                                if (this._lastSiteRedundancy && counts[this._lastSiteRedundancy]) maj = this._lastSiteRedundancy;
+                                return ['N', 'N+1', 'N+2', '2N'].map(r => `<option value="${r}" ${r === maj ? 'selected' : ''}>${r}</option>`).join('');
+                            })()}
                         </select>
                         <button class="${btn}" onclick="ViewCooling.applyRedundancyAll()">${_t('cooling.applyAll', null, '套用到全部')}</button>
                     </div>
@@ -1900,6 +1919,12 @@ ${inputsHtml}
             S.notify();
             this.render(document.getElementById('stepContent'));
         },
+        markHeadDirty(loop) {
+            const btn = document.getElementById(loop === 'liquid' ? 'btnApplyHeadLiq' : 'btnApplyHeadAir');
+            if (!btn) return;
+            btn.className = 'px-2 py-0.5 rounded-md border text-[10px] font-bold bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-xs transition';
+            btn.title = _t('cooling.unappliedHint', null, '已修改，請按「套用到全部」生效');
+        },
         applyHeadAll(loop) {
             const el = document.getElementById(loop === 'liquid' ? 'siteHeadLiqIn' : 'siteHeadAirIn');
             const v = parseFloat(el?.value);
@@ -1911,6 +1936,7 @@ ${inputsHtml}
             const v = document.getElementById('siteRedSel')?.value;
             if (!v) return;
             if (typeof confirm === 'function' && !confirm(_t('cooling.confirmRedAll', { r: v }, `將所有設備的冗餘等級改為 ${v}？`))) return;
+            this._lastSiteRedundancy = v;
             window.AppStore.applyRedundancyToAll(v);
             this.render(document.getElementById('stepContent'));
         },
@@ -2070,7 +2096,7 @@ ${inputsHtml}
                 const qid = prefix + t.id + '_' + item.key;
                 const ib = 'w-5 h-5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-black';
                 return `
-                    <td class="py-1.5 px-2"><select onchange="ViewCooling.changeModel('${t.id}', '${sysType}', '${item.key}', this.value)" class="w-full max-w-[15rem] text-[11px] font-bold border border-slate-300 rounded-md p-1 bg-white">${this.modelOptionsHtml(item)}</select></td>
+                    <td class="py-1.5 px-2"><select onchange="ViewCooling.changeModel('${t.id}', '${sysType}', '${item.key}', this.value)" class="w-full min-w-[200px] max-w-[16rem] text-[11px] font-bold border border-slate-300 rounded-md p-1 bg-white">${this.modelOptionsHtml(item)}</select></td>
                     <td class="py-1.5 px-2 whitespace-nowrap">
                         <button id="${qid}_dec" class="${ib}" onclick="ViewCooling.stepQty('${t.id}', '${sysType}', '${item.key}', -1, this.id)">−</button>
                         <input type="number" id="${qid}" min="1" max="999" value="${item.selectedQty}" onchange="ViewCooling.changeQty('${t.id}', '${sysType}', '${item.key}', this.value)" onkeydown="if(event.key==='Enter')this.blur()" class="w-11 text-xs font-black text-center border border-slate-300 rounded-md py-0.5 bg-white">

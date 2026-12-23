@@ -28,6 +28,7 @@
         continentFilter: '',
         countryFilter: '',
         zoneFilter: '',
+        offlineOnlyFilter: false,
         fileProtocolError: false,
         isLoading: false,
         loadingStationId: null,
@@ -138,18 +139,26 @@
                 return '<div class="p-4 text-center text-xs text-emerald-800 font-bold bg-emerald-50 rounded-lg flex items-center justify-center gap-2"><i data-lucide="loader-2" class="w-4 h-4 animate-spin text-emerald-700"></i>' + t('weather.loadingHourly', null, '正在載入測站逐時氣象資料...') + '</div>';
             }
             const site = window.AppStore.state.site || {};
-            const filtered = this.filterStations();
+            let filtered = this.filterStations();
+            if (this.offlineOnlyFilter) {
+                filtered = filtered.filter(s => s.source === 'builtin');
+            }
             if (filtered.length === 0) {
                 return '<div class="p-6 text-center text-xs text-slate-400">' + t('weather.noStations', null, '無符合條件之氣象測站') + '</div>';
             }
-            // V12 U3：目前專案選用的測站固定排第一並標「目前選用」（原本只列前 50 站，選用的站常常看不到）
+            const isFileMode = (window.WeatherSource && typeof window.WeatherSource.mode === 'function' && window.WeatherSource.mode() === 'file') || this.fileProtocolError;
+            // V12 U3：目前專案選用的測站固定排第一並標「目前選用」；V12.2 U-P1-7：file:// 下將 7 個離線可用內建站置頂
             const isSel = (s) => (site.stationId && s.id === site.stationId) ||
                 (s.builtinKey && site.selectedCity === s.builtinKey) ||
                 (site.selectedCity === s.cityZh) ||
                 (site.selectedCity === s.id);
             const selected = filtered.filter(isSel);
-            const toShow = selected.concat(filtered.filter(s => !isSel(s))).slice(0, 50);
-            return toShow.map(s => {
+            const rest = filtered.filter(s => !isSel(s));
+            const orderedRest = isFileMode
+                ? rest.filter(s => s.source === 'builtin').concat(rest.filter(s => s.source !== 'builtin'))
+                : rest;
+            const toShow = selected.concat(orderedRest).slice(0, 50);
+            const cardsHtml = toShow.map(s => {
                 const isSelected = isSel(s);
                 const activeCls = isSelected
                     ? 'border-emerald-500 bg-emerald-50/90 shadow-md ring-2 ring-emerald-400'
@@ -183,6 +192,21 @@
                     </button>
                 `;
             }).join('');
+            const truncHtml = filtered.length > 50
+                ? `<div class="p-2 text-center text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg">${t('weather.truncatedNotice', { shown: toShow.length, total: filtered.length }, `僅顯示前 ${toShow.length} / ${filtered.length} 筆，請輸入關鍵字或篩選條件縮小範圍`)}</div>`
+                : '';
+            return cardsHtml + truncHtml;
+        },
+
+        toggleOfflineOnly() {
+            this.offlineOnlyFilter = !this.offlineOnlyFilter;
+            this.renderStationList();
+            const btn = document.getElementById('btnOfflineOnlyToggle');
+            if (btn) {
+                btn.className = this.offlineOnlyFilter
+                    ? 'px-2 py-0.5 text-[11px] font-bold rounded-lg bg-emerald-600 text-white border border-emerald-700 transition'
+                    : 'px-2 py-0.5 text-[11px] font-bold rounded-lg bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-50 transition';
+            }
         },
 
         renderStationList() {
@@ -330,9 +354,12 @@
                         <!-- 測站與城市選擇 -->
                         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-6">
                             <div class="lg:col-span-2 space-y-2.5">
-                                <div class="flex items-center justify-between">
-                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">${t('weather.selectStation', null, '選擇案場氣象測站 (165 站全球氣候資料庫)')}</label>
-                                    <span id="stationCountBadge" class="text-[11px] text-slate-400 font-medium">${t('weather.stationCount', { n: totalStationsCount }, `共 ${totalStationsCount} 站`)}</span>
+                                <div class="flex items-center justify-between gap-2 flex-wrap">
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">${t('weather.selectStation', null, '選擇案場氣象測站（全球氣候資料庫）')}</label>
+                                    <div class="flex items-center gap-2">
+                                        ${((window.WeatherSource && typeof window.WeatherSource.mode === 'function' && window.WeatherSource.mode() === 'file') || this.fileProtocolError) ? `<button type="button" id="btnOfflineOnlyToggle" onclick="ViewWeather.toggleOfflineOnly()" class="px-2 py-0.5 text-[11px] font-bold rounded-lg ${this.offlineOnlyFilter ? 'bg-emerald-600 text-white border border-emerald-700' : 'bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-50'} transition">${t('weather.offlineOnly', null, '僅離線可用')}</button>` : ''}
+                                        <span id="stationCountBadge" class="text-[11px] text-slate-400 font-medium">${t('weather.stationCount', { n: totalStationsCount }, `共 ${totalStationsCount} 站`)}</span>
+                                    </div>
                                 </div>
 
                                 ${fileProtocolWarning}

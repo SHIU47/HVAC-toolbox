@@ -35,7 +35,7 @@
       }
     },
 
-    t(key, params) {
+    t(key, params, fallback) {
       if (!key) return '';
       const currentDict = this.dict[this.lang];
       let val = currentDict ? currentDict[key] : undefined;
@@ -52,7 +52,7 @@
             console.warn('[I18N] Missing key:', key);
           }
         }
-        val = key;
+        val = (fallback !== undefined && fallback !== null) ? fallback : key;
       }
 
       if (params && typeof params === 'object') {

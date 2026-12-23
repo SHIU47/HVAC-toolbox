@@ -4,10 +4,12 @@
 (function(window) {
     'use strict';
 
+    // V12.2 U-P1-3 (2B)：全站單一來源之 IT 設備預設規格表（GB300 統一為 187 kW / 87% 液冷）
     const QUICK_ADD_CATALOG = {
         GPU: [
             { model: 'NVIDIA Vera Rubin VR200 NVL72', itLoadKw: 227, liquidPct: 95, airPct: 5, category: 'GPU' },
-            { model: 'NVIDIA Blackwell GB300 NVL72', itLoadKw: 144, liquidPct: 90, airPct: 10, category: 'GPU' },
+            { model: 'NVIDIA Blackwell GB300 NVL72', itLoadKw: 187, liquidPct: 87, airPct: 13, category: 'GPU' },
+            { model: 'AMD Helios', itLoadKw: 246, liquidPct: 89, airPct: 11, category: 'GPU' },
             { model: 'NVIDIA Blackwell GB200 NVL72', itLoadKw: 120, liquidPct: 90, airPct: 10, category: 'GPU' },
             { model: 'NVIDIA DGX H200 (8-GPU HGX)', itLoadKw: 13, liquidPct: 63, airPct: 37, category: 'GPU' }
         ],
@@ -17,20 +19,83 @@
             { model: 'XDR Spine Switch 800G', itLoadKw: 20, liquidPct: 0, airPct: 100, category: 'IB' }
         ],
         CIN: [
+            { model: 'CIN Leaf Rack (Cluster Interconnect Network)', itLoadKw: 45, liquidPct: 100, airPct: 0, category: 'CIN' },
             { model: '400G Spine Chassis', itLoadKw: 12, liquidPct: 0, airPct: 100, category: 'CIN' },
             { model: '100G Leaf Switch (ToR)', itLoadKw: 8, liquidPct: 0, airPct: 100, category: 'CIN' }
         ],
         'N/S': [
             { model: 'Border Core Router', itLoadKw: 12, liquidPct: 0, airPct: 100, category: 'N/S' },
-            { model: 'NGFW & SLB Firewall', itLoadKw: 10, liquidPct: 0, airPct: 100, category: 'N/S' }
+            { model: 'NGFW & SLB Firewall', itLoadKw: 10, liquidPct: 0, airPct: 100, category: 'N/S' },
+            { model: 'N/S TAN Rack (Tenant Access Network)', itLoadKw: 15, liquidPct: 0, airPct: 100, category: 'N/S' }
         ],
         STG: [
             { model: 'NVMe Flash Storage JBOF', itLoadKw: 18, liquidPct: 0, airPct: 100, category: 'STG' },
             { model: 'Lustre / GPFS Storage', itLoadKw: 22, liquidPct: 0, airPct: 100, category: 'STG' }
         ],
         MGMT: [
-            { model: 'SMN / K8s Cluster Rack', itLoadKw: 10, liquidPct: 0, airPct: 100, category: 'MGMT' }
+            { model: 'SMN / K8s Cluster Rack', itLoadKw: 10, liquidPct: 0, airPct: 100, category: 'MGMT' },
+            { model: 'SMN Rack (Secure Management Network / OOB)', itLoadKw: 15, liquidPct: 0, airPct: 100, category: 'MGMT' }
+        ],
+        SPARE: [
+            { model: 'LC Spare Rack (Liquid Cooled Spare)', itLoadKw: 45, liquidPct: 100, airPct: 0, category: 'SPARE' }
+        ],
+        CME: [
+            { model: 'CME Rack (Context Memory Extension)', itLoadKw: 35, liquidPct: 0, airPct: 100, category: 'CME' }
         ]
+    };
+    window.IT_EQUIP_CATALOG = QUICK_ADD_CATALOG;
+
+    // 輕量表單 Modal（取代連環原生 prompt）
+    window.IT_MODAL = {
+        open({ title, fields, confirmLabel, cancelLabel, onConfirm }) {
+            if (typeof document === 'undefined' || !document.body) return;
+            const prev = document.getElementById('itFormModal');
+            if (prev) prev.remove();
+            const esc = (s) => (window.UIKit && window.UIKit.escapeHTML ? window.UIKit.escapeHTML(String(s ?? '')) : String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+            const t = (k, fb) => (window.I18N ? window.I18N.t(k, null, fb) : fb);
+            const overlay = document.createElement('div');
+            overlay.id = 'itFormModal';
+            overlay.className = 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs';
+            const fieldsHtml = (fields || []).map(f => {
+                const id = 'itModalField_' + f.name;
+                if (f.type === 'select') {
+                    const opts = (f.options || []).map(o => `<option value="${esc(o.value)}" ${String(o.value) === String(f.value ?? '') ? 'selected' : ''}>${esc(o.label)}</option>`).join('');
+                    return `<label class="block space-y-1"><span class="text-xs font-bold text-slate-700">${esc(f.label)}</span><select id="${id}" class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white">${opts}</select></label>`;
+                }
+                if (f.type === 'checkbox') {
+                    return `<label class="flex items-center gap-2 text-xs font-medium text-slate-700 pt-1"><input id="${id}" type="checkbox" ${f.value ? 'checked' : ''} class="rounded border-slate-300"><span>${esc(f.label)}</span></label>`;
+                }
+                const attrs = f.type === 'number' ? `min="${f.min ?? ''}" max="${f.max ?? ''}" step="${f.step ?? '1'}"` : '';
+                return `<label class="block space-y-1"><span class="text-xs font-bold text-slate-700">${esc(f.label)}</span><input id="${id}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}" ${attrs} class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white"></label>`;
+            }).join('');
+            overlay.innerHTML = `<form class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden" id="itFormModalForm">
+                <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                    <h3 class="text-sm font-black text-slate-900">${esc(title || '')}</h3>
+                    <button type="button" id="itFormModalClose" class="text-slate-400 hover:text-slate-700 text-lg font-bold leading-none px-1">✕</button>
+                </div>
+                <div class="p-5 space-y-3">${fieldsHtml}</div>
+                <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+                    <button type="button" id="itFormModalCancel" class="px-3.5 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs rounded-lg transition">${esc(cancelLabel || t('template.modalCancel', '取消'))}</button>
+                    <button type="submit" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-lg transition">${esc(confirmLabel || t('template.modalConfirm', '確定'))}</button>
+                </div>
+            </form>`;
+            document.body.appendChild(overlay);
+            const close = () => overlay.remove();
+            overlay.querySelector('#itFormModalClose').onclick = close;
+            overlay.querySelector('#itFormModalCancel').onclick = close;
+            overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+            overlay.querySelector('#itFormModalForm').onsubmit = (e) => {
+                e.preventDefault();
+                const vals = {};
+                (fields || []).forEach(f => {
+                    const el = overlay.querySelector('#itModalField_' + f.name);
+                    if (!el) return;
+                    vals[f.name] = f.type === 'checkbox' ? !!el.checked : (f.type === 'number' ? parseFloat(el.value) : el.value);
+                });
+                close();
+                if (typeof onConfirm === 'function') onConfirm(vals);
+            };
+        }
     };
 
     const EquipmentDesigner = {
@@ -150,6 +215,7 @@
             if (!itemDef) return;
 
             const options = container._designerOptions;
+            if (options.onBeforeEdit && options.onBeforeEdit() === false) { this.render(containerId, options); return; }
             const newItem = {
                 id: 'eq_' + Date.now() + '_' + Math.floor(Math.random()*1000),
                 category: itemDef.category,
@@ -169,6 +235,7 @@
             const container = document.getElementById(containerId);
             if (!container || !container._designerOptions) return;
             const options = container._designerOptions;
+            if (options.onBeforeEdit && options.onBeforeEdit() === false) { this.render(containerId, options); return; }
             const t = (k, p, fb) => (window.I18N ? window.I18N.t(k, p) : (fb || k));
 
             const newItem = {
@@ -190,6 +257,7 @@
             const container = document.getElementById(containerId);
             if (!container || !container._designerOptions) return;
             const options = container._designerOptions;
+            if (options.onBeforeEdit && options.onBeforeEdit() === false) { this.render(containerId, options); return; }
             options.equipment.splice(idx, 1);
             if (options.onChange) options.onChange(options.equipment, options.electricalLossFactorPct);
             this.render(containerId, options);
@@ -199,6 +267,7 @@
             const container = document.getElementById(containerId);
             if (!container || !container._designerOptions) return;
             const options = container._designerOptions;
+            if (options.onBeforeEdit && options.onBeforeEdit() === false) { this.render(containerId, options); return; }
             if (options.equipment[idx]) {
                 options.equipment[idx][field] = val;
                 if (options.onChange) options.onChange(options.equipment, options.electricalLossFactorPct);
@@ -210,6 +279,7 @@
             const container = document.getElementById(containerId);
             if (!container || !container._designerOptions) return;
             const options = container._designerOptions;
+            if (options.onBeforeEdit && options.onBeforeEdit() === false) { this.render(containerId, options); return; }
             if (options.equipment[idx]) {
                 options.equipment[idx].liquidPct = liqPct;
                 options.equipment[idx].airPct = 100 - liqPct;

@@ -319,6 +319,9 @@
                             <button onclick="window.ExcelExport.generate(document.getElementById('excelExportLang')?.value)" class="${U.buttonClass('primary')}">
                                 ${U.icon('file-spreadsheet', 'w-3.5 h-3.5')} ${_t('dash.exportExcel', null, '匯出 Excel 空調計算書 (公式連動)')}
                             </button>
+                            <button onclick="window.App.goToStep(6)" class="${U.buttonClass('primary')}">
+                                ${U.icon('file-text', 'w-3.5 h-3.5')} ${_t('dash.goToReport', null, '前往 Step 6：可驗證計算書')}
+                            </button>
                         </div>
                     </div>
 
@@ -845,6 +848,9 @@
                         <button onclick="window.App.goToStep(1)" class="${U.buttonClass('ghost')}">
                             ${U.icon('rotate-ccw', 'w-3.5 h-3.5')} ${_t('dash.backToStep1', null, '返回 Step 1 調整案場')}
                         </button>
+                        <button onclick="window.App.goToStep(6)" class="${U.buttonClass('primary')}">
+                            ${U.icon('file-text', 'w-3.5 h-3.5')} ${_t('dash.goToReport', null, '前往 Step 6：可驗證計算書')}
+                        </button>
                     </div>
                 </div>
             `;
@@ -948,7 +954,7 @@
             const yMin = Math.max(1.0, Math.floor((minVal - 0.02) * 100) / 100);
             const yMax = Math.max(yMin + 0.05, Math.ceil((maxVal + 0.02) * 100) / 100);
 
-            const isEn = (typeof window !== 'undefined' && window.I18N && typeof window.I18N.getLang === 'function' && window.I18N.getLang() === 'en');
+            const isEn = (typeof window !== 'undefined' && window.I18N && window.I18N.lang === 'en');
             const monthLabels = isEn
                 ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
                 : ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
@@ -1529,8 +1535,8 @@
 
         heatmapMode: 'cdu', // 'cdu' | 'fw' | 'combined' | 'pue' | 'db'
 
-        setHeatmapMode(mode) {
-            this.heatmapMode = mode;
+        syncHeatmapTabButtons() {
+            const mode = this.heatmapMode;
             const buttons = {
                 cdu: document.getElementById('btnHeatmapCdu'),
                 fw: document.getElementById('btnHeatmapFw'),
@@ -1538,15 +1544,18 @@
                 pue: document.getElementById('btnHeatmapPue'),
                 db: document.getElementById('btnHeatmapDb')
             };
-            const activeCls = 'px-2.5 py-1 rounded font-semibold text-xs transition bg-surface text-primary shadow-2xs';
-            const inactiveCls = 'px-2.5 py-1 rounded font-medium text-xs transition text-secondary hover:text-primary';
-            
+            const activeCls = 'px-2.5 py-1 rounded font-semibold text-xs transition bg-surface text-primary shadow-2xs inline-flex items-center gap-1.5';
+            const inactiveCls = 'px-2.5 py-1 rounded font-medium text-xs transition text-secondary hover:text-primary inline-flex items-center gap-1.5';
             Object.keys(buttons).forEach(k => {
                 if (buttons[k]) {
                     buttons[k].className = (mode === k) ? activeCls : inactiveCls;
                 }
             });
+        },
 
+        setHeatmapMode(mode) {
+            this.heatmapMode = mode;
+            this.syncHeatmapTabButtons();
             this.updateHeatmapKpi();
             this.drawCarpetPlot();
         },
@@ -1774,6 +1783,76 @@
                         <div class="text-[10px] text-tertiary mt-0.5">${_t('dash.peakOccur', { m: overall.peakMonth || 7, h: overall.peakHour || 14 }, `發生於 ${overall.peakMonth || 7} 月 ${overall.peakHour || 14}:00 尖峰時段`)}</div>
                     </div>
                 `;
+            } else if (mode === 'pue') {
+                const hp = r.hourlyProfile || [];
+                let minPue = null, maxPue = null, sumPue = 0, cnt = 0;
+                for (let i = 0; i < hp.length; i++) {
+                    const p = hp[i].pue;
+                    if (Number.isFinite(p) && p > 0) {
+                        if (minPue === null || p < minPue) minPue = p;
+                        if (maxPue === null || p > maxPue) maxPue = p;
+                        sumPue += p;
+                        cnt++;
+                    }
+                }
+                const avgPue = cnt > 0 ? (sumPue / cnt).toFixed(3) : (overall.annualPue || '—');
+                container.innerHTML = `
+                    <div class="p-3 bg-red-50/60 border border-red-200 rounded-xl">
+                        <div class="text-[11px] font-medium text-red-800 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.puePeakCard', null, '尖峰小時 PUE')}</div>
+                        <div class="text-lg font-bold text-red-900 mt-1 tabular-nums font-mono">${maxPue !== null ? maxPue.toFixed(3) : (overall.peakPue || '—')}</div>
+                        <div class="text-[10px] text-red-600 mt-0.5">${_t('dash.peakOccur', { m: overall.peakMonth || 7, h: overall.peakHour || 14 }, `發生於 ${overall.peakMonth || 7} 月 ${overall.peakHour || 14}:00 尖峰時段`)}</div>
+                    </div>
+                    <div class="p-3 bg-brand-50/60 border border-brand-200 rounded-xl">
+                        <div class="text-[11px] font-medium text-brand-800 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> ${_t('dash.pueAvgCard', null, '年度平均 PUE')}</div>
+                        <div class="text-lg font-bold text-brand-900 mt-1 tabular-nums font-mono">${overall.annualPue || avgPue}</div>
+                        <div class="text-[10px] text-brand-600 mt-0.5">8,760h</div>
+                    </div>
+                    <div class="p-3 bg-sky-50/60 border border-sky-200 rounded-xl">
+                        <div class="text-[11px] font-medium text-sky-800 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-sky-500"></span> ${_t('dash.pueMinCard', null, '最低小時 PUE')}</div>
+                        <div class="text-lg font-bold text-sky-900 mt-1 tabular-nums font-mono">${minPue !== null ? minPue.toFixed(3) : '—'}</div>
+                        <div class="text-[10px] text-sky-600 mt-0.5">8,760h</div>
+                    </div>
+                    <div class="p-3 bg-bg border border-border-subtle rounded-xl">
+                        <div class="text-[11px] font-medium text-tertiary flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-danger-500"></span> ${_t('dash.peakHour', null, '尖峰惡劣小時 (Peak)')}</div>
+                        <div class="text-lg font-bold text-danger-600 mt-1 tabular-nums font-mono">PUE ${overall.peakPue || overall.annualPue}</div>
+                        <div class="text-[10px] text-tertiary mt-0.5">${_t('dash.peakOccur', { m: overall.peakMonth || 7, h: overall.peakHour || 14 }, `發生於 ${overall.peakMonth || 7} 月 ${overall.peakHour || 14}:00 尖峰時段`)}</div>
+                    </div>
+                `;
+            } else if (mode === 'db') {
+                const hp = r.hourlyProfile || [];
+                let minDb = null, maxDb = null, sumDb = 0, cnt = 0;
+                for (let i = 0; i < hp.length; i++) {
+                    const t = hp[i].db;
+                    if (Number.isFinite(t)) {
+                        if (minDb === null || t < minDb) minDb = t;
+                        if (maxDb === null || t > maxDb) maxDb = t;
+                        sumDb += t;
+                        cnt++;
+                    }
+                }
+                const avgDb = cnt > 0 ? (sumDb / cnt).toFixed(1) : '—';
+                container.innerHTML = `
+                    <div class="p-3 bg-red-50/60 border border-red-200 rounded-xl">
+                        <div class="text-[11px] font-medium text-red-800 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.dbMaxCard', null, '最高乾球溫 (Max DB)')}</div>
+                        <div class="text-lg font-bold text-red-900 mt-1 tabular-nums font-mono">${maxDb !== null ? maxDb.toFixed(1) + ' °C' : '—'}</div>
+                        <div class="text-[10px] text-red-600 mt-0.5">8,760h</div>
+                    </div>
+                    <div class="p-3 bg-amber-50/60 border border-amber-200 rounded-xl">
+                        <div class="text-[11px] font-medium text-amber-800 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-500"></span> ${_t('dash.dbAvgCard', null, '平均乾球溫 (Avg DB)')}</div>
+                        <div class="text-lg font-bold text-amber-900 mt-1 tabular-nums font-mono">${avgDb !== '—' ? avgDb + ' °C' : '—'}</div>
+                        <div class="text-[10px] text-amber-600 mt-0.5">8,760h</div>
+                    </div>
+                    <div class="p-3 bg-sky-50/60 border border-sky-200 rounded-xl">
+                        <div class="text-[11px] font-medium text-sky-800 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-sky-500"></span> ${_t('dash.dbMinCard', null, '最低乾球溫 (Min DB)')}</div>
+                        <div class="text-lg font-bold text-sky-900 mt-1 tabular-nums font-mono">${minDb !== null ? minDb.toFixed(1) + ' °C' : '—'}</div>
+                        <div class="text-[10px] text-sky-600 mt-0.5">8,760h</div>
+                    </div>
+                    <div class="p-3 bg-bg border border-border-subtle rounded-xl">
+                        <div class="text-[11px] font-medium text-tertiary flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-danger-500"></span> ${_t('dash.peakHour', null, '尖峰惡劣小時 (Peak)')}</div>
+                        <div class="text-lg font-bold text-danger-600 mt-1 tabular-nums font-mono">PUE ${overall.peakPue || overall.annualPue}</div>
+                        <div class="text-[10px] text-tertiary mt-0.5">${_t('dash.peakOccur', { m: overall.peakMonth || 7, h: overall.peakHour || 14 }, `發生於 ${overall.peakMonth || 7} 月 ${overall.peakHour || 14}:00 尖峰時段`)}</div>
+                    </div>
+                `;
             }
         },
 
@@ -1787,7 +1866,7 @@
             const mode = this.heatmapMode;
             const dpr = window.devicePixelRatio || 1;
             
-            const leftMargin = 45;
+            const leftMargin = 54;
             const topMargin = 28;
             const bottomMargin = 10;
             const rightMargin = 15;
@@ -1812,7 +1891,7 @@
             ctx.fillRect(0, 0, totalW, totalH);
 
             const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-            const isEn = (typeof window !== 'undefined' && window.I18N && typeof window.I18N.getLang === 'function' && window.I18N.getLang() === 'en');
+            const isEn = (typeof window !== 'undefined' && window.I18N && window.I18N.lang === 'en');
             const MONTH_NAMES = isEn
                 ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
                 : ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
@@ -1969,6 +2048,7 @@
         },
 
         renderHeatmap() {
+            this.syncHeatmapTabButtons();
             this.updateHeatmapKpi();
             this.drawCarpetPlot();
 
@@ -1992,7 +2072,7 @@
                 return { month: 12, day: 31 };
             }
 
-            const leftMargin = 45;
+            const leftMargin = 54;
             const topMargin = 28;
             const cellW = 2.4;
             const cellH = 7.5;
@@ -2243,7 +2323,7 @@
             }
 
             let csv = '\uFEFF';
-            csv += '時序編號,月份,日期,小時,外氣乾球(°C),外氣濕球(°C),CDU液冷模式,Fanwall氣冷模式,全廠綜合模式,即時 PUE,IT 負載(kW),冷卻總功耗(kW),冰機耗電(kW),CDU泵耗電(kW),全廠總功耗(kW)\n';
+            csv += '時序編號,月份,日期,小時,外氣乾球(°C),外氣濕球(°C),CDU液冷模式,Fanwall氣冷模式,全廠綜合模式,即時 PUE,IT 負載(kW),CDU+泵耗電(kW),CRAH風扇耗電(kW),排熱設備耗電(kW),冰機耗電(kW),機械冷卻負載(kW),冷卻總功耗(kW),全廠總功耗(kW),耗水(m³)\n';
 
             for (let i = 0; i < hourlyProfile.length; i++) {
                 const item = hourlyProfile[i];
@@ -2254,7 +2334,7 @@
                 const fwText = item.fwMode === 'free' ? '氣側自然冷卻' : '氣冷冰機運轉';
                 const combText = item.combinedMode === 'free' ? '雙零冰機' : (item.combinedMode === 'partial' ? '混合冷卻' : '全機械製冷');
 
-                csv += `${i + 1},${md.month},${md.day},${h}:00,${item.db.toFixed(1)},${item.wb.toFixed(1)},${cduText},${fwText},${combText},${item.pue.toFixed(3)},${item.itKw},${item.coolingKw},${item.chillerKw},${item.cduPumpKw || 0},${item.totalKw}\n`;
+                csv += `${i + 1},${md.month},${md.day},${h}:00,${item.db.toFixed(1)},${item.wb.toFixed(1)},${cduText},${fwText},${combText},${item.pue.toFixed(3)},${item.itKw},${item.cduPumpKw || 0},${item.crahFanKw || 0},${item.heatRejKw || 0},${item.chillerKw},${item.mechLoadKw || 0},${item.coolingKw},${item.totalKw},${(item.waterM3 || 0).toFixed(4)}\n`;
             }
 
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -2527,16 +2607,33 @@
                 return;
             }
             const defaultName = _t('scen.defaultName', { n: currentCount + 1 }, `方案 ${currentCount + 1}`);
+            const doSave = (rawName, rawNote) => {
+                const n = String(rawName || '').trim();
+                if (!n) return;
+                const note = String(rawNote || '').trim();
+                try {
+                    const scen = window.AppStore.saveCurrentAsScenario(n, note);
+                    window.AppStore.evaluateScenario(scen);
+                    this._refreshStep5();
+                } catch (e) {
+                    alert(e.message || e);
+                }
+            };
+            if (window.IT_MODAL && typeof document !== 'undefined' && document.body) {
+                window.IT_MODAL.open({
+                    title: _t('scen.saveAsScenario', null, '存為方案'),
+                    fields: [
+                        { name: 'name', type: 'text', label: _t('scen.promptName', null, '方案名稱'), value: defaultName },
+                        { name: 'note', type: 'text', label: _t('scen.promptNote', null, '方案備註 (選填)'), value: '' }
+                    ],
+                    onConfirm: (vals) => doSave(vals.name, vals.note)
+                });
+                return;
+            }
             const name = window.prompt(_t('scen.promptName', null, '請輸入方案名稱:'), defaultName);
             if (!name || !name.trim()) return;
             const note = window.prompt(_t('scen.promptNote', null, '請輸入方案備註 (選填):'), '') || '';
-            try {
-                const scen = window.AppStore.saveCurrentAsScenario(name.trim(), note.trim());
-                window.AppStore.evaluateScenario(scen);
-                this._refreshStep5();
-            } catch (e) {
-                alert(e.message || e);
-            }
+            doSave(name, note);
         },
 
         _refreshStep5() {
@@ -2593,6 +2690,20 @@
         editScenario(id) {
             const scen = (window.AppStore.state.scenarios || []).find(s => s.id === id);
             if (!scen) return;
+            if (window.IT_MODAL && typeof document !== 'undefined' && document.body) {
+                window.IT_MODAL.open({
+                    title: _t('scen.scenarioName', null, '修改名稱/備註'),
+                    fields: [
+                        { name: 'name', type: 'text', label: _t('scen.promptEditName', null, '修改方案名稱'), value: scen.name },
+                        { name: 'note', type: 'text', label: _t('scen.promptEditNote', null, '修改方案備註'), value: scen.note || '' }
+                    ],
+                    onConfirm: (vals) => {
+                        window.AppStore.updateScenario(id, { name: String(vals.name || '').trim() || scen.name, note: String(vals.note || '').trim() });
+                        this._refreshStep5();
+                    }
+                });
+                return;
+            }
             const newName = window.prompt(_t('scen.promptEditName', null, '修改方案名稱:'), scen.name);
             if (newName === null) return;
             const newNote = window.prompt(_t('scen.promptEditNote', null, '修改方案備註:'), scen.note || '');
