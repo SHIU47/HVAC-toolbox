@@ -6551,6 +6551,69 @@ test('V12.1-E3/E4/E5 Excel: fan heat note updated, only used assumptions listed,
   assert(typeof ppueEng === 'number' && ppueEng > 1, 'engine cooling pPUE (incl. pumps) shown');
 });
 
+test('V12.2-C1 catalog station load failure falls back cleanly without stale results', async () => {
+  const ctxC = freshCtx();
+  const S = ctxC.AppStore;
+  S.calculate();
+  const prevIt = S.state.results.overall.totalItKw;
+  const projJson = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/projects/PUE_Project_THA_ERG_Chon.Buri.Sattahip.484590_TMYx.2011-2025_20261116.json'), 'utf8');
+  const parsed = JSON.parse(projJson);
+  (parsed.state || parsed).site.stationSource = 'catalog';
+  (parsed.state || parsed).site.stationId = 'THA_ERG_Chon.Buri.Sattahip.484590';
+  ctxC.WeatherSource.loadStation = () => Promise.reject(new Error('CORS blocked'));
+  S.deserializeProject(JSON.stringify(parsed));
+  let rejected = false;
+  try { await S.weatherLoadingPromise; } catch (_) { rejected = true; }
+  assert(!rejected, 'must not leave unhandled rejection');
+  assert(S.state.results.overall.totalItKw !== prevIt && S.state.results.overall.totalItKw > 40000, 'results recalculated for new project');
+  assert.strictEqual(S.state.results.overall.weatherSynthetic, true, 'flagged as synthetic climate');
+});
+
+test('V12.2-C2 zero-liquid-load CorePOD gets 0 kW trim chiller requirement', () => {
+  const ctxC = freshCtx();
+  const S = ctxC.AppStore;
+  const pod = S.state.corePods[0];
+  pod.equipment = [{ id: 'sw1', category: 'Net', name: 'Switch', qty: 2, kwPerRack: 10, liquidRatio: 0, dlcPct: 0 }];
+  pod.plantDesign.cduSystem.architecture = 'dry_cooler_trim';
+  pod.plantDesign.cduSystem.sizing = [];
+  pod.plantDesign.cduSystem.sizingArch = null;
+  S.calculate();
+  const trim = (pod.plantDesign.cduSystem.sizing || []).find(s => s.key === 'trim_chiller');
+  assert(!trim || trim.requiredKw === 0, 'trim chiller requiredKw must be 0 when liquid load is 0');
+  const liqSys = ctxC.EquipmentSchedule.collectSystems(S.state).filter(sy => sy.id === pod.id && sy.loop === 'liquid');
+  assert.strictEqual(liqSys.length, 0, 'zero-load liquid system excluded from equipment schedule');
+});
+
+test('V12.2-U-P0-1/2 Step 5 scenario save works and thermal ledger includes fan heat in EN/ZH', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  win.prompt = () => 'Test Scenario';
+  win.confirm = () => true;
+  win.alert = (m) => { throw new Error('unexpected alert: ' + m); };
+  win.AppStore.calculate();
+  const container = win.document.getElementById('stepContent');
+  win.ViewDashboard.render(container);
+  assert(/室內機風扇發熱/.test(container.innerHTML), 'zh-TW thermal ledger shows fan heat');
+  win.ViewDashboard.promptSaveScenario();
+  assert(win.AppStore.state.scenarios.length >= 1, 'scenario saved');
+  win.I18N.setLang('en');
+  win.ViewDashboard.render(container);
+  assert(/CRAH \/ Fanwall Fan Heat/.test(container.innerHTML), 'EN thermal ledger shows fan heat');
+  assert(!/[\u4e00-\u9fff]/.test(container.querySelector('#stepContent')?.textContent || ''), 'no CJK in new EN labels');
+});
+
+test('V12.2-U-P0-6 ViewWeather synthetic climate feeds consistent hourly, monthlyStats, and binAnalysis', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  win.AppStore.state.site.hourly = [];
+  win.AppStore.state.site.monthlyStats = [];
+  const eff = win.ViewWeather.getEffectiveClimateData(win.AppStore.state.site);
+  assert.strictEqual(eff.isSynthetic, true);
+  assert.strictEqual(eff.hourly.length, 8760);
+  assert.strictEqual(eff.monthlyStats.length, 12);
+  assert(Object.keys(eff.binAnalysis.db || {}).length > 0, 'db bins populated');
+});
+
 console.log(`\n${passCount} passed, ${failCount} failed, ${skipCount} skipped`);
 process.exit(failCount > 0 ? 1 : 0);
 

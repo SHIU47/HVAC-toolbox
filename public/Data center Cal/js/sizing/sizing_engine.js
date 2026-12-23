@@ -556,7 +556,7 @@
                         ? helpers.trimOperatingPoint(cduSys, peakDb)
                         : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, peakDb) : { chiller_fraction: 0.35 });
                     s.peakRatio = opPeak.chiller_fraction ?? 0.35;
-                    s.requiredKw = Math.max(50, Math.round(reqCduKw * s.peakRatio));
+                    s.requiredKw = reqCduKw > 0 ? Math.max(50, Math.round(reqCduKw * s.peakRatio)) : 0;
                     s.maxMechanicalKw = Math.round(reqCduKw);
                 }
                 if (s.key === 'dry_cooler') {

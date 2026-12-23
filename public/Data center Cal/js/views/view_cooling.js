@@ -990,7 +990,6 @@ ${inputsHtml}
                                     </div>
                                     `}
                                 </div>
-                                </div>
 
                                 <!-- Required vs Selected 選型表 -->
                                 <div class="space-y-2.5">

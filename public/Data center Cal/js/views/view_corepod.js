@@ -140,6 +140,7 @@
                                         <span class="flex items-center gap-1"><i data-lucide="link" class="w-3.5 h-3.5 text-slate-400"></i> ${t('corepod.servicedHalls', null, '服務關聯 Hall:')}</span>
                                         <span class="font-bold text-slate-800">${halls.map(h=>h.name).join(', ') || t('corepod.allHalls', null, '全廠共用')}</span>
                                     </div>
+                                    ${currentPod.topologyMode === 'shared_plant' ? `<div class="text-[11px] text-teal-800 bg-teal-50 border border-teal-200 rounded-lg px-3 py-1.5 flex items-center gap-1.5"><i data-lucide="info" class="w-3.5 h-3.5 text-teal-600 shrink-0"></i><span>${t('corepod.sharedPlantHint', null, '已標記為共用全廠冷水，請於 Step 4 指定所屬共用主機房群組。')}</span></div>` : ''}
                                 </div>
 
                                 ${isLinked ? `<div class="p-3 bg-indigo-50/70 rounded-2xl border border-indigo-200 text-xs text-indigo-900 font-medium flex items-center gap-2"><i data-lucide="link-2" class="w-4 h-4 text-indigo-600 shrink-0"></i><span>${t('template.linkedNotice', null, '此單元已連結標準範本，設備由範本統一管理。如需個別微調，請點選上方「解除連結」。')}</span></div>` : ''}
@@ -222,11 +223,7 @@
         },
         setMode(mode) {
             window.AppStore.updateCorePod(selectedPodId, { topologyMode: mode });
-            if (mode === 'shared_plant' && window.App && typeof window.App.renderStep === 'function') {
-                window.App.renderStep(4);
-            } else {
-                this.render(document.getElementById('stepContent'));
-            }
+            this.render(document.getElementById('stepContent'));
         },
         saveAsTemplate(podId) {
             const S = window.AppStore;

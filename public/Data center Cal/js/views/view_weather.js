@@ -193,16 +193,55 @@
             }
         },
 
+        getEffectiveClimateData(site) {
+            const isSynthetic = !(site.hourly && site.hourly.length >= 8760);
+            if (!isSynthetic) {
+                return {
+                    isSynthetic: false,
+                    hourly: site.hourly,
+                    stats: site.stats || { avgDB: 22.8, maxDB: 36.4, minDB: 8.5, avgWB: 19.5, avgDP: 17.2, avgRH: 76.5 },
+                    monthlyStats: site.monthlyStats || [],
+                    binAnalysis: site.binAnalysis || {}
+                };
+            }
+            const S = window.AppStore;
+            const synthHourly = (S && typeof S.generateFallbackWeather === 'function') ? S.generateFallbackWeather() : [];
+            const monthlyStats = (S && typeof S.computeMonthlyStats === 'function' && synthHourly.length >= 8760)
+                ? S.computeMonthlyStats(synthHourly)
+                : [];
+            const stats = (S && typeof S.computeGlobalStats === 'function' && synthHourly.length >= 8760)
+                ? S.computeGlobalStats(synthHourly, monthlyStats)
+                : (site.stats || { avgDB: 22.8, maxDB: 36.4, minDB: 8.5, avgWB: 19.5, avgDP: 17.2, avgRH: 76.5 });
+            const dbBins = {}, wbBins = {}, dpBins = {}, rhBins = {};
+            const dpFn = (typeof calcDewPointC === 'function') ? calcDewPointC : ((db, rh) => db - (100 - rh) / 5);
+            synthHourly.forEach(h => {
+                const dbStep = Math.floor(h.db / 2) * 2;
+                dbBins[dbStep] = (dbBins[dbStep] || 0) + 1;
+                const wbStep = Math.floor(h.wb / 2) * 2;
+                wbBins[wbStep] = (wbBins[wbStep] || 0) + 1;
+                const rh = h.rh !== undefined ? h.rh : 75;
+                const dp = h.dp !== undefined ? h.dp : dpFn(h.db, rh);
+                const dpStep = Math.floor(dp / 2) * 2;
+                dpBins[dpStep] = (dpBins[dpStep] || 0) + 1;
+                const rhStep = Math.floor(rh / 10) * 10;
+                rhBins[rhStep] = (rhBins[rhStep] || 0) + 1;
+            });
+            return {
+                isSynthetic: true,
+                hourly: synthHourly,
+                stats,
+                monthlyStats,
+                binAnalysis: { db: dbBins, wb: wbBins, dp: dpBins, rh: rhBins }
+            };
+        },
+
         render(container) {
             const state = window.AppStore.state;
             const site = state.site;
-            // V12 U3：沒有真實 8,760 h 逐時資料時（例如雙擊開啟讀不到測站資料庫），計算用的是合成氣候。
-            //   整頁統計、自然冷卻時數、圖表一律用同一份合成資料（與計算一致），並在最上方顯示紅色警告。
-            const isSynthetic = !(site.hourly && site.hourly.length >= 8760);
-            const synthHourly = isSynthetic && window.AppStore.generateFallbackWeather ? window.AppStore.generateFallbackWeather() : null;
-            const stats = isSynthetic && synthHourly
-                ? window.AppStore.computeGlobalStats(synthHourly)
-                : (site.stats || { avgDB: 22.8, maxDB: 36.4, minDB: 8.5, avgWB: 19.5, avgDP: 17.2, avgRH: 76.5 });
+            // V12 U3 / V12.2 U-P0-6：沒有真實 8,760 h 逐時資料時，整頁 KPI、統計、圖表、表格一律共用同一份合成資料。
+            const eff = this.getEffectiveClimateData(site);
+            const isSynthetic = eff.isSynthetic;
+            const stats = eff.stats;
 
             const domThresh = window.AppStore ? window.AppStore.dominantCduThresholds() : null;
             const archName = domThresh?.archName || t('weather.dominantArch', null, '主要液冷架構');
@@ -212,7 +251,7 @@
             const mode2Max = thresholds.mech;
 
             // 計算 8,760h 自由冷卻時數與佔比
-            const hourly = isSynthetic ? (synthHourly || []) : site.hourly;
+            const hourly = eff.hourly;
             let climateFreeCount = 0, climateTrimCount = 0, climateMechCount = 0;
 
             if (hourly.length >= 8760) {
@@ -590,6 +629,21 @@
             const fileInput = document.getElementById('weatherFileInput');
             if (dropZone && fileInput) {
                 dropZone.addEventListener('click', () => fileInput.click());
+                dropZone.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.add('border-brand-500', 'bg-brand-50/40');
+                });
+                dropZone.addEventListener('dragleave', () => {
+                    dropZone.classList.remove('border-brand-500', 'bg-brand-50/40');
+                });
+                dropZone.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.remove('border-brand-500', 'bg-brand-50/40');
+                    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+                    if (f) this.loadEpwFile(f);
+                });
                 fileInput.addEventListener('change', (e) => {
                     if (e.target.files && e.target.files[0]) this.loadEpwFile(e.target.files[0]);
                 });
@@ -712,8 +766,8 @@
 
         renderBinAnalysis() {
             const state = window.AppStore.state;
-            const site = state.site;
-            const bins = site.binAnalysis[selectedBinMetric] || {};
+            const eff = this.getEffectiveClimateData(state.site);
+            const bins = (eff.binAnalysis && eff.binAnalysis[selectedBinMetric]) || {};
             const keys = Object.keys(bins).map(Number).sort((a,b) => a-b);
             const total = Object.values(bins).reduce((a,b) => a+b, 0) || 8760;
 
@@ -807,7 +861,7 @@
             { let acc = 0; for (let m = 0; m < 12; m++) { MONTH_START_FC.push(acc); acc += MONTH_HOURS_FC[m]; } }
             function hourToMonthFC(h) { for (let m = 11; m >= 0; m--) { if (h >= MONTH_START_FC[m]) return m; } return 0; }
 
-            const hourly = site.hourly || [];
+            const hourly = this.getEffectiveClimateData(site).hourly || [];
             const mode1Monthly = new Array(12).fill(0);
             const mode2Monthly = new Array(12).fill(0);
             const mode3Monthly = new Array(12).fill(0);
@@ -857,7 +911,7 @@
             const state = window.AppStore.state;
             const site = state.site;
             const labels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(m => t('weather.m' + m));
-            const monthly = site.monthlyStats || [];
+            const monthly = this.getEffectiveClimateData(site).monthlyStats || [];
             const dbData = monthly.map(m => m.avgDB);
             const wbData = monthly.map(m => m.avgWB);
             const rhData = monthly.map(m => m.avgRH);
@@ -898,7 +952,7 @@
             const tb = document.getElementById('monthlyTableBody');
             if (!tb) return;
             const site = window.AppStore.state.site;
-            const monthly = site.monthlyStats || [];
+            const monthly = this.getEffectiveClimateData(site).monthlyStats || [];
             let html = '';
             monthly.forEach((m, idx) => {
                 html += `<tr class="border-b border-slate-100 hover:bg-slate-50 transition">
@@ -916,7 +970,7 @@
 
         copyTable() {
             const site = window.AppStore.state.site;
-            const monthly = site.monthlyStats || [];
+            const monthly = this.getEffectiveClimateData(site).monthlyStats || [];
             let txt = `${t('weather.thMonth')}\t${t('weather.thAvgDb')}\t${t('weather.thMaxDb')}\t${t('weather.thMinDb')}\t${t('weather.thAvgWb')}\t${t('weather.thAvgDp')}\t${t('weather.thAvgRh')}\n`;
             monthly.forEach((m, idx) => {
                 txt += `${t('weather.m' + (idx+1))}\t${m.avgDB}\t${m.maxDB}\t${m.minDB}\t${m.avgWB}\t${m.avgDP}\t${m.avgRH}\n`;
@@ -926,7 +980,7 @@
 
         exportCsv() {
             const site = window.AppStore.state.site;
-            const monthly = site.monthlyStats || [];
+            const monthly = this.getEffectiveClimateData(site).monthlyStats || [];
             let csv = `\uFEFF${t('weather.thMonth')},${t('weather.thAvgDb')},${t('weather.thMaxDb')},${t('weather.thMinDb')},${t('weather.thAvgWb')},${t('weather.thAvgDp')},${t('weather.thAvgRh')}\n`;
             monthly.forEach((m, idx) => {
                 csv += `${t('weather.m' + (idx+1))},${m.avgDB},${m.maxDB},${m.minDB},${m.avgWB},${m.avgDP},${m.avgRH}\n`;

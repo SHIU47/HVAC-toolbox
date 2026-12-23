@@ -581,10 +581,16 @@
                                 return stationData;
                             }).catch(err => {
                                 this.state.site.isWeatherLoading = false;
-                                console.error('[deserializeProject] Failed to load catalog weather:', err);
+                                console.warn('[deserializeProject] Failed to load catalog weather, falling back to synthetic climate:', err && err.message);
+                                this.state.site.design = null;
+                                this.calculate();
                                 this.notify();
-                                throw err;
+                                return null;
                             });
+                        } else {
+                            this.state.site.isWeatherLoading = false;
+                            this.state.site.design = null;
+                            this.calculate();
                         }
                     } else {
                         // V10-A1：使用者上傳 EPW 的專案，專案檔沒有保存逐時資料；若測站資料庫有同代號測站，改從資料庫載入

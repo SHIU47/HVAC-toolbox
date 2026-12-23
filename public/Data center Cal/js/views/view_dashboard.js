@@ -646,13 +646,14 @@
                             <div class="p-4 bg-bg rounded-xl border border-border-subtle space-y-2">
                                 <div class="flex items-center justify-between font-bold text-primary border-b border-border-subtle pb-1.5">
                                     <span class="flex items-center gap-1.5">${U.icon('flame', 'w-4 h-4 text-danger-500')} ${_t('dash.thermalLedger', null, '熱平衡 (Thermal Ledger)')}</span>
-                                    <span class="text-emerald-700 font-mono text-[11px]">${_t('dash.conserved11', null, '✓ 1:1 守恆')}</span>
+                                    <span class="${overall.thermalLedger?.is_balanced !== false ? 'text-emerald-700' : 'text-danger-600'} font-mono text-[11px]">${overall.thermalLedger?.is_balanced !== false ? _t('dash.conserved11', null, '✓ 1:1 守恆') : _t('dash.thermalNotClosed', null, '⚠ 未閉合')}</span>
                                 </div>
                                 <div class="space-y-1 text-secondary pt-1">
-                                    <div class="flex justify-between"><span>${_t('dash.chipHeat', null, '晶片產熱 (IT Heat):')}</span><strong class="font-mono text-primary">${(overall.thermalLedger?.it_heat_kwh / 1000 || 0).toLocaleString()} MWh</strong></div>
-                                    <div class="flex justify-between"><span>${_t('dash.elecLossHeat', null, '電力損耗廢熱:')}</span><strong class="font-mono text-primary">${(overall.thermalLedger?.loss_heat_kwh / 1000 || 0).toLocaleString()} MWh</strong></div>
-                                    <div class="flex justify-between"><span>${_t('dash.totalHeatRej', null, '液冷+氣冷總排熱:')}</span><strong class="font-mono text-primary">${(overall.thermalLedger?.total_heat_removed_kwh / 1000 || 0).toLocaleString()} MWh</strong></div>
-                                    <div class="flex justify-between border-t border-border-subtle pt-1.5 font-bold text-primary"><span>${_t('dash.thermalStatus', null, '熱平衡狀態:')}</span><span class="font-mono text-emerald-700">Q_gen = Q_rej (100%)</span></div>
+                                    <div class="flex justify-between"><span>${_t('dash.chipHeat', null, '晶片產熱 (IT Heat):')}</span><strong class="font-mono text-primary">${Math.round((overall.thermalLedger?.it_heat_kwh || 0) / 1000).toLocaleString()} MWh</strong></div>
+                                    <div class="flex justify-between"><span>${_t('dash.elecLossHeat', null, '電力損耗廢熱:')}</span><strong class="font-mono text-primary">${Math.round((overall.thermalLedger?.loss_heat_kwh || 0) / 1000).toLocaleString()} MWh</strong></div>
+                                    <div class="flex justify-between"><span>${_t('dash.crahFanHeat', null, '室內機風扇發熱:')}</span><strong class="font-mono text-primary">${Math.round((overall.energyLedger?.crah_fan_kwh || 0) / 1000).toLocaleString()} MWh</strong></div>
+                                    <div class="flex justify-between"><span>${_t('dash.totalHeatRej', null, '液冷+氣冷總排熱:')}</span><strong class="font-mono text-primary">${Math.round((overall.thermalLedger?.total_heat_removed_kwh || 0) / 1000).toLocaleString()} MWh</strong></div>
+                                    <div class="flex justify-between border-t border-border-subtle pt-1.5 font-bold text-primary"><span>${_t('dash.thermalStatus', null, '熱平衡狀態:')}</span><span class="font-mono ${overall.thermalLedger?.is_balanced !== false ? 'text-emerald-700' : 'text-danger-600'}">${overall.thermalLedger?.is_balanced !== false ? 'Q_gen = Q_rej (100%)' : _t('dash.thermalUnbalanced', { mwh: Math.round(Math.abs(overall.thermalLedger?.imbalance_kwh || 0) / 1000) }, `Q_gen ≠ Q_rej（差 ${Math.round(Math.abs(overall.thermalLedger?.imbalance_kwh || 0) / 1000)} MWh）`)}</span></div>
                                 </div>
                             </div>
 
@@ -1161,11 +1162,20 @@
 
             // FLH 設備台帳
             const totalItKw = overall.totalItKw || 1;
-            const qLiquidAvgKw = overall.thermalLedger?.qLiquidKwh ? (overall.thermalLedger.qLiquidKwh / 8760) : (totalItKw * 0.9);
+            const qLiquidAvgKw = overall.thermalLedger?.liquid_heat_kwh ? (overall.thermalLedger.liquid_heat_kwh / 8760) : (totalItKw * 0.9);
             const dlcSharePct = totalItKw > 0 ? ((qLiquidAvgKw / totalItKw) * 100).toFixed(1) : '90.0';
             const airHeatKw = Math.max(0, curHour.itKw * (1 - (parseFloat(dlcSharePct) / 100)));
             const fwsSupply = cduSys.fwsSupplyC || 40.0;
             const rejApproach = cduSys.dryCoolerApproachC || cduSys.ctApproachC || 5.0;
+            const fwArchDesc = (typeof window !== 'undefined' && window.CoolingArchRegistry) ? window.CoolingArchRegistry.get(fwArch) : null;
+            const isDryCoolerArch = !!(cduArchDesc && !cduArchDesc.flags?.consumesWater && !cduArchDesc.flags?.isWaterChiller);
+            const isFwWaterCooled = !!(fwArchDesc?.flags?.needsCwPump);
+            const isFwDistrict = !!(fwArchDesc?.flags?.isDistrict);
+            const rejRefTemp = isDryCoolerArch ? curHour.db : curHour.wb;
+            const rejOutTemp = rejRefTemp + rejApproach;
+            const rejMargin = fwsSupply - rejOutTemp;
+            const fwTermItem = [...allFwSystems, ...plantSystems].flatMap(s => s.sizing || []).find(i => i.key === 'crah_unit' || i.key === 'rdhx_unit');
+            const fwRedundancyLabel = fwTermItem?.redundancy ? _t('dash.redByConfig', { red: fwTermItem.redundancy }, `冗餘：${fwTermItem.redundancy}`) : _t('dash.n2Redundancy', null, '依配置冗餘備援');
             const flhTable = [
                 {
                     name: _t('dash.flhCduName', null, 'CDU 液冷主機 & 板式換熱器群'),
@@ -1387,7 +1397,7 @@
                                 <div class="p-2.5 bg-bg rounded-lg">
                                     <span class="text-[10px] text-tertiary block">${isTower ? _t('dash.towerFanGroup', null, '冷卻水塔排熱風機群') : _t('dash.ecFanGroup', null, '頂置 EC 排熱風扇群')}</span>
                                     <span class="font-mono font-bold text-primary text-sm">${_t('dash.fanSpeedVal', { spd: rejFanSpeed }, `${rejFanSpeed}% 轉速`)}</span>
-                                    <span class="text-[10px] text-secondary block mt-0.5">${_t('dash.fanPowerSub', { kw: Math.round((curHour.coolingKw - (curHour.chillerKw||0) - (curHour.cduPumpKw||0)) * 0.6) }, `耗電: ${Math.round((curHour.coolingKw - (curHour.chillerKw||0) - (curHour.cduPumpKw||0)) * 0.6)} kW`)}</span>
+                                    <span class="text-[10px] text-secondary block mt-0.5">${_t('dash.fanPowerSub', { kw: Math.round(curHour.heatRejKw || 0) }, `耗電: ${Math.round(curHour.heatRejKw || 0)} kW`)}</span>
                                 </div>
                                 <div class="p-2.5 bg-bg rounded-lg">
                                     <span class="text-[10px] text-tertiary block">${isTower ? _t('dash.towerSpraySys', null, '盤管噴淋水系統') : _t('dash.spraySys', null, '絕熱噴霧預冷系統')}</span>
@@ -1400,12 +1410,12 @@
                                 <div class="p-2.5 bg-bg rounded-lg">
                                     <span class="text-[10px] text-tertiary block">${_t('dash.rejApproach', null, '排熱 Approach')}</span>
                                     <span class="font-mono font-bold text-primary text-sm">${rejApproach.toFixed(1)}°C</span>
-                                    <span class="text-[10px] text-secondary block mt-0.5">${_t('dash.waterOutTemp', { t: (curHour.wb + rejApproach).toFixed(1) }, `出水溫: ${(curHour.wb + rejApproach).toFixed(1)}°C`)}</span>
+                                    <span class="text-[10px] text-secondary block mt-0.5">${_t('dash.waterOutTemp', { t: rejOutTemp.toFixed(1) }, `出水溫: ${rejOutTemp.toFixed(1)}°C`)}</span>
                                 </div>
                                 <div class="p-2.5 bg-bg rounded-lg">
                                     <span class="text-[10px] text-tertiary block">${_t('dash.fcMargin', null, '自然排熱裕度 (Margin)')}</span>
-                                    <span class="font-mono font-bold text-emerald-700 text-sm">${(fwsSupply - (curHour.wb + rejApproach) >= 0 ? '+' : '')}${(fwsSupply - (curHour.wb + rejApproach)).toFixed(1)}°C</span>
-                                    <span class="text-[10px] text-emerald-700 block mt-0.5">${_t('dash.waterBelowDesign', { t: fwsSupply }, `水溫低於 ${fwsSupply}°C 設計供水`)}</span>
+                                    <span class="font-mono font-bold ${rejMargin >= 0 ? 'text-emerald-700' : 'text-amber-700'} text-sm">${(rejMargin >= 0 ? '+' : '')}${rejMargin.toFixed(1)}°C</span>
+                                    <span class="text-[10px] ${rejMargin >= 0 ? 'text-emerald-700' : 'text-amber-700'} block mt-0.5">${rejMargin >= 0 ? _t('dash.waterBelowDesign', { t: fwsSupply }, `水溫低於 ${fwsSupply}°C 設計供水`) : _t('dash.waterAboveDesign', { t: fwsSupply }, `高於 ${fwsSupply}°C 設計供水`)}</span>
                                 </div>
                             </div>
                         </div>
@@ -1430,7 +1440,7 @@
                                 </div>
                                 <div class="p-2.5 bg-bg rounded-lg">
                                     <span class="text-[10px] text-tertiary block">${_t('dash.ecFanPower', null, 'EC 送風風機耗電')}</span>
-                                    <span class="font-mono font-bold text-primary text-sm">${Math.round((bk.crahFan || 0) / 8760)} kW</span>
+                                    <span class="font-mono font-bold text-primary text-sm">${Math.round(curHour.crahFanKw || 0)} kW</span>
                                     <span class="text-[10px] text-secondary block mt-0.5">${_t('dash.vfdLowDp', null, '變頻低壓降送風')}</span>
                                 </div>
                                 <div class="p-2.5 bg-bg rounded-lg">
@@ -1441,7 +1451,7 @@
                                 <div class="p-2.5 bg-bg rounded-lg">
                                     <span class="text-[10px] text-tertiary block">${_t('dash.indoorUnitConfig', null, '室內機群配置')}</span>
                                     <span class="font-mono font-bold text-emerald-700 text-sm">${_t('dash.fanUnitCount', { qty: fanStats.qty }, `${fanStats.qty} 台送風機`)}</span>
-                                    <span class="text-[10px] text-secondary block mt-0.5">${_t('dash.n2Redundancy', null, 'N+2 冗餘度保障')}</span>
+                                    <span class="text-[10px] text-secondary block mt-0.5">${fwRedundancyLabel}</span>
                                 </div>
                             </div>
                         </div>
@@ -1465,9 +1475,9 @@
                                     <span class="text-[10px] text-secondary block mt-0.5">${isChillerOn ? _t('dash.compOnSub', null, '按需分階排程供冷') : _t('dash.compOffSub', null, '氣側自然冷卻免開機')}</span>
                                 </div>
                                 <div class="p-2.5 bg-bg rounded-lg">
-                                    <span class="text-[10px] text-tertiary block">${_t('dash.stagingTitle', null, '分階排程 (Lead-Lag Staging)')}</span>
-                                    <span class="font-mono font-bold text-primary text-sm">${isChillerOn ? _t('dash.stagingOn', null, '啟動 2 台 (1台待機)') : _t('dash.stagingOff', null, '0 台開機 (全數待機)')}</span>
-                                    <span class="text-[10px] text-secondary block mt-0.5">${_t('dash.n1Rotation', null, 'N+1 輪替機制')}</span>
+                                    <span class="text-[10px] text-tertiary block">${_t('dash.stagingTitle', null, '機械製冷負載 / 配置台數')}</span>
+                                    <span class="font-mono font-bold text-primary text-sm">${isChillerOn ? _t('dash.stagingLoadVal', { kw: Math.round(curHour.mechLoadKw || 0).toLocaleString() }, `${Math.round(curHour.mechLoadKw || 0).toLocaleString()} kW`) : _t('dash.stagingOff', null, '0 kW (全數待機)')}</span>
+                                    <span class="text-[10px] text-secondary block mt-0.5">${_t('dash.stagingCfgSub', { qty: chillerStats.qty }, `配置共 ${chillerStats.qty} 台（含備用）`)}</span>
                                 </div>
                                 <div class="p-2.5 bg-bg rounded-lg">
                                     <span class="text-[10px] text-tertiary block">${_t('dash.copTitle', null, '即時製冷 COP (AHRI 動態)')}</span>
@@ -1476,8 +1486,8 @@
                                 </div>
                                 <div class="p-2.5 bg-bg rounded-lg">
                                     <span class="text-[10px] text-tertiary block">${_t('dash.condEnv', null, '冷凝散熱環境')}</span>
-                                    <span class="font-mono font-bold text-primary text-sm">${curHour.db.toFixed(1)}°C DB</span>
-                                    <span class="text-[10px] text-secondary block mt-0.5">${_t('dash.noTowerDry', null, '無水塔消耗・乾式散熱')}</span>
+                                    <span class="font-mono font-bold text-primary text-sm">${isFwDistrict ? _t('dash.condEnvDistrict', null, '廠區集中冷站') : (isFwWaterCooled ? `${curHour.wb.toFixed(1)}°C WB` : `${curHour.db.toFixed(1)}°C DB`)}</span>
+                                    <span class="text-[10px] text-secondary block mt-0.5">${isFwDistrict ? _t('dash.condEnvDistrictSub', null, '外部集中冰水管網供應') : (isFwWaterCooled ? _t('dash.condEnvTowerSub', null, '水冷冷卻水塔蒸發排熱') : _t('dash.noTowerDry', null, '無水塔消耗・乾式散熱'))}</span>
                                 </div>
                             </div>
                         </div>
@@ -2523,9 +2533,21 @@
             try {
                 const scen = window.AppStore.saveCurrentAsScenario(name.trim(), note.trim());
                 window.AppStore.evaluateScenario(scen);
-                this.render(document.getElementById('step5View') || document.getElementById('app-main'));
+                this._refreshStep5();
             } catch (e) {
                 alert(e.message || e);
+            }
+        },
+
+        _refreshStep5() {
+            const container = document.getElementById('stepContent');
+            if (window.App && typeof window.App.renderStep === 'function') {
+                window.App.renderStep(5);
+            } else if (container) {
+                this.render(container);
+            }
+            if (window.App && typeof window.App.updateStickyBar === 'function') {
+                window.App.updateStickyBar();
             }
         },
 
@@ -2535,7 +2557,7 @@
                 const scen = window.AppStore.state.scenarios.find(s => s.id === window.AppStore.state.activeScenarioId);
                 if (scen) window.AppStore.evaluateScenario(scen);
             }
-            this.render(document.getElementById('step5View') || document.getElementById('app-main'));
+            this._refreshStep5();
         },
 
         applyScenario(id) {
@@ -2546,11 +2568,7 @@
                 }
             }
             window.AppStore.applyScenario(id);
-            if (typeof window.App !== 'undefined' && typeof window.App.renderCurrentStep === 'function') {
-                window.App.renderCurrentStep();
-            } else {
-                this.render(document.getElementById('step5View') || document.getElementById('app-main'));
-            }
+            this._refreshStep5();
         },
 
         duplicateScenario(id) {
@@ -2558,7 +2576,7 @@
                 const copy = window.AppStore.duplicateScenario(id);
                 if (copy) {
                     window.AppStore.evaluateScenario(copy);
-                    this.render(document.getElementById('step5View') || document.getElementById('app-main'));
+                    this._refreshStep5();
                 }
             } catch (e) {
                 alert(e.message || e);
@@ -2569,7 +2587,7 @@
             const proceed = window.confirm(_t('scen.deleteConfirm', null, '確定要刪除此方案嗎？'));
             if (!proceed) return;
             window.AppStore.deleteScenario(id);
-            this.render(document.getElementById('step5View') || document.getElementById('app-main'));
+            this._refreshStep5();
         },
 
         editScenario(id) {
@@ -2580,12 +2598,12 @@
             const newNote = window.prompt(_t('scen.promptEditNote', null, '修改方案備註:'), scen.note || '');
             if (newNote === null) return;
             window.AppStore.updateScenario(id, { name: newName.trim() || scen.name, note: newNote.trim() });
-            this.render(document.getElementById('step5View') || document.getElementById('app-main'));
+            this._refreshStep5();
         },
 
         recalculateAllScenarios() {
             window.AppStore.evaluateAllScenarios();
-            this.render(document.getElementById('step5View') || document.getElementById('app-main'));
+            this._refreshStep5();
         }
     };
 
