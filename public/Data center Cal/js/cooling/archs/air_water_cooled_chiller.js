@@ -40,8 +40,10 @@
                 calcQty: (reqKw, cap) => {
                     const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 60)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
-                }
+                },
+                when: (sys) => (sys?.airTerminalType || 'crah') !== 'rdhx'
             },
+            root.CoolingArchHelpers.rdhxTerminalEquipment(),
             {
                 key: 'water_cooled_chiller',
                 get label() { return t('equip.water_cooled_chiller', null, 'Water-Cooled Chiller 水冷式冰水主機'); },

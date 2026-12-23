@@ -132,12 +132,13 @@
                 //   有 PHE 時 FWS 為清水，PHE 二次側才是室外迴路。原本無 PHE 一律當乙二醇（cp 3.9）。
                 const glycolOut = ((sys?.outdoorFluid ?? root.AppStore?.state?.siteCooling?.liquid?.outdoorFluid) === 'glycol');
                 const cpOut = glycolOut ? cpG : cpW;
-                const cpFws = (!hasPhe && outdoorArchs.includes(id)) ? cpOut : cpW;
+                const isOutdoor = !!flags.isOutdoor || outdoorArchs.includes(id);
+                const cpFws = (!hasPhe && isOutdoor) ? cpOut : cpW;
                 const mainHead = (sys?.pumpHeadM ?? Af('cdu_pump_head_default_m', 28))
                     + (hasPhe ? Af('phe_primary_side_drop_m', 6) : 0)
                     + ((hasChiller && !ps) ? primHead : 0);
                 add('cdu_pump', hasChiller ? (ps ? 'pump.chwSecondaryFws' : 'pump.chwVpfFws') : 'pump.fwsPrimary', qKw, cpFws, dt, mainHead);
-                if (hasPhe && outdoorArchs.includes(id)) {
+                if (hasPhe && isOutdoor) {
                     const qRej = qKw * (1 + (flags.isTrim ? (opts.trimPeakFrac || 0) / Math.max(1, opts.trimCop || 6.2) : 0));
                     add('rej_pump', glycolOut ? 'pump.heatRejGlycol' : 'pump.heatRejWater', qRej, cpOut, dt, sys?.rejPumpHeadM ?? Af('phe_secondary_loop_head_m', 16));
                 }
@@ -553,27 +554,29 @@
 
                 if (s.key === 'trim_chiller') {
                     const peakDb = designCond?.peakDb?.value ?? designCond?.maxDb ?? ((designCond?.designDb ?? 34.0) + 3.0);
+                    const peakWeather = { db: peakDb, wb: designCond?.designWb ?? 28.0 };
                     const opPeak = helpers.trimOperatingPoint
-                        ? helpers.trimOperatingPoint(cduSys, peakDb)
-                        : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, peakDb) : { chiller_fraction: 0.35 });
+                        ? helpers.trimOperatingPoint(cduSys, peakWeather)
+                        : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, peakWeather) : { chiller_fraction: 0.35 });
                     s.peakRatio = opPeak.chiller_fraction ?? 0.35;
                     s.requiredKw = reqCduKw > 0 ? Math.max(50, Math.round(reqCduKw * s.peakRatio)) : 0;
                     s.maxMechanicalKw = Math.round(reqCduKw);
                 }
-                if (s.key === 'dry_cooler') {
-                    // V12.2 C3：僅 Trim 混合架構（含冰機）才需把冰機壓縮功併入乾冷器排熱需求；純乾冷器（零冰機）維持等於液冷負載
+                if (s.key === 'dry_cooler' || s.key === 'adiabatic_tower') {
+                    // V12.2 C3 / V13: 僅 Trim 混合架構（含冰機）才需把冰機壓縮功併入排熱需求；純乾冷器維持取整，純絕熱塔保持既有 reqCduKw（0 差異）
                     const dcArchDesc = (typeof root.CoolingArchRegistry !== 'undefined' && cduSys?.architecture) ? root.CoolingArchRegistry.get(cduSys.architecture) : null;
                     const hasTrim = !!(dcArchDesc?.flags?.isTrim || (cduSys.sizing || []).some(x => x.key === 'trim_chiller'));
                     if (hasTrim) {
+                        const designWeather = { db: designCond.designDb, wb: designCond?.designWb ?? 28.0 };
                         const opDesign = helpers.trimOperatingPoint
-                            ? helpers.trimOperatingPoint(cduSys, designCond.designDb)
-                            : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, designCond.designDb) : { chiller_fraction: 0.35 });
+                            ? helpers.trimOperatingPoint(cduSys, designWeather)
+                            : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, designWeather) : { chiller_fraction: 0.35 });
                         const trimLoadKw = reqCduKw * opDesign.chiller_fraction;
                         const trimItem = (cduSys.sizing || []).find(x => x.key === 'trim_chiller');
                         const trimCop = trimItem?.catalog?.find(c => c.model === trimItem.selectedModel)?.cop || 5.8;
                         const trimDesignPowerKw = trimLoadKw > 0 ? trimLoadKw / trimCop : 0;
                         s.requiredKw = Math.round(reqCduKw + trimDesignPowerKw);
-                    } else {
+                    } else if (s.key === 'dry_cooler') {
                         s.requiredKw = Math.round(reqCduKw);
                     }
                 }
@@ -586,9 +589,10 @@
                     derateFactor = d.derate_factor;
                 } else if (s.key === 'trim_chiller' && typeof root.ChillerEngine !== 'undefined') {
                     const peakDb = designCond?.peakDb?.value ?? designCond?.maxDb ?? ((designCond?.designDb ?? 34.0) + 3.0);
+                    const peakWeather = { db: peakDb, wb: designCond?.designWb ?? 28.0 };
                     const opPeak = helpers.trimOperatingPoint
-                        ? helpers.trimOperatingPoint(cduSys, peakDb)
-                        : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, peakDb) : {});
+                        ? helpers.trimOperatingPoint(cduSys, peakWeather)
+                        : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, peakWeather) : {});
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
                         chiller_type: 'water_cooled',
@@ -847,7 +851,9 @@
                 }) : '',
                 pipeTxt
             ];
-            if (fwArchDesc?.flags?.isRdhx) {
+            if ((typeof root.CoolingArchHelpers !== 'undefined' && root.CoolingArchHelpers.isRdhxTerminal)
+                ? root.CoolingArchHelpers.isRdhxTerminal(fwArchDesc, fwSys)
+                : !!(fwArchDesc?.flags?.isRdhx || fwSys?.airTerminalType === 'rdhx')) {
                 const roomDb = fwSys?.roomDbC;
                 const roomRh = fwSys?.roomRhPct;
                 const marginK = (typeof root.A === 'function') ? root.A('rdhx_dewpoint_margin_k') : 2.0;

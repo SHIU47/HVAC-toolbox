@@ -76,10 +76,36 @@
      * Trim 架構固定有一次 / 二次兩組換熱器。修正舊邏輯「hasPhe 未設定即視為有 PHE」。
      */
     function archHasPhe(archDesc, sys) {
+        if (archDesc?.flags?.requiresPhe) return true;
         if (sys && sys.hasPhe !== undefined && sys.hasPhe !== null) return !!sys.hasPhe;
         if (archDesc?.flags?.isTrim) return true;
         const p = (archDesc?.params || []).find(x => x.key === 'hasPhe');
         return p ? !!p.default : false;
+    }
+
+    /** V13: 判斷氣冷系統是否使用 RDHX 背板終端（相容舊 architecture:'rdhx' 與新 airTerminalType:'rdhx'） */
+    function isRdhxTerminal(archDesc, sys) {
+        return !!(archDesc?.flags?.isRdhx || sys?.airTerminalType === 'rdhx');
+    }
+
+    /** V13: RDHX 終端設備描述（搭配 airTerminalType === 'rdhx' 動態啟用） */
+    function rdhxTerminalEquipment() {
+        return {
+            key: 'rdhx_unit',
+            get label() { return tr('equip.rdhx_unit', 'RDHX 背板式熱交換器 (Rear Door HX)'); },
+            category: 'RDHX',
+            catalog: 'rdhx',
+            role: 'terminal',
+            resolver: 'crah',
+            defaultModel: 'Vertiv Geist RDHX 60kW (標準)',
+            defaultUnitCapKw: 60,
+            requiredKw: (ctx) => ctx.reqKw,
+            calcQty: (reqKw, cap) => {
+                const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 60)));
+                return { qty: minUnits + 1, n1: minUnits + 1 };
+            },
+            when: (sys) => sys?.airTerminalType === 'rdhx'
+        };
     }
 
     /** R8: 冰水系統是否採一次＋二次泵（預設）；false = 變流量一次泵 (VPF) */
@@ -124,6 +150,8 @@
         modeFromEco,
         chillerFallbackCop,
         archHasPhe,
+        isRdhxTerminal,
+        rdhxTerminalEquipment,
         usesPrimarySecondary,
         chwPumpingParam,
         pumpEquipment

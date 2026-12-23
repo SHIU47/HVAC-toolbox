@@ -36,8 +36,10 @@
                 calcQty: (reqKw, cap) => {
                     const minUnits = Math.max(1, Math.ceil(reqKw / 60));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
-                }
+                },
+                when: (sys) => (sys?.airTerminalType || 'crah') !== 'rdhx'
             },
+            root.CoolingArchHelpers.rdhxTerminalEquipment(),
             {
                 key: 'plant_decoupler_hx',
                 get label() { return t('equip.plant_decoupler_hx', null, 'Central Plant Decoupler / 廠務冰水介面'); },

@@ -53,7 +53,9 @@
             if (!(airHeatTotal > 0)) return 0;
             const fwArchDesc = (typeof root.CoolingArchRegistry !== 'undefined') ? root.CoolingArchRegistry.get(fwSys?.architecture || 'air_cooled_chiller') : null;
             const fwEquip = resolveEquip ? resolveEquip(fwArchDesc, fwSys || {}) : {};
-            const isFwRdhx = !!fwArchDesc?.flags?.isRdhx;
+            const isFwRdhx = (typeof root.CoolingArchHelpers !== 'undefined' && root.CoolingArchHelpers.isRdhxTerminal)
+                ? root.CoolingArchHelpers.isRdhxTerminal(fwArchDesc, fwSys)
+                : !!(fwArchDesc?.flags?.isRdhx || fwSys?.airTerminalType === 'rdhx');
             const fwUnits = (isFwRdhx ? fwEquip.rdhx_unit : fwEquip.crah_unit) || [];
             if (fwUnits.length > 0 && typeof root.CRAHEngine !== 'undefined') return root.CRAHEngine.calcPower(fwUnits, airHeatTotal).power_kw;
             return isFwRdhx ? (airHeatTotal / 60) * 1.2 : (airHeatTotal / 60) * 4.8;
@@ -123,7 +125,9 @@
                 cduUnitKw = (loadSumm.liquidHeatKw / 400) * 2.0;
             }
 
-            const isFwRdhx = !!fwArchDesc?.flags?.isRdhx;
+            const isFwRdhx = (typeof root.CoolingArchHelpers !== 'undefined' && root.CoolingArchHelpers.isRdhxTerminal)
+                ? root.CoolingArchHelpers.isRdhxTerminal(fwArchDesc, fwSys)
+                : !!(fwArchDesc?.flags?.isRdhx || fwSys?.airTerminalType === 'rdhx');
             const fwUnits = (isFwRdhx ? fwEquip.rdhx_unit : fwEquip.crah_unit) || [];
             let crahFanKw = 0;
             let crahDeficitKw = 0;
@@ -348,7 +352,9 @@
             }
 
             const airHeatTotal = (loadSumm.airHeatKw || 0) + lossKw;
-            const isFwRdhx = !!fwArchDesc?.flags?.isRdhx;
+            const isFwRdhx = (typeof root.CoolingArchHelpers !== 'undefined' && root.CoolingArchHelpers.isRdhxTerminal)
+                ? root.CoolingArchHelpers.isRdhxTerminal(fwArchDesc, fwSys)
+                : !!(fwArchDesc?.flags?.isRdhx || fwSys?.airTerminalType === 'rdhx');
             const fwUnits = (isFwRdhx ? fwEquip.rdhx_unit : fwEquip.crah_unit) || [];
             let crahFanKw = 0;
             let crahDeficitKw = 0;

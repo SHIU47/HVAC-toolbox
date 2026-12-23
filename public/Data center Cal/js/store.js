@@ -2557,7 +2557,10 @@
         },
 
         trimOperatingPoint(cduSys, db_c) {
-            const arch = (typeof CoolingArchRegistry !== 'undefined') ? CoolingArchRegistry.get('dry_cooler_trim') : null;
+            const sysArch = (typeof CoolingArchRegistry !== 'undefined' && cduSys?.architecture)
+                ? CoolingArchRegistry.get(cduSys.architecture) : null;
+            const arch = (sysArch && sysArch.flags?.isTrim) ? sysArch
+                : ((typeof CoolingArchRegistry !== 'undefined') ? CoolingArchRegistry.get('dry_cooler_trim') : null);
             if (arch && typeof arch.operatingPoint === 'function') {
                 return arch.operatingPoint(cduSys, typeof db_c === 'number' ? { db: db_c } : db_c);
             }
@@ -3203,7 +3206,9 @@
             const designAirKw = pre ? pre.designAirKw : (fwSys.designBasis?.air_load_kw || airHeatTotal);
             const fwLoadRatio = pre ? pre.fwLoadRatio : (designAirKw > 0 ? Math.min(1.0, airHeatTotal / designAirKw) : 1.0);
 
-            const isFwRdhx = !!fwArchDesc?.flags?.isRdhx;
+            const isFwRdhx = (typeof CoolingArchHelpers !== 'undefined' && CoolingArchHelpers.isRdhxTerminal)
+                ? CoolingArchHelpers.isRdhxTerminal(fwArchDesc, fwSys)
+                : !!(fwArchDesc?.flags?.isRdhx || fwSys?.airTerminalType === 'rdhx');
             const fwUnits = (isFwRdhx ? fwEquip.rdhx_unit : fwEquip.crah_unit) || [];
             const crahFanKw = pre ? pre.crahFanKw : (() => {
                 if (fwUnits.length > 0 && typeof CRAHEngine !== 'undefined' && airHeatTotal > 0) {
@@ -3564,7 +3569,7 @@
             // V24 Phase 2: 若架構變更或尚未初始化，依新架構動態生成選型清單；若加入共用群組則單元端只保留 terminal 終端設備
             this._backfillSizingRoles(fwArchDesc, fwSys);
             if (fwSys.plantId) {
-                if (!fwSys.sizing || fwSys.sizing.length === 0 || fwSys.sizingArch !== fwArch || fwSys.sizing.some(s => s.role !== 'terminal')) {
+                if (!fwSys.sizing || fwSys.sizing.length === 0 || fwSys.sizingArch !== fwArch || fwSys.sizing.some(s => s.role !== 'terminal') || this._sizingKeysStale(fwArchDesc, fwSys, 'terminal')) {
                     const oldSizing = fwSys.sizing || [];
                     const fullSizing = this.generateFwSizing(fwArch, reqAirKw, fwSys.hydraulics.pump_power_kw, { cwPumpKw: fwSys.hydraulics.cw_pump_power_kw, sys: fwSys });
                     fwSys.sizing = fullSizing.filter(s => s.role === 'terminal');
@@ -3642,7 +3647,7 @@
             if (archDesc?.flags?.isTrim && qKw > 0) {
                 const dc = this.designConditions();
                 const peakDb = dc?.peakDb?.value ?? dc?.maxDb ?? ((dc?.designDb ?? 34.0) + 3.0);
-                trimPeakFrac = this.trimOperatingPoint(sys, peakDb)?.chiller_fraction ?? 0.35;
+                trimPeakFrac = this.trimOperatingPoint(sys, { db: peakDb, wb: dc?.designWb ?? 28.0 })?.chiller_fraction ?? 0.35;
                 trimCop = itemCat('trim_chiller')?.cop || 6.2;
             }
             const pumps = (qKw > 0 && typeof SizingEngine !== 'undefined' && typeof SizingEngine.designPumps === 'function')
@@ -3686,7 +3691,7 @@
             if (!archDesc || !Array.isArray(archDesc.equipment) || !Array.isArray(sys?.sizing) || sys.sizing.length === 0) return false;
             const expected = archDesc.equipment
                 .filter(eq => typeof eq.when !== 'function' || eq.when(sys))
-                .filter(eq => mode === 'plant' ? eq.role !== 'terminal' : true)
+                .filter(eq => mode === 'plant' ? eq.role !== 'terminal' : (mode === 'terminal' ? eq.role === 'terminal' : true))
                 .map(eq => eq.key).sort().join('|');
             const current = sys.sizing.map(x => x.key).sort().join('|');
             return expected !== current;

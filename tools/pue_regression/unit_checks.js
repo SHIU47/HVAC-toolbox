@@ -982,9 +982,9 @@ function sizeCduToDeratedN1(S) {
 
   test('D-1 list(loop) returns ordered options with optionLabel', () => {
     const liquidList = Registry.list('liquid');
-    assert.strictEqual(liquidList.length, 5);
+    assert.strictEqual(liquidList.length, 7);
     assert.deepStrictEqual(liquidList.map(a => a.id), [
-      'dry_cooler_trim', 'dry_cooler_pure', 'adiabatic_tower', 'cooling_tower_hx', 'water_chiller'
+      'dry_cooler_trim', 'dry_cooler_pure', 'adiabatic_tower', 'adiabatic_trim', 'cooling_tower_hx', 'open_tower_phe', 'water_chiller'
     ]);
     liquidList.forEach(a => assert(typeof a.optionLabel === 'string' && a.optionLabel.length > 0));
 
@@ -1012,9 +1012,9 @@ function sizeCduToDeratedN1(S) {
 
   const Schematics = ctx.CoolingSchematics;
 
-  test('D-2 all 9 architectures specify valid schematic property matching registered schematics', () => {
+  test('D-2 all 11 architectures specify valid schematic property matching registered schematics', () => {
     const allArchs = Registry.list();
-    assert.strictEqual(allArchs.length, 9);
+    assert.strictEqual(allArchs.length, 11);
     allArchs.forEach(arch => {
       assert(typeof arch.schematic === 'string' && arch.schematic.length > 0, `${arch.id} must define schematic`);
       assert(Schematics.get(arch.schematic), `${arch.id} schematic '${arch.schematic}' must be registered in CoolingSchematics`);
@@ -6793,6 +6793,94 @@ test('V12.2-U-P1 Phase 3 UI/UX checks (catalog 2B, Step 4/5/6, CSV, i18n, ViewWe
   win.ViewWeather.render(c);
   assert(!/165 站全球氣候資料庫/.test(c.innerHTML), 'no hardcoded 165 station label');
   assert(/僅顯示前 50 \//.test(c.innerHTML), 'truncation notice shown when > 50 stations');
+});
+
+test('V13-P1-1 adiabatic_trim registers, runs dry/wet/trim modes, sizes trim chiller and rejects compressor heat', () => {
+  const ctxC = freshCtx();
+  const atTrim = ctxC.CoolingArchRegistry.get('adiabatic_trim');
+  assert(atTrim, 'adiabatic_trim registered');
+  assert.strictEqual(atTrim.flags.isTrim, true);
+  assert.strictEqual(atTrim.flags.isAdiabatic, true);
+  const sys = { architecture: 'adiabatic_trim', fwsSupplyC: 40, fwsReturnC: 55, dryCoolerApproachC: 5, pheApproachC: 2, adiabaticSaturationEfficiencyPct: 85 };
+  const opDry = atTrim.operatingPoint(sys, { db: 25, wb: 18 });
+  assert.strictEqual(opDry.mode, 'free', 'dry cool hour is free');
+  assert.strictEqual(opDry.chiller_fraction, 0);
+  const opWet = atTrim.operatingPoint(sys, { db: 36, wb: 26 });
+  assert.strictEqual(opWet.isDry, false, 'spray active at 36C DB');
+  assert(opWet.mode === 'partial' || opWet.mode === 'free', 'wet mode handles load');
+  const eq = {
+    adiabatic_tower: [{ heat_rejection_kw: 1000, fan_kw_dx: 15, qty_running: 2, qty_total: 3, wet_bulb_design_c: 28 }],
+    trim_chiller: [{ cooling_capacity_kw: 600, cop_design: 6.0, qty_running: 2, qty_total: 3, chiller_type: 'water_cooled', cop_curve: { type: 'fixed' } }]
+  };
+  const simHot = atTrim.simulateHour({ Q_kw: 1000, sys, w: { db: 42, wb: 35 }, equip: eq });
+  assert.strictEqual(simHot.deficitKw, 0, 'no deficit with trim chiller sized');
+  // Sizing check: hydraulics includes rej_pump and chw_pump; adiabatic_tower adds trim compressor power on hot design day
+  const S = ctxC.AppStore;
+  S.updateSite('高雄 (Kaohsiung)');
+  const du = S.state.halls[0].dus[0];
+  du.plantDesign.cduSystem.architecture = 'adiabatic_trim';
+  du.plantDesign.cduSystem.fwsSupplyC = 32;
+  du.plantDesign.cduSystem.fwsReturnC = 42;
+  du.plantDesign.cduSystem.sizing = [];
+  du.plantDesign.cduSystem.sizingArch = null;
+  S.calculate();
+  const pumpKeys = (du.plantDesign.cduSystem.hydraulics?.pumps || []).map(p => p.key);
+  assert(pumpKeys.includes('rej_pump') && pumpKeys.includes('chw_pump'), 'adiabatic_trim hydraulics has rej_pump and chw_pump');
+  const towerItem = du.plantDesign.cduSystem.sizing.find(s => s.key === 'adiabatic_tower');
+  const liqKw = Math.round(du.plantDesign.cduSystem.designBasis.liq_load_kw);
+  assert(towerItem && towerItem.requiredKw >= liqKw, 'adiabatic_tower requiredKw includes trim compressor heat when trimming');
+});
+
+test('V13-P1-2 open_tower_phe mandates PHE, filters open towers, and adds no closed-tower spray pump', () => {
+  const ctxC = freshCtx();
+  const otp = ctxC.CoolingArchRegistry.get('open_tower_phe');
+  const cct = ctxC.CoolingArchRegistry.get('cooling_tower_hx');
+  assert(otp, 'open_tower_phe registered');
+  assert.strictEqual(ctxC.CoolingArchHelpers.archHasPhe(otp, { hasPhe: false }), true, 'PHE forced true for open_tower_phe');
+  const ctDef = otp.equipment.find(e => e.key === 'cooling_tower');
+  assert.strictEqual(ctDef.catalogFilter({ model: 'BAC FXV Closed', tower_type: 'closed_tower' }), false, 'rejects closed tower');
+  assert.strictEqual(ctDef.catalogFilter({ model: 'BAC Series 3000', tower_type: 'open_tower' }), true, 'accepts open tower');
+  const sys = { fwsSupplyC: 40, fwsReturnC: 55, ctApproachC: 5, pheApproachC: 2, hasPhe: true };
+  const dev = { cooling_tower: [{ heat_rejection_kw: 1000, fan_kw_dx: 15, spray_kw: 5, qty_running: 1, qty_total: 2, wet_bulb_design_c: 28 }] };
+  const simOpen = otp.simulateHour({ Q_kw: 1000, sys, w: { db: 30, wb: 22 }, equip: dev });
+  const simClosed = cct.simulateHour({ Q_kw: 1000, sys, w: { db: 30, wb: 22 }, equip: dev });
+  assert(simOpen.fanKw < simClosed.fanKw, 'open tower must not add closed-tower spray pump power');
+});
+
+test('V13-P1-3 water_chiller enableWse toggles between full mechanical and WSE free cooling', () => {
+  const ctxC = freshCtx();
+  const wc = ctxC.CoolingArchRegistry.get('water_chiller');
+  const eq = {
+    water_cooled_chiller: [{ cooling_capacity_kw: 1000, cop_design: 6.0, qty_running: 1, qty_total: 2, chiller_type: 'water_cooled', cop_curve: { type: 'fixed' } }],
+    cooling_tower: [{ heat_rejection_kw: 1200, fan_kw_dx: 15, qty_running: 1, qty_total: 2, wet_bulb_design_c: 28 }]
+  };
+  const simOff = wc.simulateHour({ Q_kw: 800, sys: { fwsSupplyC: 35, fwsReturnC: 45, enableWse: false }, w: { db: 15, wb: 10 }, equip: eq });
+  const simOn  = wc.simulateHour({ Q_kw: 800, sys: { fwsSupplyC: 35, fwsReturnC: 45, enableWse: true },  w: { db: 15, wb: 10 }, equip: eq });
+  assert.strictEqual(simOff.mode, 'mechanical', 'WSE off stays mechanical');
+  assert(simOff.compressorKw > 0, 'WSE off runs compressor');
+  assert.strictEqual(simOn.mode, 'free', 'WSE on achieves free cooling at WB=10C / FWS=35C');
+  assert.strictEqual(simOn.compressorKw, 0, 'WSE on turns compressor off');
+});
+
+test('V13-P1-4 airTerminalType=rdhx decouples RDHX terminal across all 3 air plant sources', () => {
+  const ctxC = freshCtx();
+  const S = ctxC.AppStore;
+  for (const arch of ['water_cooled_chiller', 'air_cooled_chiller', 'chilled_water_plant']) {
+    const du = S.state.halls[0].dus[0];
+    du.plantDesign.fanwallSystem.architecture = arch;
+    du.plantDesign.fanwallSystem.airTerminalType = 'rdhx';
+    du.plantDesign.fanwallSystem.chwSupplyC = 12;
+    du.plantDesign.fanwallSystem.sizing = [];
+    du.plantDesign.fanwallSystem.sizingArch = null;
+    S.calculate();
+    const keys = du.plantDesign.fanwallSystem.sizing.map(s => s.key);
+    assert(keys.includes('rdhx_unit'), `${arch} with airTerminalType=rdhx generates rdhx_unit`);
+    assert(!keys.includes('crah_unit'), `${arch} with airTerminalType=rdhx omits crah_unit`);
+    const v = ctxC.SizingEngine.validateFw(du.plantDesign.fanwallSystem, du.plantDesign.fanwallSystem.hydraulics);
+    assert(v.checks.some(c => /結露|condensation/i.test(c)), `${arch}+rdhx emits condensation warning at 12C`);
+  }
+  // Legacy architecture:'rdhx' remains intact
+  assert(ctxC.CoolingArchRegistry.get('rdhx')?.flags?.isRdhx === true, 'legacy rdhx architecture preserved');
 });
 
 console.log(`\n${passCount} passed, ${failCount} failed, ${skipCount} skipped`);

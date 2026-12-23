@@ -18,11 +18,20 @@
         get cardLabel() { return t('arch.water_chiller.card', null, '全額水冷式冰機'); },
         get pillLabel() { return t('arch.water_chiller.pill', null, '水冷冰機'); },
         get dashboardLabel() { return t('arch.water_chiller.dashboard', null, '水冷冰機製冷 (Water-Cooled Chiller)'); },
-        flags: { hasMechanical: true, consumesWater: true, isWaterChiller: true, needsCwPump: true },
+        flags: { hasMechanical: true, consumesWater: true, isWaterChiller: true, needsCwPump: true, supportsWse: true },
         terminal: 'cdu',
         schematic: 'single_loop',
         params: [
             root.CoolingArchHelpers.chwPumpingParam('cduChwPsIn_'),
+            {
+                key: 'enableWse',
+                archSpecific: true,
+                panel: 'custom',
+                type: 'boolean',
+                get label() { return t('arch.param.enableWse', null, '啟用板熱自然冷卻旁通 (WSE)'); },
+                idPrefix: 'cduEnableWseIn_',
+                default: false
+            },
             {
                 key: 'hasPhe',
                 panel: 'custom',
@@ -178,6 +187,39 @@
             }
 
             const condOut = Number((tCewt + ((typeof root.A === 'function') ? root.A('cw_loop_delta_t_c') : 10.0)).toFixed(1));   // V12 E8：原本寫死 +5
+            if (sys?.enableWse === true) {
+                const wseTowerApp = sys?.ctApproachC ?? towerApp;
+                const wsePheApp = sys?.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);
+                const tAvail = Number((wb_c + wseTowerApp + wsePheApp).toFixed(1));
+                const eco = (typeof root.FreeCoolingEngine?.calcSeriesEconomizer === 'function')
+                    ? root.FreeCoolingEngine.calcSeriesEconomizer(tAvail, tSup, tRet)
+                    : { fc_fraction: (tAvail <= tSup ? 1.0 : 0.0), chiller_fraction: (tAvail <= tSup ? 0.0 : 1.0), mode: (tAvail <= tSup ? 'FULL_FC' : 'MECH'), t_precooled_c: Math.min(tRet, Math.max(tSup, tAvail)) };
+                const wseMode = (typeof root.CoolingArchHelpers !== 'undefined')
+                    ? root.CoolingArchHelpers.modeFromEco(eco)
+                    : ((eco.fc_fraction >= 1.0) ? 'free' : ((eco.chiller_fraction >= 1.0) ? 'mechanical' : 'partial'));
+                const wseFullThresh = Number((tSup - wseTowerApp - wsePheApp).toFixed(1));
+                const wseMechThresh = Number((tRet - wseTowerApp - wsePheApp).toFixed(1));
+                return {
+                    mode: wseMode,
+                    fc_fraction: eco.fc_fraction ?? 0,
+                    chiller_fraction: eco.chiller_fraction ?? 0,
+                    enableWse: true,
+                    hasPhe: true,
+                    pheApp: wsePheApp,
+                    tAvail,
+                    tSup,
+                    tRet,
+                    tChws,
+                    tChwr,
+                    tCewt,
+                    chillerKw: Math.round(Q_kw * (eco.chiller_fraction || 0)),
+                    chillerCop,
+                    pComp,
+                    isFallbackCop,
+                    temps: { fwsRet: tRet, fwsSup: tSup, chwSup: tChws, chwRet: tChwr, condIn, condOut },
+                    thresholds: { basis: 'wb', full: wseFullThresh, mech: wseMechThresh }
+                };
+            }
             return {
                 mode: 'mechanical',
                 fc_fraction: 0.0,
@@ -357,6 +399,15 @@
             }
 
             const sys = ctx.sys || {};
+            if (sys.enableWse === true) {
+                const towerApp = sys.ctApproachC ?? ((typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0);
+                const wsePheApp = sys.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);
+                const wseStages = [
+                    { type: 'evap_tower', role: 'economizer', hasPhe: true, equipKey: 'cooling_tower', params: { approach_c: towerApp, hx_approach_c: wsePheApp } },
+                    { type: 'chiller', role: 'mechanical', chillerType: 'water_cooled', condenserSink: 'evap_tower', equipKey: 'water_cooled_chiller' }
+                ];
+                return root.runStageChain(wseStages, { ...ctx, isClosedTower: false }, this);
+            }
             const op = this.operatingPoint(sys, ctx.w, ctx.equip);
             const chStage = CoolingStages.get('chiller');
             const chRes = chStage.simulate({
