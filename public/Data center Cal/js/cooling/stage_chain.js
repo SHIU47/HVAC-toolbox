@@ -234,7 +234,7 @@
             // Pure Economizer (e.g. Pure Dry Cooler, Closed Cooling Tower, Adiabatic Tower)
             const ecoStage = CoolingStages.get(economizer.type);
             const ecoParams = economizer.params || {};
-            const approach = ecoParams.approach_c ?? (economizer.type === 'closed_tower' || economizer.type === 'evap_tower' ? (sys.ctApproachC ?? 6.0) : (sys.dryCoolerApproachC || 5.0));
+            const approach = ecoParams.approach_c ?? (economizer.type === 'closed_tower' || economizer.type === 'evap_tower' ? (sys.ctApproachC ?? ((typeof root.A === 'function') ? root.A('design_rej_approach_c') : 5.0)) : (sys.dryCoolerApproachC ?? 5.0));
             const hasPhe = sys.hasPhe !== undefined ? !!sys.hasPhe : (economizer.hasPhe ?? false);
             const pheApproach = hasPhe ? (ecoParams.hx_approach_c ?? sys.pheApproachC ?? 2.0) : 0.0;
 

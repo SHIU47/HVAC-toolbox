@@ -3286,9 +3286,11 @@
 
             const deficitKw = crahDeficitKw + (fwSim.deficitKw || 0);
             const heatRemovedKw = Math.max(0, fwCoolingKw - deficitKw);
+            // V12.2 C10 (1B)：一次側冰水泵隨冰機運轉且定速 100%
+            const fwMechPumpKw = this.mechPumpKw(fwSys, fwSim.mechLoadKw || 0);
 
             return {
-                pumpKw: fwPumpKw,
+                pumpKw: fwPumpKw + fwMechPumpKw,
                 crahFanKw,
                 fanHeatKw,
                 fanKw: fwSim.fanKw || 0,
@@ -3698,11 +3700,13 @@
             return pumps.filter(p => (p.operation || 'always') === 'always').reduce((a, p) => a + p.power_kw * ratio, 0);
         },
 
-        // 僅冰機運轉時才開的泵（Trim 冰水泵）：依冰機負載比例變頻，冰機停機時為 0
+        // 僅冰機運轉時才開的泵（Trim 冰水泵／一次定流量冰水泵）
+        //   V12.2 C10 (1B)：constantSpeed=true 時隨冰機運轉定速 100%；其他維持變頻三次方
         mechPumpKw(sys, mechLoadKw, minSpeed = 0.3) {
             const pumps = (sys?.hydraulics?.pumps || []).filter(p => p.operation === 'mechanical');
             if (!pumps.length || !(mechLoadKw > 0)) return 0;
             return pumps.reduce((a, p) => {
+                if (p.constantSpeed) return a + p.power_kw;
                 const spd = Math.max(minSpeed, Math.min(1, p.q_kw > 0 ? mechLoadKw / p.q_kw : 1));
                 return a + p.power_kw * (0.15 + 0.85 * Math.pow(spd, 3));
             }, 0);

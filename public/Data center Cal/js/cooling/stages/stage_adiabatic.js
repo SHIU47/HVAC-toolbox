@@ -25,8 +25,8 @@
             const sys = ctx.sys || {};
             const w = ctx.w || { db: 25, wb: 20 };
             const t_supply_c = ctx.t_supply_c ?? sys.fwsSupplyC ?? 42.0;
-            const satEff = (sys.adiabaticSaturationEfficiencyPct || 85) / 100;
-            const approach = ctx.approach_c ?? ctx.params?.approach_c ?? (sys.dryCoolerApproachC || 5.0);
+            const satEff = (sys.adiabaticSaturationEfficiencyPct ?? 85) / 100;
+            const approach = ctx.approach_c ?? ctx.params?.approach_c ?? (sys.dryCoolerApproachC ?? 5.0);
             const drySwitchpoint = resolveDrySwitchpoint(ctx, sys, t_supply_c, approach);
             const isDry = w.db <= drySwitchpoint;
             const effectiveDb = isDry ? w.db : (w.db - (w.db - w.wb) * satEff);
@@ -37,8 +37,8 @@
             const sys = ctx.sys || {};
             const w = ctx.w || { db: 25, wb: 20 };
             const t_supply_c = ctx.t_supply_c ?? sys.fwsSupplyC ?? 42.0;
-            const satEff = (sys.adiabaticSaturationEfficiencyPct || 85) / 100;
-            const approach = ctx.approach_c ?? ctx.params?.approach_c ?? (sys.dryCoolerApproachC || 5.0);
+            const satEff = (sys.adiabaticSaturationEfficiencyPct ?? 85) / 100;
+            const approach = ctx.approach_c ?? ctx.params?.approach_c ?? (sys.dryCoolerApproachC ?? 5.0);
             const drySwitchpoint = resolveDrySwitchpoint(ctx, sys, t_supply_c, approach);
             const isDry = w.db <= drySwitchpoint;
             const atDevices = ctx.equip?.adiabatic_tower || ctx.devices || [];
@@ -59,7 +59,7 @@
             let waterM3 = 0;
             let sprayPumpKw = 0;
 
-            if (!isDry) {
+            if (!isDry && satEff > 0) {
                 const sprayRatio = (typeof root.A === 'function') ? root.A('adiabatic_spray_pump_kw_per_kw') : 0.0020;
                 sprayPumpKw = Q_reject_kw * sprayRatio;
                 fanKw += sprayPumpKw;
@@ -122,7 +122,7 @@
                 compressorKw: 0,
                 waterM3: cost.waterM3,
                 rejectToSinkKw: 0,
-                mode: atExceeded ? 'partial' : 'free',
+                mode: (!cost.diag.isDry || atExceeded) ? 'partial' : 'free',
                 deficitKw,
                 diag: { ...cost.diag, atActualSupplyC, atExceeded }
             };

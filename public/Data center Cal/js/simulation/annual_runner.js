@@ -73,7 +73,7 @@
 
             const kwh = { it: 0, cduPump: 0, crahFan: 0, heatRejection: 0, chiller: 0, loss: 0 };
             const cduKwh = { unit: 0, pump: 0, heatRej: 0, chiller: 0 };
-            const fwKwh = { crahFan: 0, heatRej: 0, chiller: 0 };
+            const fwKwh = { pump: 0, crahFan: 0, heatRej: 0, chiller: 0 };
             let waterM3 = 0;
             let fcHours = 0;
             let deficitHours = 0;
@@ -262,6 +262,7 @@
                 cduKwh.pump += hr.cduKwh.pump;
                 cduKwh.heatRej += hr.cduKwh.heatRej;
                 cduKwh.chiller += hr.cduKwh.chiller;
+                fwKwh.pump += (hr.fwKwh.pump || 0);
                 fwKwh.crahFan += hr.fwKwh.crahFan;
                 fwKwh.heatRej += hr.fwKwh.heatRej;
                 fwKwh.chiller += hr.fwKwh.chiller;
@@ -565,7 +566,7 @@
                 maxDeficitKw: Math.round(sim.maxDeficitKw),
                 chillerEnvelopeHours: sim.chillerEnvelopeHours || 0,
                 cduSystemMwh: Math.round((sim.cduKwh.unit + sim.cduKwh.pump + sim.cduKwh.heatRej + sim.cduKwh.chiller) / 1000),
-                fwSystemMwh: Math.round((sim.fwKwh.crahFan + sim.fwKwh.heatRej + sim.fwKwh.chiller) / 1000),
+                fwSystemMwh: Math.round(((sim.fwKwh.pump || 0) + sim.fwKwh.crahFan + sim.fwKwh.heatRej + sim.fwKwh.chiller) / 1000),
                 cduUnitKwh: Math.round(sim.cduKwh.unit),
                 cduUnitMwh: Math.round(sim.cduKwh.unit / 1000),
                 cduPrimaryPumpKwh: Math.round(sim.cduKwh.pump),

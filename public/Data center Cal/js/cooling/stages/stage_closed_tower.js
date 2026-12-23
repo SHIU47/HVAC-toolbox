@@ -15,7 +15,7 @@
             const closedCtx = {
                 ...ctx,
                 isClosedTower: true,
-                approach_c: ctx.approach_c ?? ctx.params?.approach_c ?? (ctx.sys?.ctApproachC ?? 6.0)
+                approach_c: ctx.approach_c ?? ctx.params?.approach_c ?? (ctx.sys?.ctApproachC ?? ((typeof root.A === 'function') ? root.A('design_rej_approach_c') : 5.0))
             };
             return CoolingStages.get('evap_tower').availableTemp(closedCtx);
         },
@@ -24,7 +24,7 @@
             const closedCtx = {
                 ...ctx,
                 isClosedTower: true,
-                approach_c: ctx.approach_c ?? ctx.params?.approach_c ?? (ctx.sys?.ctApproachC ?? 6.0)
+                approach_c: ctx.approach_c ?? ctx.params?.approach_c ?? (ctx.sys?.ctApproachC ?? ((typeof root.A === 'function') ? root.A('design_rej_approach_c') : 5.0))
             };
             return CoolingStages.get('evap_tower').rejectionCost(closedCtx, Q_reject_kw, isFullFc);
         },
@@ -33,7 +33,7 @@
             const closedCtx = {
                 ...ctx,
                 isClosedTower: true,
-                approach_c: ctx.approach_c ?? ctx.params?.approach_c ?? (ctx.sys?.ctApproachC ?? 6.0)
+                approach_c: ctx.approach_c ?? ctx.params?.approach_c ?? (ctx.sys?.ctApproachC ?? ((typeof root.A === 'function') ? root.A('design_rej_approach_c') : 5.0))
             };
             return CoolingStages.get('evap_tower').simulate(closedCtx);
         }

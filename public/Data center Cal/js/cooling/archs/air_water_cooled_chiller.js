@@ -38,7 +38,7 @@
                 defaultUnitCapKw: 60,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
-                    const minUnits = Math.max(1, Math.ceil(reqKw / 60));
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 60)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
                 }
             },
@@ -53,7 +53,7 @@
                 defaultUnitCapKw: 500,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
-                    const minUnits = Math.max(1, Math.ceil(reqKw / 400));
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 400)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
                 },
                 derate: (curItem, ctx) => {
@@ -83,7 +83,7 @@
                 requiredKw: (ctx) => ctx.reqKw * (ctx.getTowerRejectionFactor ? ctx.getTowerRejectionFactor() : 1.2),
                 calcQty: (reqKw, cap, ctx) => {
                     const towerFactor = ctx.getTowerRejectionFactor ? ctx.getTowerRejectionFactor() : 1.2;
-                    const minCtUnits = Math.max(1, Math.ceil(ctx.reqKw * towerFactor / 600));
+                    const minCtUnits = Math.max(1, Math.ceil((reqKw || ctx.reqKw * towerFactor) / (cap || 600)));
                     return { qty: minCtUnits + 1, n1: minCtUnits + 1 };
                 },
                 derate: (curItem, ctx) => {
@@ -370,7 +370,7 @@
             } else {
                 if (fwChillerLoadKw > 0) {
                     const chStage = CoolingStages.get('chiller');
-                    const T_cewt = Math.max(minCewt, w.wb + towerApproach);
+                    const T_cewt = op.tCewt;
                     chRes = chStage.simulate({
                         ...ctx,
                         Q_kw: fwChillerLoadKw,
@@ -389,7 +389,7 @@
             // P1-3: Evaporative water consumption includes both building load and compressor power
             const evapFactor = ctx.evapFactor ?? ((typeof root.A === 'function') ? root.A('ct_evap_m3h_per_kw') : 0.00124);
             const cycles = ctx.cycles ?? (sys.cyclesOfConcentration || ((typeof A === 'function') ? A('ct_cycles') : 5));
-            const fwHeatRejKw = Q_kw + compressorKw;
+            const fwHeatRejKw = Math.max(0, Q_kw - deficitKw) + compressorKw;
             const evap = fwHeatRejKw * evapFactor;
             const bd = evap / Math.max(1, cycles - 1);
             const waterM3 = evap + bd;
@@ -400,12 +400,12 @@
                 fanKw,
                 compressorKw,
                 waterM3,
-                mode,
+                mode: op.mode,
                 deficitKw,
                 heatRemovedKw: Math.max(0, Q_kw - deficitKw),
                 mechLoadKw: fwChillerLoadKw,
                 chillerEnvelopeExceeded: chRes?.exceedsEnvelope || false,
-                diag: { eco, fwChillerLoadKw, chRes, evap, bd }
+                diag: { eco: op, fwChillerLoadKw, chRes, evap, bd }
             };
         }
     });

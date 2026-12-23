@@ -64,7 +64,7 @@
                 defaultUnitCapKw: 500,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
-                    const minUnits = Math.max(1, Math.ceil(reqKw / 500));
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 500)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
                 },
                 derate: (curItem, ctx) => {
@@ -93,8 +93,8 @@
                 defaultUnitCapKw: 600,
                 requiredKw: (ctx) => ctx.reqKw * (ctx.getTowerRejectionFactor ? ctx.getTowerRejectionFactor() : 1.2),
                 calcQty: (reqKw, cap, ctx) => {
-                    const minChillerUnits = Math.max(1, Math.ceil(ctx.reqKw / 500));
-                    return { qty: minChillerUnits + 1, n1: minChillerUnits + 1 };
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 600)));
+                    return { qty: minUnits + 1, n1: minUnits + 1 };
                 },
                 derate: (curItem, ctx) => {
                     if (typeof root.CoolingTowerEngine === 'undefined') return 1.0;
@@ -152,7 +152,7 @@
             let pComp = 0;
             let isFallbackCop = true;
 
-            const chillers = equip?.water_chiller || equip?.chillers || [];
+            const chillers = equip?.water_cooled_chiller || equip?.water_chiller || equip?.chillers || [];
             const Q_kw = sys?.designBasis?.liq_load_kw || opts?.qKw || 1000;
             if (opts?.withChiller && Q_kw > 0) {
                 chillerKw = Q_kw;
@@ -163,7 +163,7 @@
                     chillerCop = pComp > 0 ? Number((Q_kw / pComp).toFixed(2)) : 5.5;
                     isFallbackCop = false;
                 } else {
-                    const chItem = (sys?.sizing || []).find(s => s.key === 'water_chiller');
+                    const chItem = (sys?.sizing || []).find(s => s.key === 'water_cooled_chiller' || s.key === 'water_chiller');
                     const chModel = chItem?.catalog?.find(c => c.model === chItem.selectedModel);
                     if (chModel?.cop) {
                         chillerCop = chModel.cop;
@@ -386,7 +386,7 @@
                 waterM3: towerRes.waterM3,
                 mode: op.mode,
                 deficitKw: chRes.deficitKw,
-                heatRemovedKw: Q_kw,
+                heatRemovedKw: Math.max(0, Q_kw - (chRes.deficitKw || 0)),
                 mechLoadKw: Q_kw,
                 chillerEnvelopeExceeded: chRes?.exceedsEnvelope || false,
                 op,

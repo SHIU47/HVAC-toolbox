@@ -385,7 +385,7 @@
                 const rows = pumps.map(p => {
                     if (!pumpExample && p.power_kw > 0) pumpExample = p;
                     const pipe = (p.pipe_dn || '—') + ((p.pipe_parallel || 1) > 1 ? ' × ' + p.pipe_parallel : '');
-                    return [esc(this.pumpLabel(p)), num(p.q_kw, 0), num(p.dt_c, 1), num(p.cp, 3), num(p.flow_lpm, 0), num(p.flow_lpm * 0.06, 1), esc(pipe), num(p.friction_pa_m, 0), num(p.velocity_mps, 2), num(p.head_m, 1), num(p.eta_pump, 2), num(p.eta_motor, 2), num(p.power_kw, 1), p.operation === 'mechanical' ? L('冰機運轉時', 'chiller on') : L('連續', 'always')];
+                    return [esc(this.pumpLabel(p)), num(p.q_kw, 0), num(p.dt_c, 1), num(p.cp, 3), num(p.flow_lpm, 0), num(p.flow_lpm * 0.06, 1), esc(pipe), num(p.friction_pa_m, 0), num(p.velocity_mps, 2), num(p.head_m, 1), num(p.eta_pump, 2), num(p.eta_motor, 2), num(p.power_kw, 1), p.operation === 'mechanical' ? (p.constantSpeed ? L('冰機運轉時（定速）', 'chiller on (const)') : L('冰機運轉時', 'chiller on')) : L('連續', 'always')];
                 });
                 return `<h3 class="rpt-h3">6.${i + 1}　${esc(sy.title)}</h3>${this.table([L('泵組', 'Pump set'), 'Q kW', 'ΔT K', 'cp', 'L/min', 'm³/h', L('主管', 'Main'), 'Pa/m', 'm/s', L('揚程 m', 'Head m'), 'η<sub>p</sub>', 'η<sub>m</sub>', L('設計 kW', 'Design kW'), L('運轉', 'Operation')], rows, { alignRight: [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12] })}`;
             }).join('');

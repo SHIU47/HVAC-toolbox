@@ -73,7 +73,8 @@ const CoolingTowerEngine = {
         const sizingEng = (typeof window !== 'undefined' && window.SizingEngine) || (typeof global !== 'undefined' && global.SizingEngine) || (typeof SizingEngine !== 'undefined' ? SizingEngine : null);
         const designRunning = sizingEng ? sizingEng.runningQty(d.qty_total, d.redundancy || 'N+1') : Math.max(1, d.qty_total - 1);
         if (designRunning < d.qty_running) {
-          effPlr = plr_ct * (designRunning / d.qty_running);
+          // V12.2 C4：保留 dPlr（設計點相對運轉台數負載率），避免 share 多開一台反比 standby 更耗電
+          effPlr = plr_ct * dPlr * (designRunning / d.qty_running);
         }
       }
       const speed = Math.max(min_speed, Math.min(1.0, effPlr));

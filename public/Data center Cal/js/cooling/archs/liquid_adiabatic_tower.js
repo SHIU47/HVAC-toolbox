@@ -149,7 +149,8 @@
             const tTowerOut = effectiveDb + dcApp;
             const tAvail = tTowerOut + pheApp;
             const isFc = tAvail <= tSup;
-            const mode = isFc ? 'free' : 'mechanical';
+            // V12.2 C9：乾態夠冷為 free；噴霧預冷啟動或超溫能力不足為 partial（無冰機，不標 mechanical）
+            const mode = (isFc && isDry) ? 'free' : 'partial';
             const unservedRatio = isFc ? 0.0 : Math.min(1.0, (tAvail - tSup) / Math.max(1.0, tRet - tSup));
             const fullThresh = Number((tSup - dcApp - pheApp).toFixed(1));
             return {
@@ -310,7 +311,7 @@
             const atStage = CoolingStages.get('adiabatic');
             const atRes = atStage.simulate({
                 ...ctx,
-                approach_c: sys.dryCoolerApproachC || 5.0,
+                approach_c: sys.dryCoolerApproachC ?? 5.0,
                 hx_approach_c: op.pheApp,
                 hasPhe: op.hasPhe,
                 devices: ctx.equip?.adiabatic_tower

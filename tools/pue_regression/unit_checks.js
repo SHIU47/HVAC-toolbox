@@ -6614,6 +6614,103 @@ test('V12.2-U-P0-6 ViewWeather synthetic climate feeds consistent hourly, monthl
   assert(Object.keys(eff.binAnalysis.db || {}).length > 0, 'db bins populated');
 });
 
+test('V12.2-C3 dry_cooler_pure sizing does not add ghost trim chiller power', () => {
+  const ctxC = freshCtx();
+  const S = ctxC.AppStore;
+  S.updateSite('高雄 (Kaohsiung)');
+  const du = S.state.halls[0].dus[0];
+  du.plantDesign.cduSystem.architecture = 'dry_cooler_pure';
+  du.plantDesign.cduSystem.fwsSupplyC = 35;
+  du.plantDesign.cduSystem.fwsReturnC = 45;
+  du.plantDesign.cduSystem.sizing = [];
+  du.plantDesign.cduSystem.sizingArch = null;
+  S.calculate();
+  const liqKw = Math.round(du.plantDesign.cduSystem.designBasis.liq_load_kw);
+  const dcItem = du.plantDesign.cduSystem.sizing.find(s => s.key === 'dry_cooler');
+  assert.strictEqual(dcItem.requiredKw, liqKw, 'pure dry cooler requiredKw must equal liquid load');
+});
+
+test('V12.2-C4 CoolingTowerEngine share mode preserves design_plr and uses less fan power than standby', () => {
+  const ctxC = freshCtx();
+  const CT = ctxC.CoolingTowerEngine;
+  const standby = [{ qty_total: 4, qty_running: 3, redundancy: 'N+1', run_mode: 'standby', fan_kw_dx: 30, fan_control: 'vfd', design_plr: 0.70 }];
+  const share   = [{ qty_total: 4, qty_running: 4, redundancy: 'N+1', run_mode: 'share',   fan_kw_dx: 30, fan_control: 'vfd', design_plr: 0.70 }];
+  assert(CT.calcFanPower(share, 1.0, false, 0.2) < CT.calcFanPower(standby, 1.0, false, 0.2), 'share fan power must be lower than standby');
+});
+
+test('V12.2-C5 RDHX respects hasIntegratedFcCoil and does not double-count condenser fan power', () => {
+  const ctxC = freshCtx();
+  const rdhx = ctxC.CoolingArchRegistry.get('rdhx');
+  const eq = { air_cooled_chiller: [{ model: 'Carrier 30XA 300kW Screw Air-Cooled (標準)', cooling_capacity_kw: 300, cop_design: 3.2, qty_running: 5, qty_total: 6, chiller_type: 'air_cooled', cop_curve: { type: 'fixed' } }] };
+  const simCold = rdhx.simulateHour({ Q_kw: 1000, sys: { chwSupplyC: 12, chwReturnC: 18 }, w: { db: 5, wb: 3 }, equip: eq });
+  assert.strictEqual(simCold.mode, 'mechanical', '30XA without FC coil must run mechanical at 5C');
+  assert(simCold.compressorKw > 0, 'compressor must be running');
+  const simHot = rdhx.simulateHour({ Q_kw: 1000, sys: { chwSupplyC: 12, chwReturnC: 18 }, w: { db: 35, wb: 28 }, equip: eq });
+  assert.strictEqual(simHot.fanKw, 0, 'no duplicate condenser fan power added on top of air-cooled chiller COP');
+});
+
+test('V12.2-C6 Lead-Lag staging uses derated capacity and rejectToSinkKw excludes deficit', () => {
+  const ctxC = freshCtx();
+  const chStage = ctxC.CoolingStages.get('chiller');
+  const dev = [{ model: 'TestAC', cooling_capacity_kw: 1000, cop_design: 3.2, qty_running: 2, qty_total: 3, chiller_type: 'air_cooled', t_chws_design: 12, t_cewt_design_c: 35, cop_curve: { type: 'fixed' } }];
+  const r = chStage.simulate({ Q_kw: 895, chillerType: 'air_cooled', t_chws_c: 12, t_cewt_c: 46, w: { db: 46, wb: 28 }, devices: dev });
+  assert.strictEqual(r.diag.staging.summary.n_running, 2, 'stages 2nd chiller on at 46C DB derate');
+  assert.strictEqual(r.deficitKw, 0, 'zero deficit with 2nd chiller running');
+  const rOver = chStage.simulate({ Q_kw: 3000, chillerType: 'air_cooled', t_chws_c: 12, t_cewt_c: 46, w: { db: 46, wb: 28 }, devices: dev });
+  assert(Math.abs(rOver.rejectToSinkKw - (rOver.Q_removed_kw + rOver.compressorKw)) < 1e-6, 'rejectToSinkKw uses removed heat + compressor power');
+});
+
+test('V12.2-C7 water_chiller operatingPoint reads water_cooled_chiller COP and heatRemovedKw deducts deficit', () => {
+  const ctxC = freshCtx();
+  const arch = ctxC.CoolingArchRegistry.get('water_chiller');
+  const op = arch.operatingPoint(
+    { fwsSupplyC: 40, fwsReturnC: 55, sizing: [{ key: 'water_cooled_chiller', selectedModel: 'M1', catalog: [{ model: 'M1', cop: 7.2 }] }] },
+    { db: 35, wb: 28 }, {}, { withChiller: true, qKw: 1500 }
+  );
+  assert.strictEqual(op.isFallbackCop, false);
+  assert.strictEqual(op.chillerCop, 7.2);
+  const sim = arch.simulateHour({ Q_kw: 5000, sys: { fwsSupplyC: 40, fwsReturnC: 55 }, w: { db: 35, wb: 28 }, equip: { water_cooled_chiller: [{ cooling_capacity_kw: 500, cop_design: 5.5, qty_running: 1, qty_total: 2, chiller_type: 'water_cooled', cop_curve: { type: 'fixed' } }] } });
+  assert(sim.deficitKw > 0 && Math.abs(sim.heatRemovedKw - (5000 - sim.deficitKw)) < 1e-6, 'heatRemovedKw must deduct deficitKw');
+});
+
+test('V12.2-C8 fwSystemMwh includes air-loop pump energy', () => {
+  const ctxC = freshCtx();
+  const S = ctxC.AppStore;
+  S.calculate();
+  const du0 = S.state.results.byDu[0];
+  const expected = Math.round(((du0.cduKwh.unit + du0.cduKwh.pump + du0.cduKwh.heatRej + du0.cduKwh.chiller) / 1000) + du0.fwSystemMwh);
+  const totalCool = Math.round((S.state.results.overall.breakdownKwh.cduPump + S.state.results.overall.breakdownKwh.crahFan + S.state.results.overall.breakdownKwh.heatRejection + S.state.results.overall.breakdownKwh.chiller) / 1000);
+  // 單 DU + CorePOD 情境：僅檢查 byDu[0] 的 cduSystemMwh + fwSystemMwh 涵蓋該 DU 泵電耗
+  assert(du0.fwSystemMwh >= Math.round((du0.crahFanMwh || 0) + (du0.chillerMwh || 0) - du0.cduSystemMwh), 'fwSystemMwh sane');
+  const duSum = du0.cduSystemMwh + du0.fwSystemMwh;
+  assert(duSum >= Math.round(du0.cduPumpMwh + du0.crahFanMwh + du0.heatRejectionMwh + du0.chillerMwh) - 2, `cduSystemMwh+fwSystemMwh (${duSum}) should match DU cooling MWh`);
+  assert(totalCool > 0 && expected > 0);
+});
+
+test('V12.2-C9 adiabatic tower marks wet spray as partial and respects 0% saturation efficiency', () => {
+  const ctxC = freshCtx();
+  const at = ctxC.CoolingArchRegistry.get('adiabatic_tower');
+  const opWet = at.operatingPoint({ fwsSupplyC: 40, fwsReturnC: 55, dryCoolerApproachC: 5, hasPhe: true, pheApproachC: 2, adiabaticSaturationEfficiencyPct: 85 }, { db: 36, wb: 26 });
+  const simWet = at.simulateHour({ Q_kw: 1000, sys: { fwsSupplyC: 40, fwsReturnC: 55, dryCoolerApproachC: 5, hasPhe: true, pheApproachC: 2, adiabaticSaturationEfficiencyPct: 85 }, w: { db: 36, wb: 26 }, equip: {} });
+  assert.strictEqual(opWet.mode, 'partial');
+  assert.strictEqual(simWet.mode, 'partial');
+  const simZero = at.simulateHour({ Q_kw: 1000, sys: { fwsSupplyC: 40, fwsReturnC: 55, dryCoolerApproachC: 5, hasPhe: true, pheApproachC: 2, adiabaticSaturationEfficiencyPct: 0 }, w: { db: 36, wb: 26 }, equip: {} });
+  assert.strictEqual(simZero.waterM3, 0, '0% saturation efficiency must not spray water');
+});
+
+test('V12.2-C10 closed tower default approach is 5.0C and chw_primary_pump runs constant-speed with chiller', () => {
+  const ctxC = freshCtx();
+  const ct = ctxC.CoolingArchRegistry.get('cooling_tower_hx');
+  const op = ct.operatingPoint({ fwsSupplyC: 35, fwsReturnC: 45, hasPhe: false }, { db: 35, wb: 29.5 });
+  const sim = ct.simulateHour({ Q_kw: 1000, t_supply_c: 35, t_return_c: 45, sys: { fwsSupplyC: 35, fwsReturnC: 45, hasPhe: false }, w: { db: 35, wb: 29.5 }, equip: {} });
+  assert.strictEqual(op.mode, sim.mode, 'operatingPoint and simulateHour agree on default 5.0C approach');
+  assert.strictEqual(sim.deficitKw, 0);
+  const S = ctxC.AppStore;
+  const mockSys = { hydraulics: { pumps: [{ key: 'chw_primary_pump', q_kw: 1000, power_kw: 10, operation: 'mechanical', constantSpeed: true }] } };
+  assert.strictEqual(S.mechPumpKw(mockSys, 0), 0, 'primary pump off when chiller off');
+  assert.strictEqual(S.mechPumpKw(mockSys, 200), 10, 'primary pump runs constant 100% power when chiller on');
+});
+
 console.log(`\n${passCount} passed, ${failCount} failed, ${skipCount} skipped`);
 process.exit(failCount > 0 ? 1 : 0);
 

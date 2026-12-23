@@ -262,7 +262,7 @@ const ChillerEngine = {
    * @param {Array}  chillers  - Chiller array [{cooling_capacity_kw, qty_running, cop_design, ...}]
    * @returns {{ staged: Array, summary: { n_running, n_standby, avg_plr, lead_chiller } }}
    */
-  calcLeadLagStaging(Q_load_kw, chillers) {
+  calcLeadLagStaging(Q_load_kw, chillers, T_chws, T_cewt, db_c) {
     if (!chillers?.length || Q_load_kw <= 0) {
       return { staged: chillers ?? [], summary: { n_running: 0, n_standby: 0, avg_plr: 0, lead_chiller: null } };
     }
@@ -272,12 +272,19 @@ const ChillerEngine = {
     let remaining = Q_load_kw;
     let n_running_total = 0, n_standby_total = 0;
     let lead_chiller = null;
+    const useDerate = (T_chws !== undefined && T_chws !== null);
+    const effCapOf = (ch) => {
+      const nom = ch.cooling_capacity_kw ?? 0;
+      if (!useDerate || nom <= 0) return nom;
+      const d = this.deratedCapacityKW(ch, T_chws, T_cewt, db_c);
+      return (d && d.derated_kw > 0) ? d.derated_kw : nom;
+    };
 
     // Sort lead → lag: highest cop_design first for energy efficiency
     const sorted = [...chillers].sort((a, b) => (b.cop_design ?? 5.0) - (a.cop_design ?? 5.0));
 
     for (const ch of sorted) {
-      const unit_cap  = ch.cooling_capacity_kw ?? 0;
+      const unit_cap  = effCapOf(ch);
       const qty_avail = ch.qty_running ?? ch.qty_total ?? 1;
       const qty_total = ch.qty_total ?? qty_avail;
 
@@ -287,7 +294,7 @@ const ChillerEngine = {
       if (remaining <= 0) {
         qty_staged = 0;
       } else {
-        // Stage minimum units so no single unit exceeds PLR_STAGE_ON
+        // Stage minimum units so no single unit exceeds PLR_STAGE_ON (based on derated capacity when operating point provided)
         const n_needed = Math.ceil(remaining / (unit_cap * PLR_STAGE_ON));
         qty_staged = Math.max(1, Math.min(qty_avail, n_needed));
       }
@@ -302,7 +309,7 @@ const ChillerEngine = {
     }
 
     const total_staged_cap = staged.reduce((s, ch) =>
-      s + (ch.qty_running ?? 0) * (ch.cooling_capacity_kw ?? 0), 0);
+      s + (ch.qty_running ?? 0) * effCapOf(ch), 0);
     const avg_plr = total_staged_cap > 0 ? Math.min(1.0, Q_load_kw / total_staged_cap) : 0;
 
     return {

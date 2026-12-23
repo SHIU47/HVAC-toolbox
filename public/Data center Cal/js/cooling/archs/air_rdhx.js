@@ -65,7 +65,7 @@
                 defaultUnitCapKw: 60,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
-                    const minUnits = Math.max(1, Math.ceil(reqKw / 60));
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 60)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
                 }
             },
@@ -80,7 +80,7 @@
                 defaultUnitCapKw: 300,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
-                    const minUnits = Math.max(1, Math.ceil(reqKw / 300));
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 300)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
                 },
                 derate: (curItem, ctx) => {
@@ -113,12 +113,37 @@
             root.CoolingArchHelpers.pumpEquipment('chw_primary_pump', 'Primary CHW Pump 一次冰水泵（冰機定流量）', (sys) => root.CoolingArchHelpers.usesPrimarySecondary(sys))
         ],
 
+        // V12.2 C5：與 air_air_cooled_chiller.js 一致，僅內建水側自然冷卻盤管的機型（如 XCAF）才啟用 FC 盤管
+        hasIntegratedFcCoil(sys, equip) {
+            if (sys?.hasFcCoil === true) return true;
+            if (sys?.hasFcCoil === false) return false;
+            const item = (sys?.sizing || []).find(s => s.key === 'air_cooled_chiller');
+            const catEntry = item ? (item.catalog || []).find(c => c.model === item.selectedModel) : null;
+            const text = [item?.selectedModel, catEntry?.category, equip?.air_cooled_chiller?.[0]?.model, equip?.air_cooled_chiller?.[0]?.category]
+                .filter(Boolean).join(' ');
+            return /XCAF|Free-?Cool|Economizer|自然冷卻/i.test(text);
+        },
+
         operatingPoint(sys, w, equip) {
             const db_c = (typeof w === 'number') ? w : (w?.db ?? 25.0);
             const chwSupplyC = sys?.chwSupplyC ?? 12.0;
             const chwReturnC = sys?.chwReturnC ?? 18.0;
             const fcApproach = (typeof root.A === 'function') ? root.A('air_chiller_fc_coil_approach_c') : 4.0;
             const tAvail = db_c + fcApproach;
+            if (!this.hasIntegratedFcCoil(sys, equip)) {
+                return {
+                    fc_fraction: 0.0,
+                    chiller_fraction: 1.0,
+                    mode: 'mechanical',
+                    hasFcCoil: false,
+                    tAvail,
+                    chwSupplyC,
+                    chwReturnC,
+                    chwPre: chwReturnC,
+                    temps: { chwSup: chwSupplyC, chwRet: chwReturnC, chwPre: chwReturnC, coilAvail: tAvail, tAvail },
+                    thresholds: { basis: 'db', full: null, mech: null }
+                };
+            }
             const eco = (typeof root.FreeCoolingEngine?.calcSeriesEconomizer === 'function')
                 ? root.FreeCoolingEngine.calcSeriesEconomizer(tAvail, chwSupplyC, chwReturnC)
                 : { fc_fraction: (tAvail <= chwSupplyC ? 1.0 : 0.0), chiller_fraction: (tAvail <= chwSupplyC ? 0.0 : 1.0), mode: (tAvail <= chwSupplyC ? 'FULL_FC' : 'MECH') };
@@ -133,6 +158,7 @@
             return {
                 ...eco,
                 mode,
+                hasFcCoil: true,
                 tAvail,
                 chwSupplyC,
                 chwReturnC,
@@ -312,7 +338,7 @@
                 });
                 compressorKw = chRes.compressorKw;
                 deficitKw = chRes.deficitKw || 0;
-                fanKw += (Q_mech / 500) * 8.0;
+                // V12.2 C5：AHRI 氣冷冰機 COP 已含冷凝風扇耗電，不再重複加收 (Q_mech / 500) * 8.0
             }
 
             return {

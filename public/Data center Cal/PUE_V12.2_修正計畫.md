@@ -295,7 +295,7 @@
 | Phase | 狀態 | Commit | unit_checks | 回歸基準檔 | 備註 |
 |:--|:--:|:--|:--|:--|:--|
 | 計畫撰寫 | ☑ 完成 | （待確認） | 317 / 0（V12.1 基準） | `baseline_after_V12_1.json` | 2026-12-23 建立 |
-| Phase 1（P0 緊急修復） | ☑ 完成 | （本次 commit） | 321 / 0 | `baseline_after_V12_1.json`（僅 C2 預期 28 組 `corepod_01.cdu.trim_chiller: 50 → 0`，PUE／WUE 零變動） | 2026-12-23 完成 C1/C2/U-P0-1~6 |
-| Phase 2（工程 P1 修正） | ☐ 待開工 | — | — | `baseline_after_V12_2.json`（新建） | 已拍板問題 1→B |
+| Phase 1（P0 緊急修復） | ☑ 完成 | `a3ebd16` | 321 / 0 | `baseline_after_V12_1.json`（僅 C2 預期 28 組 `corepod_01.cdu.trim_chiller: 50 → 0`，PUE／WUE 零變動） | 2026-12-23 完成 C1/C2/U-P0-1~6 |
+| Phase 2（工程 P1 修正） | ☑ 完成 | （本次 commit） | 329 / 0 | `baseline_after_V12_2.json`（新建；相較 V12.1 基準共 64 組差異，皆來自 C2/C3/C5/C10） | 2026-12-23 完成 C3–C10；問題 1→B；泰國三案總 PUE/WUE 不變、熱/能/分攤平衡全 true |
 | Phase 3（UI/UX P1 修繕） | ☐ 待開工 | — | — | `baseline_after_V12_2.json`（預期 0 差異） | 已拍板問題 2→B |
 | Phase 4（P2 體驗打磨） | ⏸ 暫緩 | — | — | `baseline_after_V12_2.json` | 已拍板問題 3→A（另開） |
