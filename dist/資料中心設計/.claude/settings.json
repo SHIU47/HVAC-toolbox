@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__plugin_claude-mem_mcp-search__smart_outline",
+      "Bash(find \"/c/Users/30468/AppData/Local/electron-builder/Cache/electron\" -maxdepth 2 2>&1)",
+      "Read(//c/Users/30468/AppData/Local/electron-builder/Cache/**)",
+      "Bash(find \"/c/Users/30468/AppData/Local/electron-builder/Cache\" -maxdepth 2 2>&1)",
+      "Bash(find \"/c/Users/30468/AppData/Local/electron/Cache\" -maxdepth 2 2>&1)",
+      "Read(//c/Users/30468/AppData/Local/electron/Cache/**)",
+      "Bash(mkdir -p /c/temp/electron_raw)",
+      "Bash(unzip -oq \"/c/Users/30468/AppData/Local/electron/Cache/electron-v31.7.7-win32-x64.zip\")",
+      "Bash(npx asar *)",
+      "Bash(rm -rf /c/temp/ascii_test)",
+      "Bash(mkdir -p /c/temp/ascii_test)",
+      "Bash(cp -r \"/c/Users/30468/Desktop/資料中心設計/release/win-unpacked/\"* /c/temp/ascii_test/)",
+      "Bash(mv /c/temp/ascii_test/資料中心設計平台.exe /c/temp/ascii_test/DCApp.exe)",
+      "Bash(rm -f /c/temp/minimal_trace.log)",
+      "Bash(cp -r /c/temp/electron_raw/* /c/temp/ascii_test_minimal_base/)",
+      "Bash(mkdir -p /c/temp/minimal_run)",
+      "Bash(cp -r /c/temp/electron_raw/* /c/temp/minimal_run/)",
+      "Bash(mkdir -p /c/temp/minimal_run/resources/app)",
+      "Bash(taskkill //F //IM \"資料中心設計平台.exe\")",
+      "Bash(taskkill //F //IM \"DCApp.exe\")",
+      "Bash(taskkill //F //IM \"MiniApp.exe\")",
+      "Bash(rm -rf /c/temp/ascii_test /c/temp/minimal_run /c/temp/minimal_test /c/temp/electron_raw /c/temp/asar_extracted /c/temp/*.log)",
+      "Bash(rm -f pkg_test.js pkg_test2.js)",
+      "Bash(mv win-unpacked *)",
+      "Bash(powershell -Command \"Compress-Archive -Path '資料中心設計平台' -DestinationPath '資料中心設計平台-Windows.zip' -Force\")",
+      "Bash(node --check layout2d.js)",
+      "Bash(npm start *)",
+      "Bash(node node_modules/electron/install.js)",
+      "Bash(node tools/bundle.js)",
+      "Bash(node standalone_server.js)",
+      "Bash(curl -s -o /dev/null -w \"style.css: %{http_code} %{content_type}\\\\n\" http://localhost:8791/style.css)",
+      "Bash(curl -s -o /dev/null -w \"index.html: %{http_code} %{content_type}\\\\n\" http://localhost:8791/index.html)",
+      "Bash(start \"\" \"index.html\")",
+      "Bash(node --check project.js)",
+      "Bash(node --check templates.js)"
+    ]
+  }
+}

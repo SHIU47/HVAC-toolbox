@@ -1,0 +1,1412 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<script>
+function _0x34b6(){var _0x27f745=['contextmenu','2756110fskIXG','F12','ctrlKey','stopPropagation','930381FMQwXR','18ZkxYvF','addEventListener','100UYqboA','preventDefault','2872611ObcRVT','3336354MYfrfE','key','includes','45331620dbCMtY','keydown','7342528FFmHtt','52359PzXMss','40ehNZlk'];_0x34b6=function(){return _0x27f745;};return _0x34b6();}function _0x3d60(_0xfc5622,_0x2129bc){_0xfc5622=_0xfc5622-0x193;var _0x34b663=_0x34b6();var _0x3d602a=_0x34b663[_0xfc5622];return _0x3d602a;}(function(_0x58da77,_0x4876d1){var _0x1f8530={_0x2e6327:0x1a1,_0x2cb39a:0x19d,_0x2e4834:0x19b,_0x315fcc:0x194,_0x13d3e4:0x197},_0x14e4a7=_0x3d60,_0x164a4b=_0x58da77();while(!![]){try{var _0x9b21b4=-parseInt(_0x14e4a7(_0x1f8530._0x2e6327))/0x1+-parseInt(_0x14e4a7(0x1a4))/0x2*(parseInt(_0x14e4a7(0x19a))/0x3)+parseInt(_0x14e4a7(0x199))/0x4+-parseInt(_0x14e4a7(_0x1f8530._0x2cb39a))/0x5+parseInt(_0x14e4a7(0x1a2))/0x6*(-parseInt(_0x14e4a7(0x193))/0x7)+parseInt(_0x14e4a7(_0x1f8530._0x2e4834))/0x8*(-parseInt(_0x14e4a7(_0x1f8530._0x315fcc))/0x9)+parseInt(_0x14e4a7(_0x1f8530._0x13d3e4))/0xa;if(_0x9b21b4===_0x4876d1)break;else _0x164a4b['push'](_0x164a4b['shift']());}catch(_0x4c1d84){_0x164a4b['push'](_0x164a4b['shift']());}}}(_0x34b6,0xe3064),(function(){var _0x549d71={_0x43664d:0x1a3},_0xdeab20={_0xf07e88:0x195,_0x18d645:0x19e,_0x376bfb:0x19f,_0x568a6d:0x196,_0x46da4c:0x1a0},_0x3c99a8=_0x3d60;document[_0x3c99a8(_0x549d71._0x43664d)](_0x3c99a8(0x19c),function(_0x2e8e5d){var _0x3e08b8=_0x3c99a8;_0x2e8e5d[_0x3e08b8(0x1a5)]();}),document[_0x3c99a8(0x1a3)](_0x3c99a8(0x198),function(_0x975e8b){var _0x27de73=_0x3c99a8;if(_0x975e8b[_0x27de73(_0xdeab20._0xf07e88)]===_0x27de73(_0xdeab20._0x18d645)||_0x975e8b['ctrlKey']&&_0x975e8b['shiftKey']&&['i','I','j','J','c','C','k','K']['includes'](_0x975e8b['key'])||_0x975e8b[_0x27de73(_0xdeab20._0x376bfb)]&&['u','U','s','S'][_0x27de73(_0xdeab20._0x568a6d)](_0x975e8b[_0x27de73(0x195)]))return _0x975e8b[_0x27de73(0x1a5)](),_0x975e8b[_0x27de73(_0xdeab20._0x46da4c)](),![];});}()));
+</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cleanroom Master Pro v10 — 無塵室熱流動力計算軟體</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/preview.css">
+</head>
+<body>
+
+  
+  <header class="app-header">
+    <div class="brand-section">
+      <div class="brand-title-wrap">
+        <div class="brand-logo-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="3.5" width="17" height="17" rx="1"/><path d="M3.5 8h17M7 8v12.5M10.5 8v12.5M14 8v12.5M17.5 8v12.5" stroke-width="1"/></svg>
+        </div>
+        <span class="brand-title">Cleanroom Master</span>
+        <span class="brand-ver">PRO · v10</span>
+      </div>
+
+      
+      <div class="title-block-pill" onclick="openMetaModal()" title="編輯專案標頭 (Title Block)" role="button" tabindex="0" onkeydown="if(event.key==='Enter')openMetaModal()">
+        <span><span class="tb-cap">Project</span><span id="disp_meta_name">半導體 12 吋晶圓廠建廠工程 (Fab P1)</span></span>
+        <span><span class="tb-cap">Doc</span><span id="disp_meta_docno">CR-CALC-001</span></span>
+        <span><span id="disp_meta_rev">Rev B</span></span>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <div class="unit-toggle-pill" onclick="toggleUnitSystem()" title="切換單位制 (SI / IP)" role="button" tabindex="0">
+        <span id="unit_pill_si" class="unit-pill-opt active">SI</span>
+        <span>/</span>
+        <span id="unit_pill_ip" class="unit-pill-opt">IP</span>
+      </div>
+      <button onclick="toggleLang()" class="btn btn-outline" title="中英雙語切換" style="width:40px; padding:0;">
+        <span id="langBtnText" class="mono" style="font-size:11px;">EN</span>
+      </button>
+
+      <span class="hdr-sep"></span>
+
+      <button id="btnUndo" onclick="undo()" class="btn btn-icon" title="復原 (Ctrl+Z)" aria-label="復原" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+      </button>
+      <button id="btnRedo" onclick="redo()" class="btn btn-icon" title="重做 (Ctrl+Y)" aria-label="重做" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+      </button>
+
+      <span class="hdr-sep"></span>
+
+      <div class="file-menu-wrap" id="fileMenuWrap">
+        <button type="button" onclick="toggleFileMenu(event)" class="btn btn-outline" aria-haspopup="true" aria-expanded="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span class="hdr-label">專案檔案</span>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div id="fileMenuPopover" class="file-menu-popover" role="menu">
+          <label class="file-menu-item" role="menuitem">
+            <span class="fm-l">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span data-i18n="head.load">載入專案 (.json / .html)</span>
+            </span>
+            <input type="file" style="display:none;" accept=".html,.json" onchange="importProject(event); closeFileMenu();">
+          </label>
+          <button type="button" class="file-menu-item" role="menuitem" onclick="exportProjectJSON(); closeFileMenu();">
+            <span class="fm-l">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/></svg>
+              <span>匯出 JSON 備份</span>
+            </span>
+            <kbd>Ctrl+S</kbd>
+          </button>
+          <div class="file-menu-sep"></div>
+          <button type="button" class="file-menu-item" role="menuitem" onclick="printCalculationBook(); closeFileMenu();">
+            <span class="fm-l">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="1.5"/><path d="M6 14h12v7H6z"/></svg>
+              <span>列印 A4 計算書 / PDF</span>
+            </span>
+            <kbd>Ctrl+P</kbd>
+          </button>
+        </div>
+      </div>
+
+      <button onclick="exportExcel()" class="btn btn-accent-outline" title="匯出工程計算書 Excel（藍字輸入 / 黑字計算 / 公式文字）">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>
+        <span class="hdr-label">匯出 Excel</span>
+      </button>
+      <button onclick="openSaveHtmlModal()" class="btn btn-primary" title="另存獨立 HTML 計算書（需密碼）">
+        <span data-i18n="head.save">另存 HTML</span>
+      </button>
+    </div>
+  </header>
+
+  
+  <div class="app-layout">
+
+    
+    <aside class="app-left-rail" id="appLeftRail">
+      <div class="rail-shell">
+        <div class="rail-header">
+          <div class="rail-header-title" style="align-items:center;">
+            <span class="rail-title" data-i18n="side.roomList">房間清單</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:2px;">
+            <div class="rail-header-extra" style="align-items:center; gap:2px;">
+              <button onclick="copyRoom()" class="btn btn-ghost btn-sm btn-icon" title="複製目前房間 (Ctrl+D)" aria-label="複製目前房間">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="1.5"/><path d="M16 8V4.5A1.5 1.5 0 0 0 14.5 3h-10A1.5 1.5 0 0 0 3 4.5v10A1.5 1.5 0 0 0 4.5 16H8"/></svg>
+              </button>
+              <button onclick="addRoom()" class="btn btn-ghost btn-sm btn-icon" title="新增房間" aria-label="新增房間">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+            <button type="button" id="btnToggleRail" onclick="toggleLeftRail()" class="btn btn-ghost btn-sm btn-icon" title="釘選固定 / 滑鼠移入自動展開" aria-label="釘選或自動展開房間清單" aria-pressed="false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="search-box">
+          <input type="text" id="roomSearchInput" class="search-input" placeholder="搜尋房間或分區" oninput="filterRooms(this.value)">
+        </div>
+        <div class="room-tree-list" id="roomList"></div>
+        <div class="rail-mini-list" id="railMiniList" aria-label="房間快速切換"></div>
+      </div>
+    </aside>
+
+    
+    <main class="app-center-col">
+      <nav class="nav-tabs-bar">
+        <div class="nav-tab-item active" id="tab_room" onclick="switchTab('room')" data-i18n="tab.room">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 9h18M9 21V9"/></svg>
+          <span>房間設計</span>
+        </div>
+        <div class="nav-tab-item" id="tab_summary" onclick="switchTab('summary')" data-i18n="tab.summary">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>
+          <span>全廠匯總</span>
+        </div>
+        <div class="nav-tab-item" id="tab_basis" onclick="switchTab('basis')" data-i18n="tab.basis">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+          <span>設計基準</span>
+        </div>
+        <div class="nav-tab-item" id="tab_checks" onclick="switchTab('checks')" data-i18n="tab.checks">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/></svg>
+          <span>檢核總表</span>
+        </div>
+        <div class="nav-tab-item" id="tab_psychro" onclick="switchTab('psychro')" data-i18n="tab.psychro">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg>
+          <span>露點分析</span>
+        </div>
+        <div class="nav-tab-item" id="tab_report" onclick="switchTab('report')" data-i18n="tab.report">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>
+          <span>計算書</span>
+        </div>
+      </nav>
+
+      
+      <div id="panel_room">
+        <div class="room-head">
+          <div class="room-head-main">
+            <input type="text" id="aRoomName" class="room-name-input" placeholder="輸入房間名稱" oninput="upd('name', this.value)" aria-label="房間名稱">
+            <div class="room-head-meta">
+              <input type="text" id="aGroup" class="group-input" list="groupList" placeholder="分區" title="分區 / 樓層（左側清單依此分組）" onchange="upd('group', this.value.trim())" aria-label="分區">
+              <datalist id="groupList"></datalist>
+              <select id="aIsoGrade" class="sheet-select" onchange="upd('isoGrade', this.value)" aria-label="潔淨度等級">
+                <option value="1">ISO 1 · 14644-1</option>
+                <option value="2">ISO 2 · 14644-1</option>
+                <option value="3">ISO 3 · Class 1</option>
+                <option value="4">ISO 4 · Class 10</option>
+                <option value="5">ISO 5 · Class 100</option>
+                <option value="6">ISO 6 · Class 1,000</option>
+                <option value="7">ISO 7 · Class 10,000</option>
+                <option value="8">ISO 8 · Class 100,000</option>
+                <option value="9">ISO 9 · 支援潔淨區</option>
+                <option value="custom">自訂等級</option>
+              </select>
+              <select id="aFlowRegime" class="sheet-select" onchange="upd('flowRegime', this.value)" aria-label="氣流型態">
+                <option value="UDF">UDF 單向流</option>
+                <option value="NUDF">NUDF 非單向流</option>
+              </select>
+              <span id="recSlot_regime" class="rec-slot"></span>
+            </div>
+          </div>
+          <div class="room-head-actions">
+            <span id="recSummary" class="rec-summary"></span>
+            <button id="btnApplyAllRecs" onclick="applyAllRoomRecs()" class="btn btn-primary btn-sm" title="依序套用全部建議（Ctrl+Z 可復原）">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+              <span>全部套用推薦</span>
+            </button>
+            <button onclick="openDelModal()" class="btn btn-danger-ghost btn-sm btn-icon" title="刪除此房間" aria-label="刪除此房間">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12.5A1.5 1.5 0 0 0 7.5 21h9a1.5 1.5 0 0 0 1.5-1.5L19 7M9 7V4h6v3"/></svg>
+            </button>
+          </div>
+        </div>
+
+        
+        <div id="crmKpiRibbon" class="crm-kpi-ribbon">
+          <button type="button" class="crm-kpi-tile" style="--kpi-accent:#2563EB;" onclick="openTrace('ffuTotalFlow')">
+            <div class="crm-kpi-head"><span>循環總風量</span><span class="crm-kpi-tag">FFU · ƒ</span></div>
+            <div class="crm-kpi-main"><span id="kpi_top_flow" class="crm-kpi-val">—</span><span class="crm-kpi-unit" data-unit="airflow">CMH</span></div>
+            <div class="crm-kpi-sub">換氣次數 <b id="kpi_top_ach">—</b> 1/h</div>
+          </button>
+          <button type="button" class="crm-kpi-tile" style="--kpi-accent:#0EA5E9;" onclick="openTrace('dtCoil')">
+            <div class="crm-kpi-head"><span>總顯熱 / 乾盤管</span><span class="crm-kpi-tag">DCC · ƒ</span></div>
+            <div class="crm-kpi-main"><span id="kpi_top_heat" class="crm-kpi-val">—</span><span class="crm-kpi-unit" data-unit="heat">kW</span></div>
+            <div class="crm-kpi-sub">盤管能力 <b id="kpi_top_rt">—</b> RT</div>
+          </button>
+          <button type="button" class="crm-kpi-tile" style="--kpi-accent:#10B981;" onclick="openTrace('mauNet')">
+            <div class="crm-kpi-head"><span>MAU 淨新風量</span><span class="crm-kpi-tag">OA · ƒ</span></div>
+            <div class="crm-kpi-main"><span id="kpi_top_mau" class="crm-kpi-val">—</span><span class="crm-kpi-unit" data-unit="airflow">CMH</span></div>
+            <div class="crm-kpi-sub">新風冷量 <b id="kpi_top_mau_rt">—</b> RT</div>
+          </button>
+          <button type="button" class="crm-kpi-tile" style="--kpi-accent:#06B6D4;" onclick="openTrace('dpMargin')">
+            <div class="crm-kpi-head"><span>露點安全裕度</span><span id="kpi_top_dp_badge" class="badge badge-ok">OK</span></div>
+            <div class="crm-kpi-main"><span id="kpi_top_dp" class="crm-kpi-val">—</span><span class="crm-kpi-unit" data-unit="dt">°C</span></div>
+            <div class="crm-kpi-sub">CHWS 須 &gt; <b id="kpi_top_dp_room">—</b> <span data-unit="temp">°C</span></div>
+          </button>
+        </div>
+
+        <div class="room-work">
+          
+          <div class="room-form">
+            <nav class="form-nav" aria-label="輸入分段">
+              <button onclick="jumpSec('sec_geo')" data-tone="slate">空間</button>
+              <button onclick="jumpSec('sec_env')" data-tone="teal">室內條件</button>
+              <button onclick="jumpSec('sec_heat')" data-tone="amber">熱負荷</button>
+              <button onclick="jumpSec('sec_ffu')" data-tone="blue">FFU</button>
+              <button onclick="jumpSec('sec_ret')" data-tone="orange">回風</button>
+              <button onclick="jumpSec('sec_dcc')" data-tone="cyan">乾盤管</button>
+              <button onclick="jumpSec('sec_mau')" data-tone="green">新風 · 正壓</button>
+              <button onclick="jumpSec('sec_tools')" data-tone="violet">機台</button>
+            </nav>
+
+            <section class="fsec" id="sec_geo" data-tone="slate">
+              <header class="fsec-head"><span class="fsec-no">01</span><span class="fsec-title">空間尺寸</span><span class="fsec-std">ISO 14644-1</span></header>
+              <div class="fgrid">
+                <label class="fld"><span class="fld-lbl">房間面積</span>
+                  <span class="fld-box"><input type="number" id="aArea" class="ei-num" step="1" min="0" onchange="upd('area', fromDisp(this.value, 'area'))"><span class="fld-unit" data-unit="area">m²</span></span></label>
+                <label class="fld"><span class="fld-lbl">天花板淨高</span>
+                  <span class="fld-box"><input type="number" id="aHeight" class="ei-num" step="0.1" min="0" onchange="upd('height', fromDisp(this.value, 'len'))"><span class="fld-unit" data-unit="len">m</span></span></label>
+              </div>
+              <div class="fout">
+                <div class="fo"><span class="fo-l">淨體積</span><b id="res_vol" class="fo-v">—</b><span class="fo-u" data-unit="vol">m³</span><button class="btn-trace" onclick="openTrace('ach')" title="計算追溯">ƒ</button></div>
+              </div>
+            </section>
+
+            <section class="fsec" id="sec_env" data-tone="teal">
+              <header class="fsec-head"><span class="fsec-no">02</span><span class="fsec-title">室內設計條件</span><span class="fsec-std">回風 = 室內狀態點</span></header>
+              <div class="fgrid">
+                <label class="fld"><span class="fld-lbl" id="lbl_tReturn">回風溫度</span>
+                  <span class="fld-box"><input type="number" id="aTempIn" class="ei-num" step="0.1" onchange="upd('env.tReturn', fromDisp(this.value, 'temp'))"><span class="fld-unit" data-unit="temp">°C</span></span></label>
+                <label class="fld"><span class="fld-lbl" id="lbl_rh">相對濕度</span>
+                  <span class="fld-box"><input type="number" id="aRh" class="ei-num" step="1" min="1" max="99" onchange="upd('env.rh', this.value)"><span class="fld-unit">%</span></span></label>
+                <label class="fld"><span class="fld-lbl">溫度公差</span>
+                  <span class="fld-box"><input type="number" id="aTTol" class="ei-num" step="0.1" min="0" onchange="upd('env.tTol', this.value === '' ? '' : fromDisp(this.value, 'dt'))"><span class="fld-unit">± <span data-unit="dt">°C</span></span></span></label>
+                <label class="fld"><span class="fld-lbl">濕度公差</span>
+                  <span class="fld-box"><input type="number" id="aRhTol" class="ei-num" step="1" min="0" max="40" onchange="upd('env.rhTol', this.value)"><span class="fld-unit">± %RH</span></span></label>
+                <label class="fld"><span class="fld-lbl">送風設定溫度</span>
+                  <span class="fld-box"><input type="number" id="aTempOut" class="ei-num" step="0.1" onchange="upd('env.tSupplySet', fromDisp(this.value, 'temp'))"><span class="fld-unit" data-unit="temp">°C</span></span></label>
+              </div>
+              <div class="fout">
+                <div class="fo"><span class="fo-l">室內露點</span><b id="disp_dp" class="fo-v">—</b><span class="fo-u" data-unit="temp">°C</span></div>
+                <div class="fo fo-key"><span class="fo-l">上限露點</span><b id="res_dp_max" class="fo-v">—</b><span class="fo-u" data-unit="temp">°C</span><button class="btn-trace" onclick="openTrace('dpMargin')" title="計算追溯">ƒ</button></div>
+                <div class="fo"><span class="fo-l">含濕量</span><b id="res_w_room" class="fo-v">—</b><span class="fo-u">g/kg</span></div>
+                <div class="fo fo-key"><span class="fo-l">實際送風</span><b id="res_t_supply" class="fo-v">—</b><span class="fo-u" data-unit="temp">°C</span><button class="btn-trace" onclick="openTrace('dtRoom')" title="計算追溯">ƒ</button></div>
+                <div class="fo"><span class="fo-l">室內溫升 ΔT</span><b id="res_dt_room" class="fo-v">—</b><span class="fo-u" data-unit="dt">°C</span></div>
+              </div>
+            </section>
+
+            <section class="fsec" id="sec_heat" data-tone="amber">
+              <header class="fsec-head"><span class="fsec-no">03</span><span class="fsec-title">熱負荷</span><span class="fsec-std">顯熱 → DCC · 潛熱 → MAU</span></header>
+              <div class="layout-ctl">
+                <div class="lc-row"><span class="lc-lbl">計算方式</span>
+                  <div class="seg" role="group" id="heatSeg">
+                    <button type="button" data-v="detail" onclick="upd('heat.mode', 'detail')">詳細計算</button>
+                    <button type="button" data-v="quick" onclick="upd('heat.mode', 'quick')">初估 kW/m²</button>
+                  </div>
+                </div>
+              </div>
+              <div class="fgrid">
+                <label class="fld heat-quick fld-wide"><span class="fld-lbl">單位面積顯熱（含機台・FFU・人員・照明）</span>
+                  <span class="fld-box"><input type="number" id="aQuickDensity" class="ei-num" step="0.05" min="0" onchange="upd('heat.quickDensity', this.value)"><span class="fld-unit">kW/m²</span></span>
+                  <span class="quick-presets" id="quickPresets"></span></label>
+                <label class="fld heat-detail"><span class="fld-lbl">背景熱密度（照明・結構）</span>
+                  <span class="fld-box"><input type="number" id="aUnitHeat" class="ei-num" step="0.01" min="0" onchange="upd('heat.bgDensity', this.value)"><span class="fld-unit">kW/m²</span></span></label>
+                <label class="fld"><span class="fld-lbl">常駐人員</span>
+                  <span class="fld-box"><input type="number" id="aPeopleCount" class="ei-num" step="1" min="0" onchange="upd('people.count', this.value)"><span class="fld-unit">人</span></span></label>
+                <label class="fld"><span class="fld-lbl">製程潛熱（濕製程等）</span>
+                  <span class="fld-box"><input type="number" id="aLatentExtra" class="ei-num" step="0.1" min="0" onchange="upd('heat.latentExtra', this.value)"><span class="fld-unit">kW</span></span></label>
+              </div>
+              <div class="fout">
+                <div class="fo heat-detail"><span class="fo-l">FFU 散熱</span><b id="res_ffuHeat" class="fo-v">—</b><span class="fo-u" data-unit="heat">kW</span><button class="btn-trace" onclick="openTrace('dtRoom')" title="計算追溯">ƒ</button></div>
+                <div class="fo heat-detail"><span class="fo-l">機台入室</span><b id="res_toolHeat" class="fo-v">—</b><span class="fo-u" data-unit="heat">kW</span></div>
+                <div class="fo heat-detail"><span class="fo-l">人員顯熱</span><b id="res_people_heat" class="fo-v">—</b><span class="fo-u" data-unit="heat">kW</span></div>
+                <div class="fo fo-key"><span class="fo-l">總顯熱</span><b id="res_totalHeat" class="fo-v">—</b><span class="fo-u" data-unit="heat">kW</span><button class="btn-trace" onclick="openTrace('dtCoil')" title="計算追溯">ƒ</button></div>
+                <div class="fo"><span class="fo-l">單位面積</span><b id="res_heat_density" class="fo-v">—</b><span class="fo-u">kW/m²</span></div>
+                <div class="fo"><span class="fo-l">總潛熱</span><b id="res_latent" class="fo-v">—</b><span class="fo-u">kW</span></div>
+              </div>
+            </section>
+
+            <section class="fsec" id="sec_ffu" data-tone="blue">
+              <header class="fsec-head"><span class="fsec-no">04</span><span class="fsec-title">FFU 配置</span><span class="fsec-std">ISO 14644-1 / 14644-4</span></header>
+              <div class="fgrid">
+                <label class="fld fld-wide"><span class="fld-lbl">濾網尺寸</span>
+                  <span class="fld-box"><select id="aFfuSpec" class="ei-select" onchange="upd('ffu.size', this.value)">
+                    <option value="1.44">4 × 4 ft · 1200 × 1200 mm</option>
+                    <option value="2.16">6 × 4 ft · 1800 × 1200 mm</option>
+                    <option value="0.72">4 × 2 ft · 1200 × 600 mm</option>
+                    <option value="0.36">2 × 2 ft · 600 × 600 mm</option>
+                  </select></span></label>
+                <label class="fld"><span class="fld-lbl">配置台數</span>
+                  <span class="fld-box"><input type="number" id="aFfuQty" class="ei-num" step="1" min="0" onchange="upd('ffu.qty', this.value)"><span class="fld-unit">台</span></span></label>
+                <label class="fld"><span class="fld-lbl">出風面風速</span>
+                  <span class="fld-box"><input type="number" id="aFfuV" class="ei-num" step="0.01" min="0" onchange="upd('ffu.v', fromDisp(this.value, 'vel'))"><span class="fld-unit" data-unit="vel">m/s</span></span></label>
+                <label class="fld"><span class="fld-lbl">單台功耗</span>
+                  <span class="fld-box"><input type="number" id="aFfuPower" class="ei-num" step="10" min="0" onchange="upd('ffu.power_W', this.value)"><span class="fld-unit">W</span></span></label>
+              </div>
+              <div id="ffuSizingPanel" class="crm-eng-panel"></div>
+              <div class="fout">
+                <div class="fo"><span class="fo-l">覆蓋率</span><b id="res_coverage" class="fo-v">—</b><span class="fo-u">%</span></div>
+                <div class="fo fo-key"><span class="fo-l">換氣次數</span><b id="res_ach" class="fo-v">—</b><span class="fo-u">1/h</span><button class="btn-trace" onclick="openTrace('ach')" title="計算追溯">ƒ</button></div>
+              </div>
+            </section>
+
+            <section class="fsec" id="sec_ret" data-tone="orange">
+              <header class="fsec-head"><span class="fsec-no">05</span><span class="fsec-title">回風路徑</span><span class="fsec-std">開口面風速上限依型式</span></header>
+              <div id="layoutCtl" class="layout-ctl"></div>
+              <div class="fgrid">
+                <label class="fld"><span class="fld-lbl">回風開口淨面積</span>
+                  <span class="fld-box"><input type="number" id="aRetArea" class="ei-num" step="1" min="0" onchange="upd('ret.area', fromDisp(this.value, 'area'))"><span class="fld-unit" data-unit="area">m²</span></span></label>
+              </div>
+              <div class="fout">
+                <div class="fo fo-key"><span class="fo-l">開口面風速</span><b id="res_retFaceV" class="fo-v">—</b><span class="fo-u" data-unit="vel">m/s</span><button class="btn-trace" onclick="openTrace('retFaceV')" title="計算追溯">ƒ</button></div>
+                <div class="fo"><span class="fo-l">上限</span><b id="res_ret_lim" class="fo-v">—</b><span class="fo-u" data-unit="vel">m/s</span></div>
+                <div class="fo"><span class="fo-l">最小開口面積</span><b id="rec_return_area" class="fo-v">—</b><span class="fo-u" data-unit="area">m²</span></div>
+              </div>
+              <div id="retToolsBar" class="crm-eng-panel crm-eng-compact"></div>
+            </section>
+
+            <section class="fsec" id="sec_dcc" data-tone="cyan">
+              <header class="fsec-head"><span class="fsec-no">06</span><span class="fsec-title">乾盤管 DCC</span><span class="fsec-std">ΔT ≤ 4 · App ≥ 3 · 不結露</span></header>
+              <div class="fgrid">
+                <label class="fld" id="fld_chws"><span class="fld-lbl" id="lbl_chws">中溫冰水 CHWS（廠務固定水溫）</span>
+                  <span class="fld-box"><input type="number" id="aChwsTemp" class="ei-num" step="0.5" onchange="upd('env.chws', fromDisp(this.value, 'temp'))"><span class="fld-unit" data-unit="temp">°C</span></span></label>
+                <div class="fld" id="fld_chws_lock_wrap"><span class="fld-lbl">系統供水模式</span><div id="dccChwsLockCtl" class="dcc-chws-lock"></div></div>
+              </div>
+              <div class="fsub">
+                <div class="fsub-head">
+                  <span>盤管模組</span>
+                  <span id="recSlot_dcc" class="rec-slot"></span>
+                  <button onclick="addDCC()" class="btn btn-ghost btn-sm">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                    <span>新增模組</span>
+                  </button>
+                </div>
+                <table class="data-table tool-table dcc-table">
+                  <thead>
+                    <tr>
+                      <th style="width:150px;">面積 L × W (m)</th>
+                      <th style="width:90px; text-align:center;">面風速 m/s</th>
+                      <th style="width:76px; text-align:center;">數量</th>
+                      <th style="text-align:right;">單組 kW</th>
+                      <th style="text-align:right;">合計 kW</th>
+                      <th style="width:36px;"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="dccBody"></tbody>
+                </table>
+              </div>
+              <div id="dccAirVerifyPanel" class="crm-eng-panel crm-eng-compact" style="margin-top:12px;"></div>
+              <div class="fout" style="margin-top:12px;">
+                <div class="fo fo-key"><span class="fo-l">盤管負荷</span><b id="req_cooling" class="fo-v">—</b><span class="fo-u" data-unit="heat">kW</span><button class="btn-trace" onclick="openTrace('dtCoil')" title="計算追溯">ƒ</button></div>
+                <div class="fo"><span class="fo-l">ΔT coil</span><b id="res_dt_coil" class="fo-v">—</b><span class="fo-u" data-unit="dt">°C</span><button class="btn-trace" onclick="openTrace('dtCoil')" title="計算追溯">ƒ</button></div>
+                <div class="fo"><span class="fo-l">Approach</span><b id="balance_sup" class="fo-v">—</b><span class="fo-u" data-unit="dt">°C</span><button class="btn-trace" onclick="openTrace('approach')" title="計算追溯">ƒ</button></div>
+                <div class="fo"><span class="fo-l">露點裕度</span><b id="res_dp_margin" class="fo-v">—</b><span class="fo-u" data-unit="dt">°C</span><button class="btn-trace" onclick="openTrace('dpMargin')" title="計算追溯">ƒ</button></div>
+                <div class="fo"><span class="fo-l">冰水流量</span><b id="disp_chw_flow" class="fo-v">—</b><span class="fo-u" data-unit="flow">LPM</span><button class="btn-trace" onclick="openTrace('chwFlow')" title="計算追溯">ƒ</button></div>
+              </div>
+            </section>
+
+            <section class="fsec" id="sec_mau" data-tone="green" data-leak="ach">
+              <header class="fsec-head"><span class="fsec-no">07</span><span class="fsec-title">新風與正壓</span><span class="fsec-std">MAU 承擔全部潛熱</span></header>
+              <div class="layout-ctl">
+                <div class="lc-row"><span class="lc-lbl">洩漏估算</span>
+                  <div class="seg" role="group" id="leakSeg">
+                    <button type="button" data-v="ach" onclick="upd('leak.method', 'ach')">換氣次數法</button>
+                    <button type="button" data-v="crack" onclick="upd('leak.method', 'crack')">縫隙法 Q = Cd·A·√(2ΔP/ρ)</button>
+                  </div>
+                </div>
+              </div>
+              <div class="fgrid">
+                <label class="fld leak-ach"><span class="fld-lbl">正壓洩漏換氣</span>
+                  <span class="fld-box"><input type="number" id="aMauTarget" class="ei-num" step="0.1" min="0" onchange="upd('leak.ach', this.value)"><span class="fld-unit">1/h</span></span></label>
+                <label class="fld leak-crack"><span class="fld-lbl">室壓差 ΔP</span>
+                  <span class="fld-box"><input type="number" id="aLeakDp" class="ei-num" step="1" min="0" onchange="upd('leak.dp_Pa', this.value)"><span class="fld-unit">Pa</span></span></label>
+                <label class="fld leak-crack"><span class="fld-lbl">縫隙總面積</span>
+                  <span class="fld-box"><input type="number" id="aLeakArea" class="ei-num" step="0.01" min="0" onchange="upd('leak.area_m2', this.value)"><span class="fld-unit">m²</span></span></label>
+                <label class="fld"><span class="fld-lbl">MAU 送入溫度</span>
+                  <span class="fld-box"><input type="number" id="aMauSupplyT" class="ei-num" step="0.5" onchange="upd('env.mauSupplyT', this.value === '' ? '' : fromDisp(this.value, 'temp'))"><span class="fld-unit" data-unit="temp">°C</span></span></label>
+              </div>
+              <div class="fout">
+                <div class="fo"><span class="fo-l">正壓洩漏</span><b id="res_leak" class="fo-v">—</b><span class="fo-u" data-unit="airflow">CMH</span></div>
+                <div class="fo"><span class="fo-l">機台排氣</span><b id="res_tool_exh" class="fo-v">—</b><span class="fo-u" data-unit="airflow">CMH</span></div>
+                <div class="fo"><span class="fo-l">人員新風</span><b id="res_people_oa" class="fo-v">—</b><span class="fo-u" data-unit="airflow">CMH</span></div>
+                <div class="fo fo-key"><span class="fo-l">MAU 淨新風</span><b id="res_mau_net" class="fo-v">—</b><span class="fo-u" data-unit="airflow">CMH</span><button class="btn-trace" onclick="openTrace('mauNet')" title="計算追溯">ƒ</button></div>
+                <div class="fo"><span class="fo-l">MAU 出風露點需求</span><b id="res_mau_lvdp" class="fo-v">—</b><span class="fo-u" data-unit="temp">°C</span></div>
+                <div class="fo"><span class="fo-l">MAU 盤管</span><b id="res_mau_coil" class="fo-v">—</b><span class="fo-u">RT</span></div>
+                <div class="fo"><span class="fo-l">抵減 DCC</span><b id="res_mau_off" class="fo-v">—</b><span class="fo-u" data-unit="heat">kW</span></div>
+              </div>
+              <div id="mauDetailPanel" class="crm-eng-panel crm-eng-compact"></div>
+            </section>
+          </div>
+
+          
+          <aside class="room-side">
+            <section class="ov-card">
+              <header class="ov-head">
+                <div class="seg seg-sm" role="group" id="viewSeg" aria-label="剖面檢視">
+                  <button type="button" data-v="3d" onclick="setSchematicView('3d')">3D 氣流</button>
+                  <button type="button" data-v="2d" onclick="setSchematicView('2d')">2D 剖面</button>
+                </div>
+                <span class="ov-legend"><i class="lg-sup"></i>送風 <i class="lg-ret"></i>回風 <i class="lg-ink"></i>外氣 / 排氣</span>
+              </header>
+              <div id="roomSchematic" class="ov-schematic"></div>
+              <div id="room3d" class="ov-3d">
+                <div class="v3d-canvas"></div>
+                <div id="v3dInfo" class="v3d-info"></div>
+                <button type="button" id="v3dCut" class="v3d-cut" onclick="toggleCut3D()" title="切換剖切 / 完整外觀">剖切</button>
+                <div class="v3d-hint">拖曳旋轉 · 滾輪縮放 · 右鍵平移</div>
+                <div class="v3d-loading">載入 3D 元件…</div>
+              </div>
+              <div id="roomReadouts" class="ov-readouts"></div>
+            </section>
+            <section class="ov-card">
+              <header class="ov-head"><span class="ov-title">設計符合度</span></header>
+              <div id="roomGauges" class="gauge-list"></div>
+            </section>
+            <section class="ov-card">
+              <header class="ov-head"><span class="ov-title">推薦設計</span></header>
+              <div id="roomRecs" class="rec-list"></div>
+            </section>
+          </aside>
+        </div>
+
+        
+        <section class="fsec fsec-wide" id="sec_tools" data-tone="violet">
+          <header class="fsec-head">
+            <span class="fsec-no">08</span><span class="fsec-title">製程機台與熱分割</span><span class="fsec-std">空氣 / PCW / 排氣</span>
+            <span class="quick-note">初估模式：機台熱量已含在 kW/m²，此表僅排氣量計入</span>
+            <button onclick="addTool()" class="btn btn-sm" style="margin-left:auto;">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              <span>新增機台</span>
+            </button>
+          </header>
+          <div id="toolTableContainer" style="overflow-x:auto;">
+            <table class="data-table tool-table">
+              <thead>
+                <tr>
+                  <th style="min-width:180px;">機台名稱</th>
+                  <th style="width:84px; text-align:center;">發熱 kW</th>
+                  <th style="width:76px; text-align:center;">同時係數</th>
+                  <th style="width:190px;">熱分配 空氣 / PCW / 排氣</th>
+                  <th style="width:200px;">排氣量 CMH · 類別</th>
+                  <th style="width:64px; text-align:center;">數量</th>
+                  <th style="width:130px; text-align:right;">小計</th>
+                  <th style="width:40px;"></th>
+                </tr>
+              </thead>
+              <tbody id="toolTbody"></tbody>
+            </table>
+          </div>
+          <div class="tool-totals">
+            <span>空氣側顯熱<b id="toolTotalHeatAir" class="text-amber-700">0</b>kW</span>
+            <span>PCW 帶走<b id="toolTotalHeatPCW" class="text-blue-700">0</b>kW</span>
+            <span>機台排氣<b id="toolTotalExh" class="text-sky-700">0</b>CMH</span>
+          </div>
+        </section>
+      </div>
+
+      
+      <div id="panel_summary" class="hidden page-panel">
+        <div class="page-head">
+          <div>
+            <h3 class="page-title">全廠系統負載匯總</h3>
+            <p class="page-desc">依區域群組小計循環風量、DCC 冷量、排氣與 MAU 設計新風量。點選列可跳至該房間。</p>
+          </div>
+          <div class="page-meta">MAU 安全係數 <b id="disp_mau_factor">1.20</b></div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>房間 / 區域</th>
+                <th>等級</th>
+                <th>面積 <span data-unit="area">m²</span></th>
+                <th>循環風量 <span data-unit="airflow">CMH</span></th>
+                <th>ACH</th>
+                <th>FFU</th>
+                <th>DCC <span data-unit="heat">kW</span> (<span data-unit="rt">RT</span>)</th>
+                <th>冰水 <span data-unit="flow">LPM</span></th>
+                <th>PCW <span data-unit="heat">kW</span></th>
+                <th>排氣 <span data-unit="airflow">CMH</span></th>
+                <th>洩漏 <span data-unit="airflow">CMH</span></th>
+                <th>人員新風 <span data-unit="airflow">CMH</span></th>
+                <th>MAU 新風 <span data-unit="airflow">CMH</span></th>
+                <th>MAU 冷量 <span data-unit="heat">kW</span></th>
+                <th style="text-align:center;">狀態</th>
+              </tr>
+            </thead>
+            <tbody id="summaryBody"></tbody>
+            <tfoot id="summaryFoot"></tfoot>
+          </table>
+        </div>
+      </div>
+
+      
+      <div id="panel_basis" class="hidden page-panel">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">全場設計基準</h2>
+            <p class="page-desc">全場共用的物性參數、外氣與室內設計條件。個別房間未自訂時自動繼承此處數值。</p>
+          </div>
+          <button onclick="resetBasisDefaults()" class="btn btn-sm">恢復預設基準</button>
+        </div>
+
+        <div class="basis-grid">
+          
+          <div class="basis-card">
+            <div class="basis-card-header">
+              <span>外氣環境與大氣壓 (Ambient & Atmosphere)</span>
+              <span class="badge badge-info">ASHRAE Standard</span>
+            </div>
+            <table class="property-table">
+              <tbody>
+                <tr class="prop-row">
+                  <td class="prop-label">廠區海拔高度 (Altitude Z)</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_altitude" class="ei-num" value="0" step="10" onchange="updBasis('altitude_m', this.value)"></td>
+                  <td class="prop-unit">m</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">大氣壓力 (Atmospheric P)</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_pressure" class="ei-num" value="101.325" step="0.1" onchange="updBasis('pressure_kPa', this.value)"></td>
+                  <td class="prop-unit">kPa</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">大氣壓計算模式</td>
+                  <td class="prop-val-cell" style="text-align:right;">
+                    <label style="font-size:var(--fs-xs); color:var(--text-2); cursor:pointer;">
+                      <input type="checkbox" id="basis_pressure_auto" onchange="updBasis('pressure_auto', this.checked)"> 依海拔自動計算
+                    </label>
+                  </td>
+                  <td class="prop-unit"></td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">外氣夏季設計乾球溫度 (OA DB)</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_oa_db" class="ei-num" placeholder="35.0" step="0.1" onchange="updBasis('oa.db', this.value)"></td>
+                  <td class="prop-unit">°C</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">外氣夏季設計濕球溫度 (OA WB)</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_oa_wb" class="ei-num" placeholder="28.5" step="0.1" onchange="updBasis('oa.wb', this.value)"></td>
+                  <td class="prop-unit">°C</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">外氣相對濕度 (計算值)</td>
+                  <td class="prop-val-cell"><span id="basis_oa_rh" class="calc-val">—</span></td>
+                  <td class="prop-unit">%</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">外氣露點溫度 (計算值)</td>
+                  <td class="prop-val-cell"><span id="basis_oa_dp" class="calc-val">—</span></td>
+                  <td class="prop-unit">°C</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">外氣含濕量 (計算值)</td>
+                  <td class="prop-val-cell"><span id="basis_oa_w" class="calc-val">—</span></td>
+                  <td class="prop-unit">g/kg</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">外氣焓值 (計算值)</td>
+                  <td class="prop-val-cell"><span id="basis_oa_h" class="calc-val">—</span></td>
+                  <td class="prop-unit">kJ/kg</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          
+          <div class="basis-card">
+            <div class="basis-card-header">
+              <span>室內溫濕度設定基準 (Indoor Conditions)</span>
+              <span class="badge badge-info">SEMI Cleanroom</span>
+            </div>
+            <table class="property-table">
+              <tbody>
+                <tr class="prop-row">
+                  <td class="prop-label">全場預設溫度 (Indoor T)</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_room_t" class="ei-num" value="23.0" step="0.5" onchange="updBasis('room.t', this.value)"></td>
+                  <td class="prop-unit">°C</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">溫度控制公差 (T Tolerance)</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_room_ttol" class="ei-num" value="1.0" step="0.1" onchange="updBasis('room.tTol', this.value)"></td>
+                  <td class="prop-unit">±°C</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">全場預設相對濕度 (Indoor RH)</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_room_rh" class="ei-num" value="45" step="1" onchange="updBasis('room.rh', this.value)"></td>
+                  <td class="prop-unit">%</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">濕度控制公差 (RH Tolerance)</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_room_rhtol" class="ei-num" value="5" step="1" onchange="updBasis('room.rhTol', this.value)"></td>
+                  <td class="prop-unit">±%</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">基準室內露點 (計算值)</td>
+                  <td class="prop-val-cell"><span id="basis_room_dp" class="calc-val">10.5</span></td>
+                  <td class="prop-unit">°C</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          
+          <div class="basis-card">
+            <div class="basis-card-header">
+              <span>水系統設計溫差 (Chilled & Process Water)</span>
+              <span class="badge badge-info">Hydronic</span>
+            </div>
+            <table class="property-table">
+              <tbody>
+                <tr class="prop-row">
+                  <td class="prop-label">中溫冰水 (MT CHW) 供水溫度</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_chw_mt_s" class="ei-num" value="13.0" step="0.5" onchange="updBasis('chw.mt.s', this.value)"></td>
+                  <td class="prop-unit">°C</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">中溫冰水 (MT CHW) 回水溫度</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_chw_mt_r" class="ei-num" value="18.0" step="0.5" onchange="updBasis('chw.mt.r', this.value)"></td>
+                  <td class="prop-unit">°C</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">低溫冰水 (LT CHW) 供水溫度</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_chw_lt_s" class="ei-num" value="6.0" step="0.5" onchange="updBasis('chw.lt.s', this.value)"></td>
+                  <td class="prop-unit">°C</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">低溫冰水 (LT CHW) 回水溫度</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_chw_lt_r" class="ei-num" value="12.0" step="0.5" onchange="updBasis('chw.lt.r', this.value)"></td>
+                  <td class="prop-unit">°C</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">機台冷卻水 (PCW) 供水溫度</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_pcw_s" class="ei-num" value="18.0" step="0.5" onchange="updBasis('pcw.s', this.value)"></td>
+                  <td class="prop-unit">°C</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">機台冷卻水 (PCW) 回水溫度</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_pcw_r" class="ei-num" value="23.0" step="0.5" onchange="updBasis('pcw.r', this.value)"></td>
+                  <td class="prop-unit">°C</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          
+          <div class="basis-card">
+            <div class="basis-card-header">
+              <span>空氣物性與 MAU 裕度 (Physical Constants)</span>
+              <span class="badge badge-info">Standard Density</span>
+            </div>
+            <table class="property-table">
+              <tbody>
+                <tr class="prop-row">
+                  <td class="prop-label">空氣標準密度 (ρ)</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_air_rho" class="ei-num" value="1.20" step="0.01" onchange="updBasis('air.rho', this.value)"></td>
+                  <td class="prop-unit">kg/m³</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">空氣定壓比熱 (Cp)</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_air_cp" class="ei-num" value="1.005" step="0.001" onchange="updBasis('air.cp', this.value)"></td>
+                  <td class="prop-unit">kJ/kg·K</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">空氣物理性質計算模式</td>
+                  <td class="prop-val-cell" style="text-align:right;">
+                    <label style="font-size:var(--fs-xs); color:var(--text-2); cursor:pointer;">
+                      <input type="checkbox" id="basis_air_auto" onchange="updBasis('air.auto', this.checked)"> 依溫濕度自動修正
+                    </label>
+                  </td>
+                  <td class="prop-unit"></td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">MAU 外氣設計安全係數</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_mau_safety" class="ei-num" value="1.20" step="0.05" onchange="updBasis('mauSafety', this.value)"></td>
+                  <td class="prop-unit">x 裕度</td>
+                </tr>
+                <tr class="prop-row">
+                  <td class="prop-label">超量設計提醒門檻（FFU / DCC）</td>
+                  <td class="prop-val-cell"><input type="number" id="basis_over_pct" class="ei-num" value="20" step="5" min="0" onchange="updBasis('criteria.overPct', this.value)"></td>
+                  <td class="prop-unit">% 超出需求</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        
+        <div class="basis-card" style="margin-top:14px;">
+          <div class="basis-card-header">
+            <span>ISO 14644-1 潔淨度等級設計指引表 (Cleanroom Design Guidelines)</span>
+            <button onclick="resetIsoGuidelines()" class="btn" style="height:24px; font-size:11px;">恢復標準指引</button>
+          </div>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>潔淨等級</th>
+                <th>典型流型</th>
+                <th>ACH 下限 (1/h)</th>
+                <th>ACH 上限 (1/h)</th>
+                <th>天花覆蓋率下限 (%)</th>
+                <th>UDF 斷面風速 (m/s)</th>
+                <th style="text-align:left;">標準依據出處</th>
+              </tr>
+            </thead>
+            <tbody id="basis_iso_guidelines_body">
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      
+      <div id="panel_checks" class="hidden" style="display:flex; flex-direction:column; min-height:100%;">
+        <div class="checks-toolbar">
+          <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+            <div class="filter-btn-group">
+              <button id="btn_check_filter_all" onclick="setCheckFilter('all')" class="filter-btn active">全部項目</button>
+              <button id="btn_check_filter_warn" onclick="setCheckFilter('warn')" class="filter-btn">僅 WARN / FAIL</button>
+            </div>
+            <select id="checks_room_select" class="sheet-select" style="height:28px; max-width:200px;" onchange="renderChecksTab()" aria-label="房間篩選">
+              <option value="all">所有房間</option>
+            </select>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px;" id="checks_stats_bar"></div>
+        </div>
+
+        <div style="flex:1; padding:16px 24px 28px;">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:150px; text-align:left;">房間</th>
+                  <th style="width:180px; text-align:left;">檢核項目</th>
+                  <th style="width:130px; text-align:right;">計算值</th>
+                  <th style="width:180px; text-align:left;">設計準則</th>
+                  <th style="width:80px; text-align:center;">判定</th>
+                  <th style="text-align:left;">依據標準</th>
+                  <th style="width:48px; text-align:center;"></th>
+                </tr>
+              </thead>
+              <tbody id="checks_table_body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      
+      <div id="panel_report" class="hidden" style="flex:1;">
+        <div class="report-preview-container">
+          <div class="report-preview-toolbar">
+            <div>
+              <div class="page-title" style="font-size:16px;">A4 工程計算書預覽</div>
+              <div class="page-desc" style="margin-top:0;">列印時僅輸出紙張內容</div>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button onclick="renderReportTab()" class="btn btn-sm">重新整理</button>
+              <button onclick="printCalculationBook()" class="btn btn-primary btn-sm">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="1.5"/><path d="M6 14h12v7H6z"/></svg>
+                <span>列印 / 存 PDF</span>
+              </button>
+            </div>
+          </div>
+          <div id="report_preview_content"></div>
+        </div>
+      </div>
+
+      
+      <div id="panel_psychro" class="hidden page-panel">
+        <div class="page-head">
+          <div>
+            <h3 class="page-title">空氣線圖與露點防護 · <span id="psyRoomName"></span></h3>
+            <p class="page-desc">外氣經 MAU 冷卻除濕、回風經 DCC 乾冷卻的完整空氣側過程；CHWS 必須高於室內露點，乾盤管才不會結露。</p>
+          </div>
+        </div>
+        <div class="readout-grid">
+          <div class="readout"><span class="readout-label">乾球溫度 DB</span><span id="psy_t" class="readout-value">0 °C</span></div>
+          <div class="readout"><span class="readout-label">相對濕度 RH</span><span id="psy_rh" class="readout-value">0 %</span></div>
+          <div class="readout"><span class="readout-label">含濕量 W</span><span id="psy_w" class="readout-value">0 g/kg</span></div>
+          <div class="readout"><span class="readout-label">焓值 h</span><span id="psy_h" class="readout-value">0 kJ/kg</span></div>
+          <div class="readout emph"><span class="readout-label">回風露點 T<sub>dp</sub></span><span id="psy_dp" class="readout-value">0 °C</span></div>
+          <div class="readout"><span class="readout-label">上限露點（公差）</span><span id="psy_dp_max" class="readout-value">0 °C</span></div>
+          <div class="readout"><span class="readout-label">冰水進水 CHWS</span><span id="psy_chws" class="readout-value">0 °C</span></div>
+          <div class="readout"><span class="readout-label">露點安全裕度</span><span id="psy_margin" class="readout-value" style="color:var(--ok);">0 °C</span></div>
+        </div>
+        <section class="ov-card pc-card">
+          <header class="ov-head">
+            <span class="ov-title">空氣線圖 Psychrometric Chart</span>
+            <div class="seg seg-sm" role="group" id="psyViewSeg"><button type="button" data-v="full" class="active" onclick="setPsyView('full')">完整線圖</button><button type="button" data-v="zoom" onclick="setPsyView('zoom')">放大室內段</button></div>
+          </header>
+          <div id="psyNote" class="pc-note"></div>
+          <div class="pc-body">
+            <div id="psyChart" class="pc-wrap"></div>
+            <div id="psyTable" class="pc-side"></div>
+          </div>
+        </section>
+      </div>
+
+    </main>
+
+    
+    <aside class="app-right-rail">
+      <div class="rail-section">
+        <div class="rail-sec-title">
+          <span>即時檢核</span>
+          <button onclick="switchTab('checks')" class="btn btn-ghost btn-sm" style="height:22px; padding:0 6px;">總表 →</button>
+        </div>
+        <div class="check-item-row">
+          <div style="display:flex; align-items:center;">
+            <span>換氣次數 ACH</span>
+            <button class="btn-trace" onclick="openTrace('ach')" title="ACH 計算追溯">ƒ</button>
+          </div>
+          <span id="chk_ach" class="badge badge-ok">OK</span>
+        </div>
+        <div class="check-item-row">
+          <div style="display:flex; align-items:center;">
+            <span>UDF 截面風速</span>
+            <button class="btn-trace" onclick="openTrace('udfFaceV')" title="UDF 風速計算追溯">ƒ</button>
+          </div>
+          <span id="chk_udf" class="badge badge-ok">OK</span>
+        </div>
+        <div class="check-item-row">
+          <div style="display:flex; align-items:center;">
+            <span>盤管溫降 ΔT ≤ 4.0 °C</span>
+            <button class="btn-trace" onclick="openTrace('dtCoil')" title="盤管溫降計算追溯">ƒ</button>
+          </div>
+          <span id="chk_dt_coil" class="badge badge-ok">OK</span>
+        </div>
+        <div class="check-item-row">
+          <div style="display:flex; align-items:center;">
+            <span>盤管 Approach ≥ 3.0 °C</span>
+            <button class="btn-trace" onclick="openTrace('approach')" title="Approach 計算追溯">ƒ</button>
+          </div>
+          <span id="chk_approach" class="badge badge-ok">OK</span>
+        </div>
+        <div class="check-item-row">
+          <div style="display:flex; align-items:center;">
+            <span>露點裕度 ≥ 1.5 °C</span>
+            <button class="btn-trace" onclick="openTrace('dpMargin')" title="露點裕度計算追溯">ƒ</button>
+          </div>
+          <span id="chk_dp_margin" class="badge badge-ok">OK</span>
+        </div>
+        <div class="check-item-row">
+          <div style="display:flex; align-items:center;">
+            <span>回風開口風速</span>
+            <button class="btn-trace" onclick="openTrace('retFaceV')" title="回風風速計算追溯">ƒ</button>
+          </div>
+          <span id="chk_ret_face" class="badge badge-ok">OK</span>
+        </div>
+      </div>
+
+      <div class="rail-section">
+        <div class="rail-sec-title"><span>關鍵結果</span></div>
+        <div class="kpi-grid">
+          <div class="kpi-row">
+            <div class="kpi-label"><span>循環總風量</span><button class="btn-trace" onclick="openTrace('ffuTotalFlow')" title="總循環風量計算追溯">ƒ</button></div>
+            <div class="kpi-value"><span id="kpi_tot_flow" class="kpi-row-val">—</span><span class="kpi-unit" data-unit="airflow">CMH</span></div>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi-label"><span>供回風溫差 ΔT</span><button class="btn-trace" onclick="openTrace('dtRoom')" title="室內溫差計算追溯">ƒ</button></div>
+            <div class="kpi-value"><span id="kpi_dt_room" class="kpi-row-val">—</span><span class="kpi-unit" data-unit="dt">°C</span></div>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi-label"><span>乾盤管負荷</span><button class="btn-trace" onclick="openTrace('dtCoil')" title="盤管熱負荷計算追溯">ƒ</button></div>
+            <div class="kpi-value"><span id="kpi_coil_load" class="kpi-row-val">—</span><span class="kpi-unit" data-unit="heat">kW</span></div>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi-label"><span>盤管冷凍噸</span></div>
+            <div class="kpi-value"><span id="kpi_dcc_rt" class="kpi-row-val">—</span><span class="kpi-unit">RT</span></div>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi-label"><span>MAU 新風量</span><button class="btn-trace" onclick="openTrace('mauNet')" title="MAU 新風計算追溯">ƒ</button></div>
+            <div class="kpi-value"><span id="kpi_mau_flow" class="kpi-row-val">—</span><span class="kpi-unit" data-unit="airflow">CMH</span></div>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi-label"><span>MAU 冷卻負荷</span></div>
+            <div class="kpi-value"><span id="kpi_mau_rt" class="kpi-row-val">—</span><span class="kpi-unit">RT</span></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+  </div>
+
+  
+  <footer class="app-status-bar">
+    <div class="sb-group">
+      <span class="sb-item"><strong id="g_rooms">0</strong> 間潔淨室</span>
+      <span class="sb-item"><span id="sb_fail_dot" class="sb-dot"></span><strong id="sb_fail">0</strong> FAIL</span>
+      <span class="sb-item"><span id="sb_warn_dot" class="sb-dot"></span><strong id="sb_warn">0</strong> WARN</span>
+      <span class="sb-item">ASHRAE · ISO 14644</span>
+    </div>
+    <div class="sb-group">
+      <span id="autoSaveStatus">已就緒</span>
+      <span>Schema v10</span>
+    </div>
+  </footer>
+
+  
+  <div id="traceBackdrop" class="modal-overlay" onclick="closeTrace()"></div>
+  <aside id="calcTraceDrawer" class="calc-trace-drawer" aria-label="計算推導追溯">
+    <div class="trace-header">
+      <div class="trace-title">
+        <span id="traceDrawerTitle">Calculation Trace</span>
+      </div>
+      <button onclick="closeTrace()" class="btn btn-ghost btn-icon" aria-label="關閉">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="trace-content">
+      <div class="trace-head">
+        <span id="traceParamSymbol" class="trace-symbol">ΔT_coil</span>
+        <span id="traceParamName" class="trace-name">盤管風側溫降</span>
+        <span id="traceRoomName" class="trace-room">—</span>
+      </div>
+
+      <div class="trace-sec">
+        <div class="trace-sec-lbl">支配公式</div>
+        <div id="traceFormulaBox" class="trace-formula-box">—</div>
+      </div>
+
+      <div class="trace-sec">
+        <div class="trace-sec-lbl">數值代入</div>
+        <div id="traceSubstitutedBox" class="mono" style="font-size:12px; line-height:1.7; color:var(--text); white-space:pre-wrap;">—</div>
+      </div>
+
+      <div class="trace-sec">
+        <div class="trace-sec-lbl">判定準則</div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px;">
+          <span id="traceCritText" class="mono" style="font-size:var(--fs-sm); font-weight:500;">—</span>
+          <span id="traceStatusBadge" class="badge badge-ok">OK</span>
+        </div>
+        <div id="traceNoteText" style="font-size:var(--fs-sm); color:var(--text-2); line-height:1.55;">—</div>
+      </div>
+
+      <div class="trace-sec">
+        <div class="trace-sec-lbl">引用規範</div>
+        <div id="traceBasisText" style="font-size:var(--fs-sm); color:var(--text-2);">—</div>
+      </div>
+
+      <div class="trace-sec">
+        <div class="trace-sec-lbl">其他項目</div>
+        <div id="traceShortcuts" style="display:flex; flex-wrap:wrap; gap:4px;"></div>
+      </div>
+    </div>
+  </aside>
+
+  
+  <div id="metaModal" class="modal-overlay" onclick="if(event.target===this)closeMetaModal()">
+    <div class="modal-box" role="dialog" aria-labelledby="metaModalTitle">
+      <div class="modal-header">
+        <span id="metaModalTitle">專案標頭 Title Block</span>
+        <button onclick="closeMetaModal()" class="btn btn-ghost btn-icon" aria-label="關閉">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div style="grid-column:1/-1;"><label class="field-label" for="metaProjectName">專案名稱</label><input type="text" id="metaProjectName" class="ei-text"></div>
+          <div><label class="field-label" for="metaProjectNo">專案案號</label><input type="text" id="metaProjectNo" class="ei-text"></div>
+          <div><label class="field-label" for="metaClient">業主 / 客戶</label><input type="text" id="metaClient" class="ei-text"></div>
+          <div><label class="field-label" for="metaDocNo">文件編號</label><input type="text" id="metaDocNo" class="ei-text"></div>
+          <div><label class="field-label" for="metaRev">版次</label><input type="text" id="metaRev" class="ei-text"></div>
+          <div><label class="field-label" for="metaEngineer">計算</label><input type="text" id="metaEngineer" class="ei-text"></div>
+          <div><label class="field-label" for="metaChecker">審核</label><input type="text" id="metaChecker" class="ei-text"></div>
+          <div><label class="field-label" for="metaDate">計算日期</label><input type="date" id="metaDate" class="ei-text"></div>
+          <div style="grid-column:1/-1;"><label class="field-label" for="metaNotes">備註</label><textarea id="metaNotes" class="ei-text"></textarea></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button onclick="closeMetaModal()" class="btn">取消</button>
+        <button onclick="saveMetaModal()" class="btn btn-primary">儲存</button>
+      </div>
+    </div>
+  </div>
+
+  
+  <div id="delModal" class="modal-overlay" onclick="if(event.target===this)closeDelModal()">
+    <div class="modal-box" style="width:400px;" role="alertdialog" aria-labelledby="delModalTitle">
+      <div class="modal-header">
+        <span id="delModalTitle">刪除房間</span>
+      </div>
+      <div class="modal-body" style="font-size:var(--fs-base); color:var(--text-2); line-height:1.65;">
+        確定刪除 <strong id="delRoomName" style="color:var(--text);"></strong>？此房間的所有輸入與機台資料將一併移除，可用 Ctrl+Z 復原。
+      </div>
+      <div class="modal-footer">
+        <button onclick="closeDelModal()" class="btn">取消</button>
+        <button onclick="confirmDeleteRoom()" class="btn btn-danger">刪除</button>
+      </div>
+    </div>
+  </div>
+
+  
+  <div id="saveHtmlModal" class="modal-overlay" onclick="if(event.target===this)closeSaveHtmlModal()">
+    <div class="modal-box" style="width:420px;" role="dialog" aria-labelledby="saveHtmlTitle">
+      <div class="modal-header">
+        <span id="saveHtmlTitle">另存 HTML 計算書</span>
+        <button onclick="closeSaveHtmlModal()" class="btn btn-ghost btn-icon" aria-label="關閉">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form class="modal-body" onsubmit="event.preventDefault(); confirmSaveHtml();" autocomplete="off">
+        <p class="save-note">另存的檔案包含完整程式與專案資料，可離線開啟，因此需要授權密碼。</p>
+        <div style="display:grid; gap:14px;">
+          <div><label class="field-label" for="saveHtmlName">檔名</label>
+            <div class="fld-box"><input type="text" id="saveHtmlName" class="ei-text" spellcheck="false"><span class="fld-unit">.html</span></div></div>
+          <div><label class="field-label" for="saveHtmlPwd">授權密碼</label>
+            <input type="password" id="saveHtmlPwd" class="ei-text" inputmode="numeric" autocomplete="new-password" placeholder="輸入密碼"></div>
+          <div id="saveHtmlErr" class="save-err" role="alert" aria-live="assertive"></div>
+        </div>
+        <button type="submit" hidden></button>
+      </form>
+      <div class="modal-footer">
+        <button onclick="closeSaveHtmlModal()" class="btn">取消</button>
+        <button onclick="confirmSaveHtml()" class="btn btn-primary">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <span>驗證並另存</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  
+  <script type="application/json" id="projectData">
+{
+  "schema": 10,
+  "meta": {
+    "projectName": "半導體 12 吋晶圓廠建廠工程 (Fab P1)",
+    "projectNo": "FAB-P1-2026",
+    "docNo": "CR-CALC-001",
+    "rev": "B",
+    "client": "台積先進半導體股份有限公司",
+    "engineer": "HVAC Lead Engineer",
+    "checker": "HVAC Principal",
+    "date": "2026-10-26",
+    "notes": "Cleanroom Master Pro v10 潔淨室熱流與微環境動力計算"
+  },
+  "basis": {
+    "altitude_m": 0,
+    "oa": {
+      "db": 35,
+      "wb": 28.5
+    },
+    "room": {
+      "t": 23,
+      "rh": 45
+    },
+    "chw": {
+      "mt": {
+        "s": 13,
+        "r": 18,
+        "dt": 5
+      },
+      "lt": {
+        "s": 6,
+        "r": 12,
+        "dt": 6
+      }
+    },
+    "pcw": {
+      "s": 18,
+      "r": 23,
+      "dt": 5
+    },
+    "air": {
+      "rho": 1.2,
+      "cp": 1.005,
+      "auto": false
+    },
+    "mauSafety": 1.2,
+    "criteria": {
+      "dpMargin": 1.5,
+      "dtCoilMax": 4,
+      "approachMin": 3,
+      "retVfloor": 1.5,
+      "retVwall": 2.5,
+      "udfV": [
+        0.36,
+        0.54
+      ]
+    },
+    "isoGuideline": {
+      "5": {
+        "achMin": 240,
+        "achMax": 480,
+        "covMin": 80,
+        "source": "ISO 14644-1:2015 / 14644-4",
+        "regime": "UDF"
+      },
+      "6": {
+        "achMin": 70,
+        "achMax": 160,
+        "covMin": 40,
+        "source": "ISO 14644-1:2015 / 14644-4",
+        "regime": "NUDF"
+      },
+      "7": {
+        "achMin": 30,
+        "achMax": 70,
+        "covMin": 15,
+        "source": "ISO 14644-1:2015 / 14644-4",
+        "regime": "NUDF"
+      },
+      "8": {
+        "achMin": 10,
+        "achMax": 25,
+        "covMin": 5,
+        "source": "ISO 14644-1:2015 / 14644-4",
+        "regime": "NUDF"
+      }
+    },
+    "pressure_auto": true,
+    "pressure_kPa": 101.325
+  },
+  "rooms": [
+    {
+      "id": "r1",
+      "name": "01. 黃光區 (Photo Bay)",
+      "group": "L1 Fab",
+      "isoGrade": "5",
+      "flowRegime": "UDF",
+      "area": 300,
+      "height": 3.5,
+      "mauTarget": 1.2,
+      "env": {
+        "tReturn": 23.5,
+        "tSupplySet": 21.5,
+        "rh": 45,
+        "chws": 13
+      },
+      "tempIn": 23.5,
+      "tempOut": 21.5,
+      "rh": 45,
+      "chwsTemp": 13,
+      "unitHeat": 0.15,
+      "ffuQty": 180,
+      "ffuV": 0.4,
+      "ffuSize": "1.44",
+      "ffuCustomArea": 1.44,
+      "ffuPower": 350,
+      "heatMode": "detail",
+      "quickHeatDensity": 0.3,
+      "returnArea": 70,
+      "returnType": "floor",
+      "returnPerf": 20,
+      "dccList": [
+        {
+          "id": "d1_1",
+          "length": 1.2,
+          "width": 1.2,
+          "v": 2.5,
+          "count": 16,
+          "vendorCapacity_kW": 0
+        }
+      ],
+      "tools": [
+        {
+          "id": "t1_1",
+          "name": "ASML Litho Stepper (曝光機)",
+          "power_kW": 15,
+          "diversity": 1,
+          "toAir": 1,
+          "toPCW": 0,
+          "toExh": 0,
+          "exhaust_CMH": 1500,
+          "exhType": "GEX",
+          "qty": 3,
+          "heat": 15,
+          "exhaust": 1500,
+          "isLegacyTool": true
+        },
+        {
+          "id": "t1_2",
+          "name": "Track Coater & Dev (塗膠顯影機)",
+          "power_kW": 8,
+          "diversity": 1,
+          "toAir": 1,
+          "toPCW": 0,
+          "toExh": 0,
+          "exhaust_CMH": 3000,
+          "exhType": "SEX",
+          "qty": 2,
+          "heat": 8,
+          "exhaust": 3000,
+          "isLegacyTool": true
+        }
+      ],
+      "note": "微影曝光黃光區，採 ISO 5 單向流 (UDF) 格柵地板下回風設計。中溫冰水 (13.0°C) 具備 2.1°C 露點安全裕度。"
+    },
+    {
+      "id": "r2",
+      "name": "02. 乾蝕刻區 (Dry Etch Bay)",
+      "group": "L1 Fab",
+      "isoGrade": "6",
+      "flowRegime": "NUDF",
+      "area": 250,
+      "height": 3.2,
+      "mauTarget": 1.5,
+      "env": {
+        "tReturn": 23,
+        "tSupplySet": 20.5,
+        "rh": 45,
+        "chws": 13
+      },
+      "tempIn": 23,
+      "tempOut": 20.5,
+      "rh": 45,
+      "chwsTemp": 13,
+      "unitHeat": 0.15,
+      "ffuQty": 80,
+      "ffuV": 0.38,
+      "ffuSize": "1.44",
+      "ffuCustomArea": 1.44,
+      "ffuPower": 350,
+      "heatMode": "detail",
+      "quickHeatDensity": 0.3,
+      "returnArea": 35,
+      "returnType": "floor",
+      "returnPerf": 25,
+      "dccList": [
+        {
+          "id": "d2_1",
+          "length": 1.2,
+          "width": 1.2,
+          "v": 2.5,
+          "count": 12,
+          "vendorCapacity_kW": 0
+        }
+      ],
+      "tools": [
+        {
+          "id": "t2_1",
+          "name": "Dry Etcher (乾式蝕刻機)",
+          "power_kW": 20,
+          "diversity": 0.9,
+          "toAir": 0.2,
+          "toPCW": 0.7,
+          "toExh": 0.1,
+          "exhaust_CMH": 4000,
+          "exhType": "AEX",
+          "qty": 3,
+          "heat": 20,
+          "exhaust": 4000
+        }
+      ],
+      "note": "乾蝕刻高發熱區，設有專用 AEX 酸性排氣與製程冷卻水 (PCW) 散熱。"
+    },
+    {
+      "id": "r3",
+      "name": "03. 薄膜沉積區 (Thin Film PVD/CVD)",
+      "group": "L1 Fab",
+      "isoGrade": "6",
+      "flowRegime": "NUDF",
+      "area": 280,
+      "height": 3.5,
+      "mauTarget": 1.5,
+      "env": {
+        "tReturn": 23,
+        "tSupplySet": 20.5,
+        "rh": 45,
+        "chws": 13
+      },
+      "tempIn": 23,
+      "tempOut": 20.5,
+      "rh": 45,
+      "chwsTemp": 13,
+      "unitHeat": 0.18,
+      "ffuQty": 90,
+      "ffuV": 0.38,
+      "ffuSize": "1.44",
+      "ffuCustomArea": 1.44,
+      "ffuPower": 350,
+      "heatMode": "detail",
+      "quickHeatDensity": 0.3,
+      "returnArea": 40,
+      "returnType": "floor",
+      "returnPerf": 25,
+      "dccList": [
+        {
+          "id": "d3_1",
+          "length": 1.2,
+          "width": 1.2,
+          "v": 2.5,
+          "count": 14,
+          "vendorCapacity_kW": 0
+        }
+      ],
+      "tools": [
+        {
+          "id": "t3_1",
+          "name": "PECVD (電漿增強薄膜沉積)",
+          "power_kW": 25,
+          "diversity": 0.9,
+          "toAir": 0.15,
+          "toPCW": 0.75,
+          "toExh": 0.1,
+          "exhaust_CMH": 3500,
+          "exhType": "SEX",
+          "qty": 3,
+          "heat": 25,
+          "exhaust": 3500
+        }
+      ],
+      "note": "薄膜製程區，熱負荷主要由製程冷卻水帶走。"
+    },
+    {
+      "id": "r4",
+      "name": "04. 人員更衣室與風淋通道 (Gowning / Air Shower)",
+      "group": "Support",
+      "isoGrade": "7",
+      "flowRegime": "NUDF",
+      "area": 80,
+      "height": 2.8,
+      "mauTarget": 2,
+      "env": {
+        "tReturn": 24,
+        "tSupplySet": 22,
+        "rh": 50,
+        "chws": 13
+      },
+      "tempIn": 24,
+      "tempOut": 22,
+      "rh": 50,
+      "chwsTemp": 13,
+      "unitHeat": 0.1,
+      "ffuQty": 18,
+      "ffuV": 0.35,
+      "ffuSize": "1.44",
+      "ffuCustomArea": 1.44,
+      "ffuPower": 350,
+      "heatMode": "detail",
+      "quickHeatDensity": 0.25,
+      "returnArea": 8,
+      "returnType": "wall",
+      "returnPerf": 35,
+      "dccList": [
+        {
+          "id": "d4_1",
+          "length": 1.2,
+          "width": 0.6,
+          "v": 2.2,
+          "count": 4,
+          "vendorCapacity_kW": 0
+        }
+      ],
+      "tools": [],
+      "note": "緩衝更衣區，維持相對正壓以防止未淨化空氣滲漏入生產區。"
+    }
+  ],
+  "activeId": "r1"
+}
+  </script>
+
+  <div id="crmToolModal" class="modal-overlay crm-tool-modal" style="display:none;" onclick="if(event.target===this)closeCrmToolModal()">
+    <div class="modal-box crm-tool-modal-box" role="dialog" aria-modal="true" aria-labelledby="crmToolModalTitle">
+      <div class="modal-header">
+        <div>
+          <h3 id="crmToolModalTitle" class="modal-title">工程計算工具</h3>
+          <div id="crmToolModalSub" class="crm-tool-modal-sub"></div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon" onclick="closeCrmToolModal()" aria-label="關閉">×</button>
+      </div>
+      <div id="crmToolModalBody" class="modal-body crm-tool-modal-body"></div>
+    </div>
+  </div>
+
+  
+  <script src="js/config.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/units.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/project.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/schematic.js"></script>
+  <script src="js/view3d.js"></script>
+  <script src="js/room-design.js"></script>
+  <script src="js/panels.js"></script>
+  <script src="js/psychro-chart.js"></script>
+  <script src="js/io.js"></script>
+  <script src="js/excel-export.js"></script>
+  <script src="js/preview-enhancements.js"></script>
+  <script src="js/preview-excel.js"></script>
+
+</body>
+</html>

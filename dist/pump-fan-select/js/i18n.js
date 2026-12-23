@@ -1,0 +1,142 @@
+/* 水泵／風機選型工作室 — 介面文字（水泵細項沿用 chiller-pump/js/i18n.js 的 I18N） */
+const I18N_PF = {
+    zh: {
+        appTitle: '水泵／風機選型工作室', appSub: '性能曲線 · 系統曲線 · 馬達 · 部分負載節能 · 3D 模型',
+        modePump: '水泵', modeFan: '風機',
+        sumShaft: '軸功率', sumMotor: '馬達', sumElec: '總耗電', sumAnnual: '年耗電',
+        unitSet: '台',
+        // 水泵
+        secFlow: '設計條件', flow: '總流量', temp: '水溫', head: '設計揚程', headMargin: '揚程裕度',
+        hStatic: '靜揚程 / 控制壓差', hStaticHint: '系統曲線 H = H₀ + k·Q²：密閉迴路填差壓設定值，開放系統填揚水高差。',
+        pumpNote0: '流量與揚程直接輸入（不經熱負荷換算）；水的 ρ 依水溫計算。',
+        // 風機：輸入
+        secAir: '風量與空氣條件', fanFlow: '總風量', N: '並聯台數', airT: '空氣溫度', alt: '海拔高度', rh: '相對濕度',
+        rhoOut: '實際密度 {rho} kg/m³（標準空氣的 {r} 倍）',
+        secPress: '靜壓組成', pExt: '外部靜壓（風管系統）', pInt: '機內元件（濾網、盤管…）', margin: '靜壓裕度',
+        pBasis: '壓損計算基準', pbStd: '標準空氣', pbAct: '實際狀態', pbHint: '風管壓損多以標準空氣 1.204 kg/m³ 計算；選「標準空氣」會依實際密度換算。',
+        secSE: 'System effect（AMCA 201）', seIn: '入口條件', seOut: '出口條件', seOutElbow: '出口彎頭', cIn: '入口 C', cOut: '出口 C',
+        seHint: 'C × 該處動壓。預設值為 AMCA 201 圖表的近似值，可依實際情況覆寫。',
+        seInOpt: { free: '直管順暢進風', elbow3: '90° 彎頭距入口 ≥ 3D', elbow1: '90° 彎頭距入口 1D', elbow0: '彎頭直接接入口', box: '入口箱 (inlet box)', cl100: '進風側離牆 ≥ 1.0D', cl75: '進風側離牆 0.75D', cl50: '進風側離牆 0.5D', cl30: '進風側離牆 0.3D' },
+        seOutOpt: { d100: '出口直管 ≥ 100% 有效長度', d50: '出口直管 50% 有效長度', d25: '出口直管 25% 有效長度', d12: '出口直管 12% 有效長度', d0: '無出口直管（直接接風箱）' },
+        seElbOpt: { none: '無', e25: '彎頭位於 25% 有效長度', e0: '彎頭直接接出口' },
+        secFan: '風機型式', drive: '傳動方式', drives: { belt: '皮帶', direct: '直結', ec: 'EC 馬達' }, hz: '電源頻率', selPct: '設計點 / BEP',
+        fanTypes: {
+            fc: ['前傾離心 FC', '低壓大風量、體積小，功率隨風量上升'],
+            bc: ['後傾離心 BC', '中高壓通用，功率曲線不過載'],
+            af: ['翼型離心 AF', '效率最高，適合大型 AHU / 排氣'],
+            plug: ['Plug / EC fan', '無蝸殼直驅，可多台陣列 (FFU、FWU、CRAH)'],
+            tubeaxial: ['管道軸流', '低壓大風量，排煙、通風'],
+            vaneaxial: ['導葉軸流', '軸流加導葉回收旋流，效率較高']
+        },
+        secCtrl: '控制與耗電', control: '控制方式', cvav: '變風量 VAV', ccv: '定風量 CV',
+        pFix: '靜壓設定值', pFixHint: 'VAV 系統曲線的固定項（末端靜壓控制點），定風量時為 0。',
+        vfdCv: '變頻器 VFD', vfdCvHint: '定風量時用來修正風量 / 取代皮帶輪調整',
+        hours: '年運轉時數', price: '電價', profile: '負載時數分佈（% 時數）', profSum: '合計 {v}%（自動正規化）',
+        // 風機：輸出
+        kFlowFan: '每台風量', kPress: '每台全壓 / 靜壓', kSpeedFan: '轉速', kD: '葉輪直徑', kEtaFan: '全壓 / 靜壓效率', kShaft: '每台軸功率', kMotor: '馬達', kAnnual: '年耗電',
+        chPQ: '風機曲線 × 系統曲線', chPw: '功率 / 效率曲線', chPL: '部分負載功率比較', plTbl: '部分負載明細表', chPLSub: '沿系統曲線，三種控制方式的總輸入功率',
+        v3dFan: '3D 風機模型', pcTitle: '壓力組成', enTitle: '年耗電比較', enSub: '{h} h/年 · NT$ {p}/kWh',
+        xFlowFan: '每台風量 (CMH)', xFlowPct: '風量 (%)', yP: '壓力 (Pa)', yW: '軸功率 (kW)', yEta: '效率 (%)', yElec: '總輸入功率 (kW)',
+        stallZone: '失速區', atR: '@{r}% 轉速', ctrlVfd: 'VFD / EC 調速', ctrlDamper: '出口風門', ctrlIgv: '入口導葉 IGV（DOE-2）',
+        pcExt: '外部靜壓', pcInt: '機內元件', pcMargin: '裕度', pcSeIn: 'SE 入口', pcSeOut: 'SE 出口', pcPv: '出口動壓',
+        saveTxt: '較{x}省 {v} MWh/年（約 NT$ {c} 萬）', base: '基準',
+        plF: '風量', plQ: '總風量 CMH', plPs: '系統壓力 Pa', plSpd: 'VFD 轉速', plVfd: 'VFD kW', plDamp: '風門 kW', plIgv: 'IGV kW', plX: '%BEP',
+        chkBep: '設計點靠近 BEP', chkStall: '運轉點避開失速區', chkMotorFan: '馬達全曲線不過載', chkTip: '葉尖速度', chkOutV: '出口風速', chkSE: 'System effect 比例',
+        w: {
+            wSelBep: '設計點位於 {v}% BEP，建議選在 80–115% 之間', wOpStall: '運轉點位於 {v}% BEP，落在失速 (surge) 區',
+            wRunout: '系統阻力低於預期，風機跑到曲線末端', wOverflow: '直結無變頻時風量超出設計 {v}%，需加變頻器或改皮帶傳動',
+            wDirectMismatch: '設計轉速僅為馬達極數轉速的 {v}%，直結匹配不佳：考慮皮帶傳動或換尺寸',
+            wDirectSlow: '所需轉速 {v} rpm 高於 2 極馬達，直結無法達成', wOverload: '全曲線最大軸功率 {v} kW 超過馬達容量',
+            wAxialShut: '軸流風機關斷功率 {v} kW 最大，不可在風門全關下啟動', wTip: '葉尖速度 {v} m/s 偏高，需確認風機構造等級 (Class)',
+            wOutletV: '出口風速 {v} m/s 偏高（> 12.5 m/s），注意噪音與出口動壓損失', wSE: 'System effect 佔靜壓 {v}%，建議改善入出口條件',
+            wPlStall: 'VAV 降到 {v}% 風量時進入失速區，提高最低風量或降低靜壓設定值', wDamperStall: '若用出口風門控制，{v}% 風量時會進入失速區',
+            wMotorBig: '超出標準馬達表，請確認高壓馬達選型', wDensity: '實際密度為標準空氣的 {v} 倍：型錄選型請用換算後的標準壓力',
+            wFcHigh: '前傾型一般用於 1250 Pa 以下，壓力較高時建議後傾或翼型', wEcBig: 'EC 馬達 {v} kW 偏大（一般 ≤ 12 kW），建議增加台數做風機陣列',
+            wEcSpeed: '所需轉速 {v} rpm 超過 EC 馬達或葉尖速度上限'
+        },
+        invalid: '輸入值有誤，請檢查標紅欄位', noFit: '找不到能通過設計點的標準尺寸，請調整型式、台數或設計點 % BEP',
+        ds: {
+            gAir: '空氣與風量', rho: '空氣密度', qTot: '總風量', qPer: '每台風量',
+            gPress: '壓力', psFix: '外部 + 機內 + 裕度（實際密度）', se: 'System effect 入口 / 出口', pvOut: '出口動壓 / 風速', pReq: '需求全壓 / 靜壓', pStd: '換算標準空氣（型錄用）',
+            gFan: '風機', type: '型式 / 傳動', D: '葉輪直徑', n: '轉速', drive: '馬達轉速 / 皮帶比', tip: '葉尖速度', sigma: '比轉速 σ / 比直徑 δ (Cordier)', bep: 'BEP 風量 / 壓力', etaBep: 'BEP 效率',
+            gOp: '運轉點', op: '運轉點 Q / 全壓', opEta: '全壓 / 靜壓效率', opP: '軸功率', pmax: '曲線最大功率 / 關斷功率',
+            gMotor: '馬達與耗電', mReq: '所需 (× 裕度)', mSel: '選用馬達 / 效率', belt: '皮帶傳動效率', elec: '每台 / 總輸入功率', w2a: 'Wire-to-air 效率', annual: '年耗電量'
+        },
+        notesFan: [
+            '性能曲線以無因次係數建立：<code>ψ = Δp / (ρu²/2)</code>、<code>φ = Q / (πD²/4 · u)</code>、<code>u = πDn/60</code>；各型式使用典型型錄曲線形狀（含失速區），供初步選型與方案比較，最終以廠商型錄確認。',
+            '空氣密度 <code>ρ = (1+W)/v</code>，<code>v = 0.287042·(T+273.15)·(1+1.607858W)/P</code>，P 依海拔求；型錄換算 <code>Δp_std = Δp × 1.204/ρ</code>、<code>P_act = P_std × ρ/1.204</code>。',
+            '需求靜壓 = 外部靜壓 + 機內元件 + 裕度 + system effect（<code>C × 動壓</code>，AMCA 201）；有蝸殼與軸流風機的需求全壓 = 靜壓 + 出口動壓，Plug fan 以靜壓為基準。',
+            '葉輪直徑先由 BEP 係數求得，再取 R20 標準尺寸，並以二分法求出讓曲線通過設計點的轉速；直結取極數轉速，皮帶傳動依轉速求皮帶比，EC 連續調速。',
+            '部分負載沿系統曲線 <code>Δp = Δp₀ + k·Q²</code>：VFD 依相似定律求解；出口風門為全速沿風機曲線；IGV 採 DOE-2 曲線 <code>0.584 − 0.579·f + 0.994·f²</code>。馬達、VFD、皮帶（AMCA 203 近似）的部分負載效率都已計入。',
+            '馬達以設計轉速下的軸功率 ÷ 皮帶效率 × 服務係數選 IEC 標準容量（IE3），並檢查全曲線最大功率；EC 馬達效率取 90%（含控制器）。'
+        ]
+    },
+    en: {
+        appTitle: 'Pump & Fan Selection Studio', appSub: 'Performance curves · system curve · motor · part-load energy · 3D model',
+        modePump: 'Pump', modeFan: 'Fan',
+        sumShaft: 'Shaft power', sumMotor: 'Motor', sumElec: 'Total input', sumAnnual: 'Annual energy',
+        unitSet: 'units',
+        secFlow: 'Design conditions', flow: 'Total flow', temp: 'Water temp', head: 'Design head', headMargin: 'Head margin',
+        hStatic: 'Static head / ΔP setpoint', hStaticHint: 'System curve H = H₀ + k·Q²: closed loop = ΔP setpoint, open system = lift.',
+        pumpNote0: 'Flow and head are entered directly (no heat-load conversion); water ρ from temperature.',
+        secAir: 'Airflow & air conditions', fanFlow: 'Total airflow', N: 'Fans in parallel', airT: 'Air temperature', alt: 'Altitude', rh: 'Relative humidity',
+        rhoOut: 'Actual density {rho} kg/m³ ({r} × standard)',
+        secPress: 'Static pressure', pExt: 'External static (ductwork)', pInt: 'Internal components (filters, coils…)', margin: 'Pressure margin',
+        pBasis: 'Pressure-loss basis', pbStd: 'Standard air', pbAct: 'Actual', pbHint: 'Duct losses are usually calculated at 1.204 kg/m³; "Standard air" converts them to actual density.',
+        secSE: 'System effect (AMCA 201)', seIn: 'Inlet condition', seOut: 'Outlet condition', seOutElbow: 'Outlet elbow', cIn: 'Inlet C', cOut: 'Outlet C',
+        seHint: 'C × local velocity pressure. Defaults approximate AMCA 201 charts and can be overridden.',
+        seInOpt: { free: 'Clean straight inlet', elbow3: '90° elbow ≥ 3D from inlet', elbow1: '90° elbow 1D from inlet', elbow0: 'Elbow at inlet', box: 'Inlet box', cl100: 'Inlet clearance ≥ 1.0D', cl75: 'Inlet clearance 0.75D', cl50: 'Inlet clearance 0.5D', cl30: 'Inlet clearance 0.3D' },
+        seOutOpt: { d100: 'Outlet duct ≥ 100% effective length', d50: 'Outlet duct 50% effective length', d25: 'Outlet duct 25% effective length', d12: 'Outlet duct 12% effective length', d0: 'No outlet duct (into plenum)' },
+        seElbOpt: { none: 'None', e25: 'Elbow at 25% effective length', e0: 'Elbow at outlet' },
+        secFan: 'Fan type', drive: 'Drive', drives: { belt: 'Belt', direct: 'Direct', ec: 'EC motor' }, hz: 'Supply frequency', selPct: 'Design point / BEP',
+        fanTypes: {
+            fc: ['Forward-curved FC', 'Low pressure, compact; power rises with flow'],
+            bc: ['Backward-inclined BC', 'General medium/high pressure, non-overloading'],
+            af: ['Airfoil AF', 'Highest efficiency, large AHU / exhaust'],
+            plug: ['Plug / EC fan', 'Housing-less direct drive, fan arrays (FFU, FWU, CRAH)'],
+            tubeaxial: ['Tubeaxial', 'Low pressure, high volume; ventilation, smoke'],
+            vaneaxial: ['Vaneaxial', 'Axial with guide vanes, higher efficiency']
+        },
+        secCtrl: 'Control & energy', control: 'Control', cvav: 'Variable volume', ccv: 'Constant volume',
+        pFix: 'Static setpoint', pFixHint: 'Fixed term of the VAV system curve (duct static control point); 0 for constant volume.',
+        vfdCv: 'VFD', vfdCvHint: 'Trims airflow at constant volume instead of re-sheaving',
+        hours: 'Operating hours', price: 'Tariff', profile: 'Load profile (% of hours)', profSum: 'Total {v}% (normalized)',
+        kFlowFan: 'Flow per fan', kPress: 'Total / static per fan', kSpeedFan: 'Speed', kD: 'Wheel diameter', kEtaFan: 'Total / static eff.', kShaft: 'Shaft power per fan', kMotor: 'Motor', kAnnual: 'Annual energy',
+        chPQ: 'Fan curve × system curve', chPw: 'Power / efficiency', chPL: 'Part-load power', plTbl: 'Part-load table', chPLSub: 'Total input power along the system curve, three control methods',
+        v3dFan: '3D fan model', pcTitle: 'Pressure build-up', enTitle: 'Annual energy', enSub: '{h} h/yr · NT$ {p}/kWh',
+        xFlowFan: 'Flow per fan (CMH)', xFlowPct: 'Airflow (%)', yP: 'Pressure (Pa)', yW: 'Shaft power (kW)', yEta: 'Efficiency (%)', yElec: 'Total input (kW)',
+        stallZone: 'Stall zone', atR: '@{r}% speed', ctrlVfd: 'VFD / EC speed', ctrlDamper: 'Outlet damper', ctrlIgv: 'Inlet guide vanes (DOE-2)',
+        pcExt: 'External', pcInt: 'Internal', pcMargin: 'Margin', pcSeIn: 'SE inlet', pcSeOut: 'SE outlet', pcPv: 'Outlet Pv',
+        saveTxt: 'Saves {v} MWh/yr vs {x} (≈ NT$ {c}0k)', base: 'base',
+        plF: 'Flow', plQ: 'Total CMH', plPs: 'System Pa', plSpd: 'VFD speed', plVfd: 'VFD kW', plDamp: 'Damper kW', plIgv: 'IGV kW', plX: '%BEP',
+        chkBep: 'Design point near BEP', chkStall: 'Operating point clear of stall', chkMotorFan: 'Motor non-overloading', chkTip: 'Tip speed', chkOutV: 'Outlet velocity', chkSE: 'System effect share',
+        w: {
+            wSelBep: 'Design point at {v}% BEP; select within 80–115%', wOpStall: 'Operating point at {v}% BEP is in the stall (surge) region',
+            wRunout: 'System resistance lower than expected; fan runs to curve end', wOverflow: 'Direct drive without VFD overflows by {v}%; add VFD or use belt drive',
+            wDirectMismatch: 'Design speed is only {v}% of motor pole speed; consider belt drive or another size',
+            wDirectSlow: 'Required {v} rpm exceeds 2-pole speed; not possible direct-driven', wOverload: 'Max shaft power {v} kW along the curve exceeds motor rating',
+            wAxialShut: 'Axial shut-off power {v} kW is the maximum; do not start against a closed damper', wTip: 'Tip speed {v} m/s is high; check fan construction class',
+            wOutletV: 'Outlet velocity {v} m/s is high (> 12.5 m/s): noise and outlet losses', wSE: 'System effect is {v}% of static pressure; improve inlet/outlet',
+            wPlStall: 'VAV enters stall at {v}% flow; raise min flow or lower static setpoint', wDamperStall: 'With damper control the fan stalls at {v}% flow',
+            wMotorBig: 'Beyond standard motor table; check MV motor', wDensity: 'Density is {v} × standard: use converted standard pressure for catalog selection',
+            wFcHigh: 'FC fans are normally used below 1250 Pa; consider BC or AF', wEcBig: 'EC motor {v} kW is large (typically ≤ 12 kW); use more fans in an array',
+            wEcSpeed: 'Required {v} rpm exceeds EC motor or tip-speed limit'
+        },
+        invalid: 'Invalid input, check highlighted fields', noFit: 'No standard size passes through the design point; change type, fan count or % BEP',
+        ds: {
+            gAir: 'Air & flow', rho: 'Air density', qTot: 'Total airflow', qPer: 'Flow per fan',
+            gPress: 'Pressure', psFix: 'External + internal + margin (actual ρ)', se: 'System effect inlet / outlet', pvOut: 'Outlet Pv / velocity', pReq: 'Required total / static', pStd: 'At standard air (catalog)',
+            gFan: 'Fan', type: 'Type / drive', D: 'Wheel diameter', n: 'Speed', drive: 'Motor rpm / belt ratio', tip: 'Tip speed', sigma: 'Specific speed σ / diameter δ (Cordier)', bep: 'BEP flow / pressure', etaBep: 'BEP efficiency',
+            gOp: 'Operating point', op: 'Operating Q / total p', opEta: 'Total / static efficiency', opP: 'Shaft power', pmax: 'Max / shut-off power',
+            gMotor: 'Motor & energy', mReq: 'Required (× margin)', mSel: 'Selected motor / eff.', belt: 'Belt drive efficiency', elec: 'Input per fan / total', w2a: 'Wire-to-air efficiency', annual: 'Annual energy'
+        },
+        notesFan: [
+            'Curves from dimensionless coefficients <code>ψ = Δp/(ρu²/2)</code>, <code>φ = Q/(πD²/4·u)</code>, <code>u = πDn/60</code>, with typical catalog shapes per type (including stall). For preliminary selection; confirm with manufacturer data.',
+            'Air density <code>ρ = (1+W)/v</code>, <code>v = 0.287042·(T+273.15)·(1+1.607858W)/P</code>, P from altitude; catalog conversion <code>Δp_std = Δp × 1.204/ρ</code>, <code>P_act = P_std × ρ/1.204</code>.',
+            'Required static = external + internal + margin + system effect (<code>C × Pv</code>, AMCA 201); housed and axial fans add outlet velocity pressure for total; plug fans use static basis.',
+            'Wheel diameter from BEP coefficients, rounded to R20 sizes; speed solved so the curve passes the design point. Direct drive uses pole speeds, belt drive gives the sheave ratio, EC is continuously variable.',
+            'Part load along <code>Δp = Δp₀ + k·Q²</code>: VFD by fan laws; outlet damper rides the full-speed curve; IGV uses the DOE-2 curve <code>0.584 − 0.579·f + 0.994·f²</code>. Motor, VFD and belt (AMCA 203 approx.) part-load efficiencies included.',
+            'Motor sized from design-speed shaft power ÷ belt efficiency × service factor to IEC sizes (IE3), checked against the curve maximum; EC efficiency 90% incl. controller.'
+        ]
+    }
+};

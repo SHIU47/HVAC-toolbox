@@ -16,13 +16,13 @@
 
     const ViewWeather = {
         builtinList: [
-            { key: '桃園 (Taoyuan Pilot)', desc: 'Vera Rubin Pilot 標竿案場 (真實 EPW)', db: 22.8, wb: 19.5, dp: 17.2, rh: 76.5 },
-            { key: '新加坡 (Singapore)', desc: '東南亞超大規模數據中心樞紐 (樟宜 EPW)', db: 28.0, wb: 25.1, dp: 24.1, rh: 80.0 },
-            { key: '高雄 (Kaohsiung)', desc: '南台灣高溫高濕案場 (真實 EPW)', db: 25.5, wb: 22.0, dp: 20.1, rh: 78.0 },
-            { key: '新竹 (Hsinchu)', desc: '竹科半導體園區 (真實 EPW)', db: 23.0, wb: 19.8, dp: 17.5, rh: 75.0 },
-            { key: '台中 (Taichung)', desc: '中台灣氣候 (真實 EPW)', db: 23.8, wb: 20.2, dp: 18.0, rh: 74.0 },
-            { key: '菲律賓 (Ambulong)', desc: '東南亞熱帶氣候 (真實 EPW)', db: 27.8, wb: 24.5, dp: 23.0, rh: 82.0 },
-            { key: '美國 (Alabama Andalusia)', desc: '美洲海外資料中心 (真實 EPW)', db: 18.5, wb: 15.2, dp: 13.0, rh: 68.0 }
+            { key: '桃園 (Taoyuan Pilot)', country: 'Taiwan', countryZh: '台灣', countryCode: 'TWN', flag: '🇹🇼', continent: 'Asia', desc: 'Vera Rubin Pilot 標竿案場 (真實 EPW)', db: 22.8, wb: 19.5, dp: 17.2, rh: 76.5 },
+            { key: '新加坡 (Singapore)', country: 'Singapore', countryZh: '新加坡', countryCode: 'SGP', flag: '🇸🇬', continent: 'Asia', desc: '東南亞超大規模數據中心樞紐 (樟宜 EPW)', db: 28.0, wb: 25.1, dp: 24.1, rh: 80.0 },
+            { key: '高雄 (Kaohsiung)', country: 'Taiwan', countryZh: '台灣', countryCode: 'TWN', flag: '🇹🇼', continent: 'Asia', desc: '南台灣高溫高濕案場 (真實 EPW)', db: 25.5, wb: 22.0, dp: 20.1, rh: 78.0 },
+            { key: '新竹 (Hsinchu)', country: 'Taiwan', countryZh: '台灣', countryCode: 'TWN', flag: '🇹🇼', continent: 'Asia', desc: '竹科半導體園區 (真實 EPW)', db: 23.0, wb: 19.8, dp: 17.5, rh: 75.0 },
+            { key: '台中 (Taichung)', country: 'Taiwan', countryZh: '台灣', countryCode: 'TWN', flag: '🇹🇼', continent: 'Asia', desc: '中台灣氣候 (真實 EPW)', db: 23.8, wb: 20.2, dp: 18.0, rh: 74.0 },
+            { key: '菲律賓 (Ambulong)', country: 'Philippines', countryZh: '菲律賓', countryCode: 'PHL', flag: '🇵🇭', continent: 'Asia', desc: '東南亞熱帶氣候 (真實 EPW)', db: 27.8, wb: 24.5, dp: 23.0, rh: 82.0 },
+            { key: '美國 (Alabama Andalusia)', country: 'United States', countryZh: '美國', countryCode: 'USA', flag: '🇺🇸', continent: 'Americas', desc: '美洲海外資料中心 (真實 EPW)', db: 18.5, wb: 15.2, dp: 13.0, rh: 68.0 }
         ],
         searchQuery: '',
         continentFilter: '',
@@ -43,6 +43,8 @@
                     this.renderStationList();
                     const sel = document.getElementById('stationCountrySelect');
                     if (sel) sel.innerHTML = '<option value="">' + t('weather.allCountries', null, '全部國家') + '</option>' + this.getCountryOptions();
+                    const countEl = document.getElementById('stationCountBadge');
+                    if (countEl) countEl.innerText = t('weather.stationCount', { n: this.stationsList.length }, `共 ${this.stationsList.length} 站`);
                     return this.stationsList;
                 });
             }
@@ -51,19 +53,21 @@
 
         getInitialStations() {
             if (this.stationsList && this.stationsList.length > 0) return this.stationsList;
-            if (window.BUILTIN_WEATHER_STATIONS && window.BUILTIN_WEATHER_STATIONS.length > 0) {
-                return window.BUILTIN_WEATHER_STATIONS;
+            const globalStations = (typeof window !== 'undefined' ? window.BUILTIN_WEATHER_STATIONS : null) ||
+                                   (typeof BUILTIN_WEATHER_STATIONS !== 'undefined' ? BUILTIN_WEATHER_STATIONS : null);
+            if (globalStations && globalStations.length > 0) {
+                return globalStations;
             }
             return this.builtinList.map(c => ({
                 id: window.WeatherSource?.REVERSE_BUILTIN_MAP?.[c.key] || c.key,
                 city: c.key,
                 cityZh: c.key,
                 stationName: c.key,
-                country: 'TWN',
-                countryZh: '台灣',
-                countryCode: 'TWN',
-                flag: '🇹🇼',
-                continent: 'Asia',
+                country: c.country,
+                countryZh: c.countryZh,
+                countryCode: c.countryCode,
+                flag: c.flag,
+                continent: c.continent,
                 extDB: c.db,
                 extWB: c.wb,
                 source: 'builtin',
@@ -112,6 +116,7 @@
                            (s.city && s.city.toLowerCase().includes(q)) ||
                            (s.countryZh && s.countryZh.toLowerCase().includes(q)) ||
                            (s.country && s.country.toLowerCase().includes(q)) ||
+                           (s.countryCode && s.countryCode.toLowerCase().includes(q)) ||
                            (s.id && s.id.toLowerCase().includes(q)) ||
                            (s.wmo && String(s.wmo).includes(q));
                 });
@@ -120,7 +125,7 @@
                 list = list.filter(s => s.continent === this.continentFilter);
             }
             if (this.countryFilter) {
-                list = list.filter(s => (s.countryZh === this.countryFilter || s.country === this.countryFilter));
+                list = list.filter(s => (s.countryZh === this.countryFilter || s.country === this.countryFilter || s.countryCode === this.countryFilter));
             }
             if (this.zoneFilter) {
                 list = list.filter(s => s.zone === this.zoneFilter);
@@ -130,19 +135,22 @@
 
         renderStationCardsHtml() {
             if (this.isLoading) {
-                return '<div class="p-4 text-center text-xs text-emerald-800 font-bold bg-emerald-50 rounded-lg flex items-center justify-center gap-2">' + t('weather.loadingHourly', null, '⏳ 正在載入測站逐時氣象資料...') + '</div>';
+                return '<div class="p-4 text-center text-xs text-emerald-800 font-bold bg-emerald-50 rounded-lg flex items-center justify-center gap-2"><i data-lucide="loader-2" class="w-4 h-4 animate-spin text-emerald-700"></i>' + t('weather.loadingHourly', null, '正在載入測站逐時氣象資料...') + '</div>';
             }
             const site = window.AppStore.state.site || {};
             const filtered = this.filterStations();
             if (filtered.length === 0) {
                 return '<div class="p-6 text-center text-xs text-slate-400">' + t('weather.noStations', null, '無符合條件之氣象測站') + '</div>';
             }
-            const toShow = filtered.slice(0, 50);
+            // V12 U3：目前專案選用的測站固定排第一並標「目前選用」（原本只列前 50 站，選用的站常常看不到）
+            const isSel = (s) => (site.stationId && s.id === site.stationId) ||
+                (s.builtinKey && site.selectedCity === s.builtinKey) ||
+                (site.selectedCity === s.cityZh) ||
+                (site.selectedCity === s.id);
+            const selected = filtered.filter(isSel);
+            const toShow = selected.concat(filtered.filter(s => !isSel(s))).slice(0, 50);
             return toShow.map(s => {
-                const isSelected = (site.stationId && s.id === site.stationId) ||
-                    (s.builtinKey && site.selectedCity === s.builtinKey) ||
-                    (site.selectedCity === s.cityZh) ||
-                    (site.selectedCity === s.id);
+                const isSelected = isSel(s);
                 const activeCls = isSelected
                     ? 'border-emerald-500 bg-emerald-50/90 shadow-md ring-2 ring-emerald-400'
                     : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/70';
@@ -157,13 +165,14 @@
                     <button type="button" onclick="ViewWeather.selectStation('${s.id}')" class="w-full text-left p-2.5 rounded-xl border transition ${activeCls}">
                         <div class="flex items-center justify-between gap-2">
                             <div class="flex items-center gap-1.5 min-w-0">
-                                <span class="text-base shrink-0">${s.flag || '🌐'}</span>
+                                <span class="text-base shrink-0">${s.flag || '<i data-lucide="globe" class="w-4 h-4 text-slate-400 inline-block"></i>'}</span>
                                 <span class="text-xs font-black text-slate-800 truncate">${cityDisplay}</span>
                                 <span class="text-[10px] text-slate-400 truncate">(${countryDisplay})</span>
                             </div>
                             <div class="flex items-center gap-1.5 shrink-0">
+                                ${isSelected ? '<span class="text-[10px] bg-emerald-600 text-white px-1.5 py-0.5 rounded font-bold">' + t('weather.currentStation', null, '目前選用') + '</span>' : ''}
                                 ${s.source === 'builtin' ? '<span class="text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.5 rounded font-bold">' + t('weather.offlineBadge', null, '內建・離線可用') + '</span>' : ''}
-                                ${hasWarn ? '<span title="' + t('weather.warnDiff', null, '本站 ASHRAE 20年極值與 TMY 最高溫相差 > 5°C') + '" class="text-xs cursor-help">⚠️</span>' : ''}
+                                ${hasWarn ? '<span title="' + t('weather.warnDiff', null, '本站 ASHRAE 20年極值與 TMY 最高溫相差 > 5°C') + '" class="text-xs cursor-help text-amber-500 inline-flex items-center"><i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i></span>' : ''}
                             </div>
                         </div>
                         <div class="flex items-center gap-3 mt-1 text-[10px] text-slate-500">
@@ -180,13 +189,20 @@
             const listEl = document.getElementById('stationListContainer');
             if (listEl) {
                 listEl.innerHTML = this.renderStationCardsHtml();
+                if (window.UIKit) window.UIKit.refreshIcons(listEl);
             }
         },
 
         render(container) {
             const state = window.AppStore.state;
             const site = state.site;
-            const stats = site.stats || { avgDB: 22.8, maxDB: 36.4, minDB: 8.5, avgWB: 19.5, avgDP: 17.2, avgRH: 76.5 };
+            // V12 U3：沒有真實 8,760 h 逐時資料時（例如雙擊開啟讀不到測站資料庫），計算用的是合成氣候。
+            //   整頁統計、自然冷卻時數、圖表一律用同一份合成資料（與計算一致），並在最上方顯示紅色警告。
+            const isSynthetic = !(site.hourly && site.hourly.length >= 8760);
+            const synthHourly = isSynthetic && window.AppStore.generateFallbackWeather ? window.AppStore.generateFallbackWeather() : null;
+            const stats = isSynthetic && synthHourly
+                ? window.AppStore.computeGlobalStats(synthHourly)
+                : (site.stats || { avgDB: 22.8, maxDB: 36.4, minDB: 8.5, avgWB: 19.5, avgDP: 17.2, avgRH: 76.5 });
 
             const domThresh = window.AppStore ? window.AppStore.dominantCduThresholds() : null;
             const archName = domThresh?.archName || t('weather.dominantArch', null, '主要液冷架構');
@@ -196,7 +212,7 @@
             const mode2Max = thresholds.mech;
 
             // 計算 8,760h 自由冷卻時數與佔比
-            const hourly = site.hourly || [];
+            const hourly = isSynthetic ? (synthHourly || []) : site.hourly;
             let climateFreeCount = 0, climateTrimCount = 0, climateMechCount = 0;
 
             if (hourly.length >= 8760) {
@@ -230,8 +246,8 @@
             const countryOptions = this.getCountryOptions();
             const totalStationsCount = (this.stationsList || this.getInitialStations()).length;
             const fileProtocolWarning = this.fileProtocolError ? `
-                <div class="p-3 mb-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-900 flex items-start gap-2 shadow-xs">
-                    <span class="text-base shrink-0">⚠️</span>
+                <div class="p-3 mb-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-900 flex items-start gap-2.5 shadow-xs">
+                    <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-600 shrink-0 mt-0.5"></i>
                     <div class="space-y-1">
                         <div class="font-bold">${t('weather.fileProtocolTitle', null, '直接開啟 HTML 檔案時，瀏覽器不允許讀取本機氣象資料。')}</div>
                         <div class="text-[11px] text-amber-800">${t('weather.fileProtocolDesc', null, '請改用桌面版 <b>PUE計算系統.exe</b>、線上版，或在此資料夾執行 <code>npx serve</code> 後用 <code>http://localhost</code> 開啟。也可以下載該站 EPW 後用「上傳 EPW」。')}</div>
@@ -240,22 +256,36 @@
                 </div>
             ` : '';
 
+            const stationLabel = site.stationName || site.selectedCity || site.stationId || '—';
+            const syntheticBanner = isSynthetic ? `
+                <div class="p-4 bg-red-50 border-2 border-red-400 rounded-2xl text-sm text-red-900 flex items-start gap-3" id="weatherSyntheticBanner">
+                    <i data-lucide="alert-octagon" class="w-6 h-6 text-red-600 shrink-0 mt-0.5"></i>
+                    <div class="space-y-1">
+                        <div class="font-bold">${t('weather.synthTitle', { station: stationLabel }, `沒有讀到案場「${stationLabel}」的逐時氣象，本頁圖表與全部 PUE 結果是用合成氣候算的，不代表案場，不可當正式結果。`)}</div>
+                        <div class="text-xs text-red-800">${t('weather.synthWhy', null, '原因：專案檔只記錄測站代號，不含 8,760 小時資料；雙擊開啟 index.html 時，瀏覽器不允許讀取資料夾內的測站檔。')}</div>
+                        <div class="text-xs text-red-800">${t('weather.synthFix', null, '處理方式：在右側「上傳自定義 EPW 檔案」重新上傳本案的 EPW（每次開啟專案都要重新上傳），或在可讀取測站資料庫的環境（例如網站版）開啟。')}</div>
+                    </div>
+                </div>` : '';
+
             container.innerHTML = `
                 <div class="space-y-6">
+                    ${syntheticBanner}
                     <!-- 標題與聲明 -->
                     <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
                         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
                             <div>
                                 <h2 class="text-xl font-bold text-slate-900 flex items-center gap-2">
-                                    <span>📍</span> ${t('weather.stepTitle', null, 'Step 1: 案場 8,760h 氣象動力學分析 (EPW Climate Analyzer)')}
+                                    <i data-lucide="map-pin" class="w-5 h-5 text-emerald-600 shrink-0"></i> ${t('weather.stepTitle', null, 'Step 1: 案場 8,760h 氣象動力學分析 (EPW Climate Analyzer)')}
                                 </h2>
                                 <p class="text-sm text-slate-500 mt-1">
                                     ${t('weather.stepDescHtml', null, '完整載入 EnergyPlus EPW 逐時數據。<strong>本頁為先天環境氣候分析（Bin Analysis / FC可用時數 / 雙軸趨勢），不依賴後續設備配置</strong>。')}
                                 </p>
                             </div>
-                            <span class="px-3.5 py-1.5 bg-emerald-100 text-emerald-900 text-xs font-bold rounded-xl border border-emerald-300 shadow-2xs">
+                            ${isSynthetic ? `<span class="px-3.5 py-1.5 bg-red-100 text-red-900 text-xs font-bold rounded-xl border border-red-300 shadow-2xs">
+                                ${t('weather.badgeSynthetic', null, '⚠ 合成氣候（非案場資料）')}
+                            </span>` : `<span class="px-3.5 py-1.5 bg-emerald-100 text-emerald-900 text-xs font-bold rounded-xl border border-emerald-300 shadow-2xs">
                                 ${t('weather.badgeEpw', null, '8,760h EPW 完整解析')}
-                            </span>
+                            </span>`}
                         </div>
 
                         <!-- 測站與城市選擇 -->
@@ -263,7 +293,7 @@
                             <div class="lg:col-span-2 space-y-2.5">
                                 <div class="flex items-center justify-between">
                                     <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">${t('weather.selectStation', null, '選擇案場氣象測站 (165 站全球氣候資料庫)')}</label>
-                                    <span class="text-[11px] text-slate-400 font-medium">${t('weather.stationCount', { n: totalStationsCount }, `共 ${totalStationsCount} 站`)}</span>
+                                    <span id="stationCountBadge" class="text-[11px] text-slate-400 font-medium">${t('weather.stationCount', { n: totalStationsCount }, `共 ${totalStationsCount} 站`)}</span>
                                 </div>
 
                                 ${fileProtocolWarning}
@@ -274,8 +304,8 @@
                                         <input type="text" id="stationSearchInput" placeholder="${t('weather.searchPlaceholder', null, '搜尋城市、國家、WMO (例如: 台北, Tokyo, 545110)...')}"
                                             value="${this.searchQuery || ''}"
                                             oninput="ViewWeather.onSearch(this.value)"
-                                            class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 pl-7 bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none">
-                                        <span class="absolute left-2 top-2 text-xs text-slate-400">🔍</span>
+                                            class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 pl-8 bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                        <span class="absolute left-2.5 top-2 text-slate-400 flex items-center"><i data-lucide="search" class="w-3.5 h-3.5"></i></span>
                                     </div>
                                     <div class="sm:col-span-2">
                                         <select id="stationContinentSelect" onchange="ViewWeather.onFilterContinent(this.value)" class="w-full text-xs border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-slate-700">
@@ -315,7 +345,7 @@
                             <div>
                                 <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">${t('weather.uploadEpwTitle', null, '上傳自定義 EPW 檔案')}</label>
                                 <div id="weatherDropZone" class="border-2 border-dashed border-emerald-400 hover:border-emerald-600 rounded-xl p-5 text-center bg-emerald-50/40 cursor-pointer flex flex-col items-center justify-center min-h-[160px] transition">
-                                    <span class="text-xl">📂</span>
+                                    <i data-lucide="upload-cloud" class="w-8 h-8 text-emerald-600 mb-1"></i>
                                     <div class="text-xs font-bold text-emerald-950 mt-1">${t('weather.dropPrompt', null, '點擊或拖曳 .epw 檔案')}</div>
                                     <div class="text-[10px] text-slate-500 mt-0.5">${t('weather.dropSub', null, '支援 EnergyPlus EPW 格式')}</div>
                                     <input type="file" id="weatherFileInput" accept=".epw,.csv" class="hidden">
@@ -351,8 +381,8 @@
                     <!-- 版面 1.5: 自由冷卻氣候門檻 (依主要架構物理門檻) -->
                     <div class="bg-gradient-to-r from-emerald-50/80 to-teal-50/80 p-5 rounded-2xl border-2 border-emerald-300 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                         <div>
-                            <h3 class="text-sm font-black text-emerald-950 flex items-center gap-1.5">
-                                <span>⚙️</span> ${t('weather.threshTitle', { arch: archName }, `自由冷卻運轉模式氣候門檻（依 ${archName} 門檻）`)}
+                            <h3 class="text-sm font-black text-emerald-950 flex items-center gap-2">
+                                <i data-lucide="sliders" class="w-4 h-4 text-emerald-800"></i> ${t('weather.threshTitle', { arch: archName }, `自由冷卻運轉模式氣候門檻（依 ${archName} 門檻）`)}
                             </h3>
                             <p class="text-xs text-emerald-800/90 mt-0.5">
                                 ${basis === 'wb' ? t('weather.threshDescWb', null, '以室外濕球溫度 (WB) 為基準，依密閉塔與板換溫差計算全時直冷門檻。') : t('weather.threshDescDb', null, '以室外乾球溫度 (DB) 為基準，依乾冷器與板換溫差計算全直冷與輔助冷卻門檻。')}
@@ -360,13 +390,15 @@
                         </div>
                         <div class="flex items-center gap-3 flex-wrap">
                             <div class="bg-white px-3 py-1.5 rounded-xl border border-emerald-300 shadow-xs flex items-center gap-2 text-xs">
-                                <span class="font-bold text-emerald-900">${t('weather.mode1Thresh', null, '🟢 Mode 1 全直冷門檻:')}</span>
+                                <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+                                <span class="font-bold text-emerald-900">${t('weather.mode1Thresh', null, 'Mode 1 全直冷門檻:')}</span>
                                 <span class="font-black text-emerald-800 text-sm">${mode1Max != null ? `${mode1Max}°C` : t('weather.none', null, '無')}</span>
                                 <span class="text-[10px] text-slate-500 font-bold">${basis.toUpperCase()}</span>
                             </div>
                             ${mode2Max != null ? `
                             <div class="bg-white px-3 py-1.5 rounded-xl border border-emerald-300 shadow-xs flex items-center gap-2 text-xs">
-                                <span class="font-bold text-teal-900">${t('weather.mode2Thresh', null, '🔵 Mode 2 部分輔助上限:')}</span>
+                                <span class="w-2 h-2 rounded-full bg-teal-500 inline-block"></span>
+                                <span class="font-bold text-teal-900">${t('weather.mode2Thresh', null, 'Mode 2 部分輔助上限:')}</span>
                                 <span class="font-black text-teal-800 text-sm">${mode2Max}°C</span>
                                 <span class="text-[10px] text-slate-500 font-bold">${basis.toUpperCase()}</span>
                             </div>
@@ -379,7 +411,7 @@
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-100 pb-3">
                             <div>
                                 <div class="flex items-center gap-2">
-                                    <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 font-black flex items-center justify-center text-sm shadow-2xs">❄️</span>
+                                    <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 font-black flex items-center justify-center text-sm shadow-2xs"><i data-lucide="snowflake" class="w-4 h-4"></i></span>
                                     <h3 class="text-base font-black text-slate-900">
                                         ${t('weather.fcPotentialTitle', null, '8,760h 全年自由冷卻可用時數 (Free Cooling Potential)')}
                                     </h3>
@@ -452,10 +484,10 @@
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3">
                             <div>
                                 <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
-                                    <span>📊</span> ${t('weather.binTitle', null, '氣候區間頻率分析 (Bin Analysis)')}
+                                    <i data-lucide="bar-chart-2" class="w-4 h-4 text-slate-600"></i> ${t('weather.binTitle', null, '氣候區間頻率分析 (Bin Analysis)')}
                                 </h3>
                                 <p class="text-xs text-slate-400 mt-0.5">
-                                    ${t('weather.binSubtitle', { m1: mode1Max != null ? `≤${mode1Max}°C` : t('weather.none', null, '無'), m2: mode2Max != null ? `≤${mode2Max}°C` : t('weather.none', null, '無'), m3: mode2Max != null ? `>${mode2Max}°C` : t('weather.allYear', null, '全年') }, `統計 8,760 小時落在各溫度/濕度區間之發生時數。直方圖已自動標記門檻區間 (🟢 Mode 1 ${mode1Max != null ? `≤${mode1Max}°C` : '無'} | 🔵 Mode 2 ${mode2Max != null ? `≤${mode2Max}°C` : '無'} | 🟡 Mode 3 ${mode2Max != null ? `>${mode2Max}°C` : '全年'})`)}
+                                    ${t('weather.binSubtitle', { m1: mode1Max != null ? `≤${mode1Max}°C` : t('weather.none', null, '無'), m2: mode2Max != null ? `≤${mode2Max}°C` : t('weather.none', null, '無'), m3: mode2Max != null ? `>${mode2Max}°C` : t('weather.allYear', null, '全年') }, `統計 8,760 小時落在各溫度/濕度區間之發生時數。直方圖已自動標記門檻區間 (Mode 1 ${mode1Max != null ? `≤${mode1Max}°C` : '無'} | Mode 2 ${mode2Max != null ? `≤${mode2Max}°C` : '無'} | Mode 3 ${mode2Max != null ? `>${mode2Max}°C` : '全年'})`)}
                                 </p>
                             </div>
                             <div class="flex items-center gap-2">
@@ -486,8 +518,8 @@
                         <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
                             <div class="flex items-center justify-between mb-3">
                                 <div>
-                                    <h3 class="text-sm font-bold text-slate-800">${t('weather.monthlyFcTitle', null, '📅 各月份 Free Cooling 潛力時數堆疊分析')}</h3>
-                                    <div class="text-[11px] text-slate-400">${t('weather.monthlyFcLegend', { m1: mode1Max != null ? `≤${mode1Max}°C` : t('weather.none', null, '無') }, `綠色: 全直冷 (${mode1Max != null ? `≤${mode1Max}°C` : '無'}) | 藍色: 輔助直冷 | 黃色: 全機械製冷`)}</div>
+                                    <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5"><i data-lucide="calendar" class="w-4 h-4 text-slate-600"></i> <span>${t('weather.monthlyFcTitle', null, '各月份 Free Cooling 潛力時數堆疊分析')}</span></h3>
+                                    <div class="text-[11px] text-slate-400 mt-0.5">${t('weather.monthlyFcLegend', { m1: mode1Max != null ? `≤${mode1Max}°C` : t('weather.none', null, '無') }, `綠色: 全直冷 (${mode1Max != null ? `≤${mode1Max}°C` : '無'}) | 藍色: 輔助直冷 | 黃色: 全機械製冷`)}</div>
                                 </div>
                                 <span class="text-xs text-emerald-600 font-bold">${t('weather.threeTierStack', null, '三階模式堆疊')}</span>
                             </div>
@@ -499,8 +531,8 @@
                         <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
                             <div class="flex items-center justify-between mb-3">
                                 <div>
-                                    <h3 class="text-sm font-bold text-slate-800">${t('weather.monthlyTrendTitle', null, '📈 12 個月氣候雙軸走勢 (含設定門檻線標記)')}</h3>
-                                    <div class="text-[11px] text-slate-400">${t('weather.monthlyTrendSub', { m1: mode1Max != null ? `${mode1Max}°C` : t('weather.none', null, '無'), m2: mode2Max != null ? `${mode2Max}°C` : t('weather.none', null, '無') }, `包含 Mode 1 (${mode1Max != null ? `${mode1Max}°C` : '無'}) 與 Mode 2 (${mode2Max != null ? `${mode2Max}°C` : '無'}) 基準參考線`)}</div>
+                                    <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5"><i data-lucide="trending-up" class="w-4 h-4 text-slate-600"></i> <span>${t('weather.monthlyTrendTitle', null, '12 個月氣候雙軸走勢 (含設定門檻線標記)')}</span></h3>
+                                    <div class="text-[11px] text-slate-400 mt-0.5">${t('weather.monthlyTrendSub', { m1: mode1Max != null ? `${mode1Max}°C` : t('weather.none', null, '無'), m2: mode2Max != null ? `${mode2Max}°C` : t('weather.none', null, '無') }, `包含 Mode 1 (${mode1Max != null ? `${mode1Max}°C` : '無'}) 與 Mode 2 (${mode2Max != null ? `${mode2Max}°C` : '無'}) 基準參考線`)}</div>
                                 </div>
                                 <span class="text-xs text-blue-600 font-bold">Monthly Trends</span>
                             </div>
@@ -513,7 +545,7 @@
                     <!-- 版面 4: 月度氣象資料摘要表 (含複製/匯出) -->
                     <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
                         <div class="flex justify-between items-center border-b pb-3">
-                            <h3 class="text-sm font-bold text-slate-800">${t('weather.monthlySummaryTitle', null, '📋 12 個月氣候摘要明細表 (Monthly Summary)')}</h3>
+                            <h3 class="text-sm font-bold text-slate-800 flex items-center gap-1.5"><i data-lucide="table" class="w-4 h-4 text-slate-600"></i> <span>${t('weather.monthlySummaryTitle', null, '12 個月氣候摘要明細表 (Monthly Summary)')}</span></h3>
                             <div class="flex items-center gap-2">
                                 <button onclick="ViewWeather.copyTable()" class="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg transition">${t('weather.copyTable', null, '複製表格')}</button>
                                 <button onclick="ViewWeather.exportCsv()" class="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition">${t('weather.exportCsv', null, '匯出 CSV')}</button>
@@ -539,7 +571,7 @@
 
                     <div class="flex justify-end pt-2">
                         <button onclick="window.App.nextStep()" class="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-sm transition flex items-center gap-2">
-                            ${t('weather.nextStep', null, '下一步: Hall → DU → SU 模組設計')} <span>→</span>
+                            <span>${t('weather.nextStep', null, '下一步: Hall → DU → SU 模組設計')}</span> <i data-lucide="arrow-right" class="w-4 h-4"></i>
                         </button>
                     </div>
                 </div>
@@ -650,6 +682,9 @@
                     const parsed = window.EpwParser.parse(e.target.result);
                     window.AppStore.updateSite({
                         selectedCity: file.name.replace('.epw', ''),
+                        // R8: 一併更新測站代碼與來源，避免沿用上一個測站（計算書會顯示錯誤的氣象資料來源）
+                        stationId: file.name.replace(/\.epw$/i, ''),
+                        stationSource: 'epw',
                         stationName: parsed.stationInfo.location,
                         country: parsed.stationInfo.country,
                         lat: parsed.stationInfo.lat,

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<script>
+(function(_0x1b7102,_0x4f4516){var _0x49ca11={_0x464448:0x13f,_0x436398:0x13d,_0x2ad386:0x136},_0x11ef71=_0x28c6,_0x38df57=_0x1b7102();while(!![]){try{var _0x159782=-parseInt(_0x11ef71(_0x49ca11._0x464448))/0x1+parseInt(_0x11ef71(_0x49ca11._0x436398))/0x2*(-parseInt(_0x11ef71(0x12e))/0x3)+-parseInt(_0x11ef71(0x12f))/0x4*(parseInt(_0x11ef71(0x140))/0x5)+-parseInt(_0x11ef71(0x133))/0x6+-parseInt(_0x11ef71(_0x49ca11._0x2ad386))/0x7*(-parseInt(_0x11ef71(0x131))/0x8)+parseInt(_0x11ef71(0x135))/0x9*(-parseInt(_0x11ef71(0x132))/0xa)+parseInt(_0x11ef71(0x13b))/0xb;if(_0x159782===_0x4f4516)break;else _0x38df57['push'](_0x38df57['shift']());}catch(_0x37c4bc){_0x38df57['push'](_0x38df57['shift']());}}}(_0x10ac,0xc91cc),(function(){var _0x1b8d7a={_0x33822d:0x13e,_0x1dbeeb:0x13a},_0x118acd={_0x40adde:0x130,_0x5a8e19:0x134,_0x4e08f0:0x137,_0x34cc44:0x13c},_0x3aea31={_0xfc9cd1:0x139},_0x37cb7f=_0x28c6;document[_0x37cb7f(_0x1b8d7a._0x33822d)](_0x37cb7f(_0x1b8d7a._0x1dbeeb),function(_0x4edf7f){var _0x537d25=_0x37cb7f;_0x4edf7f[_0x537d25(_0x3aea31._0xfc9cd1)]();}),document[_0x37cb7f(_0x1b8d7a._0x33822d)]('keydown',function(_0x424b3b){var _0x52332e=_0x37cb7f;if(_0x424b3b[_0x52332e(0x138)]==='F12'||_0x424b3b[_0x52332e(_0x118acd._0x40adde)]&&_0x424b3b[_0x52332e(_0x118acd._0x5a8e19)]&&['i','I','j','J','c','C','k','K'][_0x52332e(0x137)](_0x424b3b['key'])||_0x424b3b['ctrlKey']&&['u','U','s','S'][_0x52332e(_0x118acd._0x4e08f0)](_0x424b3b[_0x52332e(0x138)]))return _0x424b3b[_0x52332e(0x139)](),_0x424b3b[_0x52332e(_0x118acd._0x34cc44)](),![];});}()));function _0x28c6(_0x4eddc0,_0x3fc327){_0x4eddc0=_0x4eddc0-0x12e;var _0x10ac79=_0x10ac();var _0x28c61b=_0x10ac79[_0x4eddc0];return _0x28c61b;}function _0x10ac(){var _0x1eddce=['shiftKey','5379057UWQoji','70KgFRik','includes','key','preventDefault','contextmenu','41210455sPkyjt','stopPropagation','964580aUsDUx','addEventListener','457951IVESWG','574095qfFUDe','3mZVcuG','20mtpldr','ctrlKey','300304jziksa','10UbEium','7116120IhkIJp'];_0x10ac=function(){return _0x1eddce;};return _0x10ac();}
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>DSX POD 組成 AIDC：32K GPU 園區配置</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/campus.css">
+</head>
+<body>
+<canvas id="scene" aria-label="AIDC 貨櫃群 3D 配置"></canvas>
+<div id="labels" aria-hidden="true"></div>
+
+
+<header class="brand">
+  <a class="back" href="index.html" title="回六種 POD 細節" aria-label="回六種 POD 細節">←</a>
+  <b>32K GPU AIDC</b><span id="brand-sub"></span>
+  <button class="pill" id="detail-btn" aria-pressed="false" aria-controls="stats">明細</button>
+</header>
+
+<aside class="info stats" id="stats" hidden aria-live="polite">
+  <table class="tbl sm" id="stat-table"></table>
+  <dl id="stat-site"></dl>
+  <details><summary>假設與待確認（⚠）</summary>
+    <ul class="warn">
+      <li>⚠ 貨櫃間距、走道寬、群間距：文件未寫，可在「配置參數」調整。NVIDIA BOD 要求 dry cooler 間距以案場外部 CFD 確認。</li>
+      <li>⚠ Storage／CPU POD 台數：文件未寫，預設各 2 台為示意。</li>
+      <li>⚠ 光纖路由、配線匯流點、35 kV 變電站與饋線：僅示意走向，非設計。</li>
+      <li>⚠ GPU 數以每櫃 72 顆計（依 NVL72 命名）：64 × 7 × 72 ＝ 32,256。</li>
+      <li>⚠ 同群兩排 POD 鏡像擺放（IT 端朝中間車道、電力貨櫃朝外），為本頁假設。</li>
+      <li>非 GPU POD 文件只有單一功率值，三種負載模式下相同。</li>
+      <li>呼吸燈只表示「在運作」與相對大小，不是實際流量。</li>
+    </ul>
+  </details>
+  <p class="src">依據：NVIDIA DSX POD Technical Overview v01（p11、p13、p15、p34、p40）。拓撲依文件；排列與間距為示意，非 NVIDIA 規範。NVIDIA Confidential，限內部使用。</p>
+</aside>
+
+
+<section class="cap" aria-live="polite">
+  <div class="cap-main">
+    <div class="cap-big"><span id="cap-mw"></span><small>MW IT</small></div>
+    <div class="cap-modes" id="cap-modes" role="group" aria-label="負載模式"></div>
+  </div>
+  <div class="cap-sub" id="cap-sub"></div>
+  <p class="cap-note">總用電 ＝ IT × PUE，文件未提供 PUE</p>
+</section>
+
+<div class="banner" id="fail-banner" hidden role="status">
+  <b>N/S Core A 離線（模擬）</b>
+  N/S＋OOB 流量改由 Core B 承接；E/W 運算網路不經核心區，訓練流量不受影響。<span class="mute">⚠ 依文件拓撲推論</span>
+</div>
+
+
+<aside class="info pick" id="pick" hidden aria-live="polite">
+  <h2 id="pick-name"></h2>
+  <dl id="pick-dl"></dl>
+</aside>
+
+
+<section class="tour" id="tour" hidden aria-live="polite">
+  <div class="tour-top"><span class="tour-dots" id="tour-dots"></span><span class="tour-n" id="tour-n"></span>
+    <button class="x" id="tour-close" aria-label="結束導覽">×</button></div>
+  <h3 id="tour-title"></h3>
+  <p id="tour-text"></p>
+  <div class="tour-prog"><i id="tour-prog"></i></div>
+  <div class="row">
+    <button class="pill" id="tour-prev">上一步</button>
+    <button class="pill" id="tour-play" aria-pressed="false">自動播放</button>
+    <button class="pill main" id="tour-next">下一步</button>
+  </div>
+</section>
+
+<div class="tip" id="tip" hidden role="tooltip"><b id="tip-t"></b><span id="tip-b"></span></div>
+
+
+<div class="panel slim" role="group" aria-label="配置與顯示">
+  <div class="row">
+    <button class="pill main" id="tour-btn" aria-pressed="false">運作導覽</button>
+    <button class="pill danger" id="fail-btn" aria-pressed="false">模擬故障</button>
+    <span class="seg2"><button class="pill" id="bird" aria-pressed="true">鳥瞰</button><button class="pill" id="top" aria-pressed="false">俯視</button></span>
+  </div>
+  <div class="chips" aria-label="圖層">
+    <label style="--c:#7ccf22"><input type="checkbox" data-layer="ew" checked><span>E/W</span></label>
+    <label style="--c:#4f8dff"><input type="checkbox" data-layer="ns" checked><span>N/S</span></label>
+    <label style="--c:#f2b51d"><input type="checkbox" data-layer="power"><span>電力</span></label>
+    <label style="--c:#ff6a1a"><input type="checkbox" data-layer="heat" checked><span>排熱</span></label>
+    <label style="--c:#a5abb4"><input type="checkbox" data-layer="cooler" checked><span>CDU</span></label>
+    <label style="--c:#a5abb4"><input type="checkbox" data-layer="zone" checked><span>分區</span></label>
+  </div>
+  <details class="params-wrap"><summary>配置參數（⚠ 假設）</summary>
+  <div class="params">
+    <label>Storage POD<input type="number" id="p-storage" min="0" max="6" step="1" value="2"><span>台</span></label>
+    <label>CPU POD<input type="number" id="p-cpu" min="0" max="6" step="1" value="2"><span>台</span></label>
+    <label>長邊間距<input type="number" id="p-side" min="1.5" max="6" step="0.5" value="3"><span>m</span></label>
+    <label>車道寬<input type="number" id="p-aisle" min="4" max="15" step="1" value="8"><span>m</span></label>
+    <label>群間距<input type="number" id="p-gap" min="6" max="30" step="1" value="15"><span>m</span></label>
+  </div>
+  </details>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="js/equipment/pod_dims.js"></script>
+<script src="js/equipment/pod_configs.js"></script>
+<script src="js/campus.js"></script>
+</body>
+</html>

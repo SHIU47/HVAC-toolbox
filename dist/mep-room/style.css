@@ -158,14 +158,29 @@
 
         @media (min-width: 768px) { .hide-on-desktop { display: none !important; } }
         .metric-box { background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(51, 65, 85, 0.4); border-radius: 12px; padding: 12px; }
-        .data-value { font-family: 'JetBrains Mono', monospace; font-weight: 800; font-size: 1.25rem; }
+        .data-value { font-family: 'JetBrains Mono', 'Microsoft JhengHei', monospace; font-weight: 800; font-size: 1.25rem; }
         .detail-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid rgba(51,65,85,0.45); }
         .detail-row:last-child { border-bottom: 0; }
         .detail-k { color: #94a3b8; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
-        .detail-v { color: #e2e8f0; font-size: 12px; font-family: 'JetBrains Mono', monospace; text-align: right; overflow-wrap: anywhere; }
+        .detail-v { color: #e2e8f0; font-size: 12px; font-family: 'JetBrains Mono', 'Microsoft JhengHei', monospace; text-align: right; overflow-wrap: anywhere; }
         
         .tooltip {
             position: absolute; background: rgba(0,0,0,0.85); color: #fff; padding: 6px 10px; border-radius: 6px;
             font-size: 12px; font-family: monospace; border: 1px solid #76b900; pointer-events: none; opacity: 0;
             transition: opacity 0.2s; z-index: 20; transform: translate(-50%, -150%); white-space: nowrap; font-weight: bold;
         }
+
+        /* ── 800 VDC 版面 ── */
+        .hud-bottom { bottom: 14px; }
+        .hud-scen { position: absolute; bottom: 78px; left: 50%; transform: translateX(-50%); border-radius: 18px; padding: 6px; display: flex; align-items: center; gap: 6px; z-index: 40; max-width: 95vw; overflow-x: auto; width: max-content; }
+        .hud-scen .btn-tool { padding: 7px 14px; font-size: 12px; }
+        .hud-left, .hud-right { max-height: calc(100vh - 230px); }
+        .overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(2, 6, 23, 0.72); opacity: 0; pointer-events: none; transition: opacity .25s; }
+        .overlay.active { opacity: 1; pointer-events: auto; }
+        .sld-box { width: min(1240px, 96vw); max-height: 92vh; overflow: auto; border-radius: 18px; padding: 18px; background: #080c14; border: 1px solid rgba(51, 65, 85, 0.6); }
+        #sld-body svg { min-width: 760px; width: 100%; height: auto; }
+        .sld-f { animation: sldf 0.8s linear infinite; }
+        .sld-r { animation: sldf 0.8s linear infinite reverse; }
+        @keyframes sldf { to { stroke-dashoffset: -16; } }
+        @media (max-width: 768px) { #scenario-banner .scenario-note { display: none; } }
+        @media (prefers-reduced-motion: reduce) { .sld-f, .sld-r { animation: none; } }

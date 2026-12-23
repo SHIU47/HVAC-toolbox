@@ -14,7 +14,7 @@
         id: 'adiabatic_tower',
         aliases: [],
         loop: 'liquid',
-        get optionLabel() { return t('arch.adiabatic_tower.option', null, '🔵 絕熱冷卻塔 (Adiabatic Tower / 100% 絕熱預冷自然散熱・零冰機)'); },
+        get optionLabel() { return t('arch.adiabatic_tower.option', null, '絕熱冷卻塔 (Adiabatic Tower / 100% 絕熱預冷自然散熱・零冰機)'); },
         get cardLabel() { return t('arch.adiabatic_tower.card', null, '絕熱冷卻塔 (零冰機)'); },
         get pillLabel() { return t('arch.adiabatic_tower.pill', null, '絕熱塔'); },
         get dashboardLabel() { return t('arch.adiabatic_tower.dashboard', null, '絕熱密閉冷卻水塔 (Adiabatic Tower)'); },
@@ -110,7 +110,7 @@
                 },
                 derate: (curItem, ctx) => {
                     if (typeof root.CoolingTowerEngine === 'undefined') return 1.0;
-                    const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw };
+                    const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw, rated_wb_c: curItem.wet_bulb_design_c };
                     return root.CoolingTowerEngine.deratedCapacityKW(spec, ctx.designCond.designWb)?.derate_factor ?? 1.0;
                 }
             },
@@ -124,7 +124,8 @@
                 defaultUnitCapKw: 5.5,
                 requiredKw: (ctx) => ctx.hydKw || 5.5,
                 calcQty: () => ({ qty: 3, n1: 3 })
-            }
+            },
+            root.CoolingArchHelpers.pumpEquipment('rej_pump', 'Heat Rejection Loop Pump 排熱側循環泵', (sys) => root.CoolingArchHelpers.archHasPhe(root.CoolingArchRegistry.get('adiabatic_tower'), sys))
         ],
 
         stages: [
@@ -184,7 +185,7 @@
                     title: 'Compute Data Hall',
                     lines: [
                         t('topo.coldPlateLiq', null, 'Cold Plate 晶片液冷'),
-                        t('topo.chipWaterTemp', { sup: sys?.secSupplyC ?? 45, ret: sys?.secReturnC ?? 57 }, `晶片水溫: ${sys?.secSupplyC ?? 45} ⇄ ${sys?.secReturnC ?? 57}°C`)
+                        t('topo.chipWaterTemp', { sup: sys?.secSupplyC ?? ((typeof A === 'function') ? A('design_tcs_supply_c') : 45), ret: sys?.secReturnC ?? ((typeof A === 'function') ? A('design_tcs_return_c') : 55) }, `晶片水溫: ${sys?.secSupplyC ?? ((typeof A === 'function') ? A('design_tcs_supply_c') : 45)} ⇄ ${sys?.secReturnC ?? ((typeof A === 'function') ? A('design_tcs_return_c') : 55)}°C`)
                     ]
                 },
                 {

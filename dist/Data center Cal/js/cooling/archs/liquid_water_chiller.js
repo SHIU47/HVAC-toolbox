@@ -14,7 +14,7 @@
         id: 'water_chiller',
         aliases: [],
         loop: 'liquid',
-        get optionLabel() { return t('arch.water_chiller.option', null, '⚙️ 全額水冷式冰水主機 (Full Mechanical Water Chiller / 全機械壓縮製冷)'); },
+        get optionLabel() { return t('arch.water_chiller.option', null, '全額水冷式冰水主機 (Full Mechanical Water Chiller / 全機械壓縮製冷)'); },
         get cardLabel() { return t('arch.water_chiller.card', null, '全額水冷式冰機'); },
         get pillLabel() { return t('arch.water_chiller.pill', null, '水冷冰機'); },
         get dashboardLabel() { return t('arch.water_chiller.dashboard', null, '水冷冰機製冷 (Water-Cooled Chiller)'); },
@@ -22,6 +22,7 @@
         terminal: 'cdu',
         schematic: 'single_loop',
         params: [
+            root.CoolingArchHelpers.chwPumpingParam('cduChwPsIn_'),
             {
                 key: 'hasPhe',
                 panel: 'custom',
@@ -74,7 +75,9 @@
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
                         chiller_type: 'water_cooled',
-                        cop_curve: curItem.cop_curve || { type: 'fixed' }
+                        cop_curve: curItem.cop_curve || { type: 'fixed' },
+                        t_chws_design: curItem.t_chws_c,
+                        category: curItem.category
                     };
                     return root.ChillerEngine.deratedCapacityKW(spec, ctx.sys?.fwsSupplyC || 40.0, T_cewt, ctx.designCond.designDb)?.derate_factor ?? 1.0;
                 }
@@ -95,7 +98,7 @@
                 },
                 derate: (curItem, ctx) => {
                     if (typeof root.CoolingTowerEngine === 'undefined') return 1.0;
-                    const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw };
+                    const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw, rated_wb_c: curItem.wet_bulb_design_c };
                     return root.CoolingTowerEngine.deratedCapacityKW(spec, ctx.designCond.designWb)?.derate_factor ?? 1.0;
                 }
             },
@@ -126,7 +129,8 @@
                     return { model, capKw };
                 },
                 calcQty: () => ({ qty: 2, n1: 2 })
-            }
+            },
+            root.CoolingArchHelpers.pumpEquipment('chw_primary_pump', 'Primary CHW Pump 一次冰水泵（冰機定流量）', (sys) => root.CoolingArchHelpers.usesPrimarySecondary(sys))
         ],
 
         operatingPoint(sys, w, equip, opts) {
@@ -173,7 +177,7 @@
                 }
             }
 
-            const condOut = Number((tCewt + 5.0).toFixed(1));
+            const condOut = Number((tCewt + ((typeof root.A === 'function') ? root.A('cw_loop_delta_t_c') : 10.0)).toFixed(1));   // V12 E8：原本寫死 +5
             return {
                 mode: 'mechanical',
                 fc_fraction: 0.0,
@@ -214,7 +218,7 @@
                     title: 'Compute Data Hall',
                     lines: [
                         t('topo.coldPlateLiq', null, 'Cold Plate 晶片液冷'),
-                        t('topo.chipWaterTemp', { sup: sys?.secSupplyC ?? 45, ret: sys?.secReturnC ?? 57 }, `晶片水溫: ${sys?.secSupplyC ?? 45} ⇄ ${sys?.secReturnC ?? 57}°C`)
+                        t('topo.chipWaterTemp', { sup: sys?.secSupplyC ?? ((typeof A === 'function') ? A('design_tcs_supply_c') : 45), ret: sys?.secReturnC ?? ((typeof A === 'function') ? A('design_tcs_return_c') : 55) }, `晶片水溫: ${sys?.secSupplyC ?? ((typeof A === 'function') ? A('design_tcs_supply_c') : 45)} ⇄ ${sys?.secReturnC ?? ((typeof A === 'function') ? A('design_tcs_return_c') : 55)}°C`)
                     ]
                 },
                 {
@@ -298,7 +302,7 @@
                     title: t('topo.openTowerTitle', null, '開式冷卻水塔 (Cooling Tower)'),
                     lines: [
                         t('topo.openTowerLine1', null, '冷凝熱蒸發散熱 (Open Tower)'),
-                        t('topo.openTowerLine2', { condIn: op?.temps?.condIn ?? 32 }, `設計進水: ${op?.temps?.condIn ?? 32}°C (WB + 4°C)`),
+                        t('topo.openTowerLine2', { condIn: op?.temps?.condIn ?? 32, app: (typeof root.A === 'function') ? root.A('tower_approach_c') : 5 }, `設計進水: ${op?.temps?.condIn ?? 32}°C (WB + ${(typeof root.A === 'function') ? root.A('tower_approach_c') : 5}°C)`),
                         t('topo.openTowerLine3', null, '承擔 100% 冰機冷凝熱與壓縮功'),
                         t('topo.openTowerLine4', null, '連續補水維持蒸發散熱')
                     ]

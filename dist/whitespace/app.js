@@ -60,7 +60,7 @@ setInterval(() => {
             clock: new THREE.Clock(), raycaster: new THREE.Raycaster(), mouse: new THREE.Vector2(),
             interactables: [], 
             
-            leftHudVisible: window.innerWidth > 768,
+            leftHudVisible: false, // 預設關閉，避免擋住視線
             doorsOpen: false, rackFrontDoors: [],
             chillerDown: false,
             supplyTempOffset: 0,
@@ -93,10 +93,10 @@ setInterval(() => {
                 // Rev D：門架/主管只覆蓋 GPU 櫃區段、抬高至艙內上部（3.05/3.20）。
                 // Phase D2：垂降改為球閥短垂降 + Hose Kit，connectY 邏輯已隨之移除（不再需要）。
                 tcs:    { frameTopY: 3.05, headerY: 3.20,
-                          postXs: [-1.86, 0.31, 2.48],                 // 只覆蓋 GPU 櫃區段
+                          postXs: [-2.48, 0, 2.48],                    // 落在櫃與櫃接縫，不擋機櫃背面
                           postZ: 0.70,                                 // 立柱 z=±0.70，隨新艙牆 wallZ=0.90 內縮
                           beamSpanZ: 1.00,
-                          headerR: 0.055, branchR: 0.022,
+                          headerR: 0.070, branchR: 0.030,              // DN125 (103 m³/h, 2.0 m/s) / DN50 (286 L/min)
                           headerXHalf: 2.80,                           // 只蓋 GPU 櫃區段
                           supplyZ: { A: -0.55, B: 0.55 },
                           returnZ: { A: -0.28, B: 0.28 },
@@ -122,14 +122,17 @@ setInterval(() => {
                 // Rev E Phase E3：舊 hanger 常數塊（細螺桿系統專用：rodR/topY/gridPitchX/gridXMin/
                 // gridXMax/gridZHalf）已隨門架式 common support 取代整套細桿系統而移除（零引用）。
                 // 新支撐站站距/站位改用 buildOverheadTrays() 內自訂的 stationXs 常數。
-                cdu:    { x: -5.0, zA: 1.2, zB: -1.2, w: 1.2, h: 2.2, d: 1.0 },  // 列端佈置，隨新通道寬度外移
+                cdu:    { x: -5.0, zA: 1.2, zB: -1.2, w: 1.2, h: 2.2, d: 1.0,
+                          // 頂面四接口（局部 x；z 為朝操作面方向）：一次側供/回、二次側回/供
+                          ports: { fws: { x: -0.43, zS: 0.38, zR: -0.12 }, tcs: { xR: 0.14, xS: 0.46, z: -0.14 } } },  // 列端佈置，隨新通道寬度外移
                 // Rev D Phase D3：一次側改頂部出管、垂直拔高。
                 // portDx 由規格值 -0.30 調整為 -0.40（詳見 Phase D3 回報）：字面值 -0.30 會讓一次側管
                 // (x=-5.30, r=pipeR 0.075) 與 D2 已建置的二次側回水管(x=-5.25, r=headerR 0.055)只相距
                 // 0.05m，小於兩管半徑和 0.13m，會實際穿模；-0.40 可與二次側兩條管都保持 ≥0.15m 淨距。
-                riser:  { elbowY: 4.85, exitX: -7.20, pipeR: 0.075, portDx: -0.40, portDz: 0.20 },
+                riser:  { elbowY: 4.85, exitX: -7.20, pipeR: 0.070, portDx: -0.40, portDz: 0.20 },
                 // Rev D 新增：機櫃背面垂直 manifold（僅 GPU 櫃，Phase D2 建置）
-                manifold: { xOffset: 0.26, z: 0.82, yTop: 2.05, yBot: 0.40, r: 0.030 },
+                manifold: { xOffset: 0.21, z: 0.90, portY: 1.96, yTop: 2.05, yBot: 0.40, r: 0.030 }, // z/portY：機櫃背面軟管接口
+                busway:   { y: 4.35, h: 0.12, outerZ: 1.35, innerZ: 1.10 },   // 與 buildAisleBusways() 一致
                 // Rev D 新增、Rev E Phase E2 改為單支置中：機櫃背面 PDU busbar 統一常數
                 // （xOffset 0.15→0，每櫃一支置中；w 為 Phase E2 新增，單支加寬到 0.12）
                 pdu:      { xOffset: 0, z: 0.87, yTop: 1.95, yBot: 0.30, w: 0.12 },
@@ -168,24 +171,34 @@ setInterval(() => {
 
                 this.createTextures();
                 this.createMaterials();
-                this.setupLighting();
+                // this.setupLighting();        // 由 js/ws_room.js 取代
+                this.ws = WSEngine.solve();     // 熱平衡/水力/電力計算
+                this.setupLightingV2();
                 
-                this.buildEnvironment();
+                // this.buildEnvironment();
+                this.buildEnvironmentV2();
                 this.initLayers();
                 this.buildHotAisleContainment();
-                this.buildDataCenter();
+                // this.buildDataCenter();      // createRack/createCDU 保留，改用 js/ws_rack.js、js/ws_cdu.js
+                this.buildDataCenterV2();
                 // this.buildPiping(); // Phase 2: 由 buildTCS() 取代（Vera Rubin 耐震分歧管系統）
                 this.pipeGroup = new THREE.Group(); this.scene.add(this.pipeGroup); // 空殼保留，togglePipes/toggleCFD/updateExplodedView 仍引用它
-                this.buildTCS();
+                // this.buildTCS();             // 由 js/ws_piping.js 取代
+                this.buildTCSV2();
                 // this.buildPowerBusways(); // Phase 3: 由 buildOverheadTrays() 取代（Vera Rubin 上空線架系統）
                 this.buswayGroup = new THREE.Group(); this.scene.add(this.buswayGroup); // 空殼保留，toggleCFD/updateExplodedView 仍引用它
                 this.buildOverheadTrays();
-                this.buildRackRearPDU();
-                this.buildRackManifolds(); // Rev D Phase D2 新增：機櫃背面垂直 manifold
-                this.buildRackCableEntries(); // Rev D Phase D5 新增：機櫃頂面纜線入口組件
+                this.trimOverheadTrays();       // 移除舊斜拉軟管
+                this.buildCopperTrayV2();       // 銅纜網籃改為連續圓角環
+                this.buildPowerWhips();         // 800 VDC 櫃頂引下線
+                // this.buildRackRearPDU();     // 母排/歧管已併入 js/ws_rack.js 機櫃背面
+                // this.buildRackManifolds(); // Rev D Phase D2 新增：機櫃背面垂直 manifold
+                // this.buildRackCableEntries(); // Rev D Phase D5 新增：機櫃頂面纜線入口組件
                 this.buildAisleBusways(); // Rev E Phase E4 新增：艙內 busway 匯流排槽系統
-                this.buildRackTypeLabels(); // Rev F Phase F2 新增：機櫃角色型別標示板
+                // this.buildRackTypeLabels(); // Rev F Phase F2 新增：機櫃角色型別標示板
                 this.buildFanWalls(); // Rev F Phase F4 新增：房間級風牆機組 + 預留擴充位
+                this.finalizeLook();
+                this.initEngineUI();
                 // buildInstancedDetails 已移至 createRack 中處理
 
                 window.addEventListener('resize', () => this.resize());
@@ -716,7 +729,7 @@ setInterval(() => {
                     this.pushInstMatrix(railMatrices, xPos, rackTopY - railH / 2, aisleCenterZ);
                 });
                 addInstMesh(containGroup, new THREE.BoxGeometry(0.03, doorH, doorW), panelMat, doorMatrices);
-                addInstMesh(containGroup, new THREE.PlaneGeometry(0.65, 0.24), this.materials.hotAisleBadge, badgeMatrices); // 依使用者參考紅框放大（原 0.28×0.105），比例維持配合 Foxconn 字樣貼圖
+                // addInstMesh(containGroup, new THREE.PlaneGeometry(0.65, 0.24), this.materials.hotAisleBadge, badgeMatrices); // 依使用者參考紅框放大（原 0.28×0.105），比例維持配合 Foxconn 字樣貼圖
                 addInstMesh(containGroup, new THREE.BoxGeometry(0.04, rackTopY, 0.04), darkMat, doorPostMatrices);
                 addInstMesh(containGroup, new THREE.BoxGeometry(0.08, railH, aisleWidth + 0.06), darkMat, railMatrices);
 
@@ -4003,6 +4016,7 @@ setInterval(() => {
                     units.push({ obj, orig: obj.position.clone(), d: obj.parent ? toLocal(obj.parent, delta) : delta });
                 };
                 const visit = (obj, cfg) => {
+                    if (obj.userData.spreadUnit) { addUnit(obj, cfg); return; } // 管路/引下線整組位移，避免同一條管被拆散
                     if (obj.isInstancedMesh && obj.count > 1) {
                         const orig = [], deltas = [], m = new THREE.Matrix4(), pos = new THREE.Vector3();
                         for (let i = 0; i < obj.count; i++) {
@@ -4573,6 +4587,7 @@ setInterval(() => {
                 const dt = Math.min(this.clock.getDelta(), 0.1);
                 
                 this.controls.update();
+                if (this.tick) this.tick();
 
                 // Animating Fluid Flow
                 if (this.textures) {
