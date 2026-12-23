@@ -285,7 +285,7 @@
 
                     <!-- SVG 畫布 (viewBox 0 0 1160 300) -->
                     <div class="w-full overflow-x-auto pt-1">
-                        <svg viewBox="0 0 1160 300" class="w-full min-w-[1000px] h-auto select-none font-sans">
+                        <svg viewBox="0 0 1160 300" class="w-full min-w-[640px] h-auto select-none font-sans">
                             <!-- 1. 白區 IT 機櫃廢熱源 (Air Heat Load) -->
                             <rect x="20" y="25" width="150" height="250" rx="10" fill="#0f172a" stroke="#475569" stroke-width="2" />
                             <rect x="20" y="25" width="150" height="30" rx="10" fill="#1e293b" />

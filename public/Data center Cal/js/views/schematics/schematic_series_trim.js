@@ -311,7 +311,7 @@
 
                     <!-- SVG 拓樸畫布 (viewBox 0 0 1260 330) -->
                     <div class="w-full overflow-x-auto pt-1">
-                        <svg viewBox="0 0 1260 330" class="w-full min-w-[1050px] h-auto select-none font-sans">
+                        <svg viewBox="0 0 1260 330" class="w-full min-w-[640px] h-auto select-none font-sans">
                             <!-- 1. COMPUTE DATA HALL (AI GPU 機櫃與冷板) -->
                             <rect x="20" y="35" width="130" height="250" rx="10" fill="#0f172a" stroke="#475569" stroke-width="2" />
                             <rect x="20" y="35" width="130" height="28" rx="10" fill="#1e293b" />

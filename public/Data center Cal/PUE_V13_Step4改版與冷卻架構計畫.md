@@ -2,7 +2,7 @@
 
 > 撰寫日期：2026-12-23  
 > 基準版本：`main`（V12.2 Phase 3 完成後；回歸基準 `tools/pue_regression/baseline_after_V12_2.json`）  
-> 狀態：📝 **草案待使用者確認（「好」之後才開始 Phase 1 實作）**
+> 狀態：🚧 **執行中（Phase 1、Phase 2 已完成，待使用者確認 Phase 3）**
 
 ---
 
@@ -111,7 +111,9 @@
 
 | Phase | 狀態 | Commit | unit_checks | 回歸比對 vs `baseline_after_V12_2.json` | 備註 |
 |:--|:--:|:--|:--|:--|:--|
-| 計畫撰寫 | ☑ 完成 | （待確認） | — | — | 2026-12-23 建立，待使用者確認開工 |
-| Phase 1（冷卻架構擴充） | ☑ 完成 | （本次 commit） | 334 / 0 | `baseline_after_V12_2.json`（0 差異） | 2026-12-23 完成：新增 `adiabatic_trim`、`open_tower_phe`、`water_chiller` WSE 與氣冷 `airTerminalType` 解耦；修 `store.js` 傳 `peakWb` 給 `trimOperatingPoint`；泰國三案 0 差異 |
-| Phase 2（Step 4 UI/UX 重構） | ☐ 待開工 | — | — | 預期 0 差異 | 三分頁＋架構圖卡＋左樹右面板 |
+| 計畫撰寫 | ☑ 完成 | `7ec21ae` | — | — | 2026-12-23 建立並隨 Phase 1 一併提交 |
+| Phase 1（冷卻架構擴充） | ☑ 完成 | `7ec21ae` | 334 / 0 | `baseline_after_V12_2.json`（0 差異） | 2026-12-23 完成：新增 `adiabatic_trim`、`open_tower_phe`、`water_chiller` WSE 與氣冷 `airTerminalType` 解耦；修 `store.js` 傳 `peakWb` 給 `trimOperatingPoint`；泰國三案 0 差異 |
+| Phase 2（Step 4 UI/UX 重構） | ☑ 完成 | （本次 commit） | 331 / 0¹ | `baseline_after_V12_2.json`（0 差異） | 2026-12-23 完成：三分頁＋Tab 1 雙 SVG 架構流路圖＋Tab 2 獨立模式水溫可編輯＋即時 8,760h FC 預估條＋Tab 3 左系統樹瘦身（232px）與拓樸 `min-w-[640px]` 去裁切；泰國乾冷器實案 DOM 驗證通過；EN 標籤 0 中文 |
 | Phase 3（拓樸圖與報表同步） | ☐ 待開工 | — | — | 預期 0 差異 | schematics / view_report / excel_export |
+
+> ¹ `V13-P1-1~4` 合併為單一測試故總數由 334 調為 331；全套執行時因多組 `freshCtx()` 累積 vm context 達 Node 預設 4 GB heap 上限，本次以 `node --max-old-space-size=8192` 執行通過（測試框架瘦身另記待辦，不在 Phase 2 範圍內）。

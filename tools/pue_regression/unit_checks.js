@@ -6739,16 +6739,52 @@ test('V12.2-U-P1 Phase 3 UI/UX checks (catalog 2B, Step 4/5/6, CSV, i18n, ViewWe
   win.AppStore.calculate();
   const c = win.document.getElementById('stepContent');
 
-  // U-P1-1/2/4: Step 4 anchors, Section 5 controls, 5 liquid archs, head buttons, min-w select
+  // U-P1-1/2/4 & V13-P2: Step 4 3-tab UI, arch cards, live FC preview, left system tree, 7 liquid archs
   win.ViewCooling.render(c);
-  assert(/5 款液冷架構/.test(c.innerHTML), 'stepDesc says 5 liquid archs');
+  assert(/7 款液冷架構/.test(c.innerHTML), 'stepDesc says 7 liquid archs');
   assert(!/系統已鎖定無法前往 Step 5/.test(c.innerHTML), 'no outdated locked wording');
-  assert(/href="#step4sec1"/.test(c.innerHTML) && /href="#step4sec5"/.test(c.innerHTML), 'anchor links present');
+  assert(/data-step4-tab="arch"/.test(c.innerHTML) && /data-step4-tab="temps"/.test(c.innerHTML) && /data-step4-tab="sizing"/.test(c.innerHTML), '3 tab buttons present');
   assert(/id="btnApplyHeadLiq"/.test(c.innerHTML) && /id="btnApplyHeadAir"/.test(c.innerHTML), 'head apply button ids present');
   assert(/min-w-\[200px\]/.test(c.innerHTML), 'terminal select has min-w-[200px]');
-  const sec5Idx = c.innerHTML.indexOf('id="step4sec5"');
+  assert(/id="step4Tab1SvgPreview"/.test(c.innerHTML), 'Tab 1 SVG preview panel present');
+  assert((c.innerHTML.match(/<svg viewBox="0 0 560 148"/g) || []).length === 2, 'Tab 1 renders 2 live SVG flow diagrams');
+  assert(/id="step4LiveFcPreview"/.test(c.innerHTML), 'live FC preview present in Tab 2');
+  assert(/id="step4SystemTree"/.test(c.innerHTML), 'system tree present in Tab 3');
+  assert(!/min-w-\[1050px\]|min-w-\[1000px\]/.test(c.innerHTML), 'schematics no longer force 1000/1050px min width');
+  // Unlinked temps mode must still show editable temperature inputs in Tab 2 #sitePanel
+  const prevLink = win.AppStore.getSiteCooling().linkTemps;
+  win.AppStore.getSiteCooling().linkTemps = false;
+  win.ViewCooling.render(c);
+  assert(/<input type="number"/.test(win.document.getElementById('sitePanel').innerHTML), 'Tab 2 still renders editable temp inputs when unlinked');
+  win.AppStore.getSiteCooling().linkTemps = prevLink;
+  win.ViewCooling.render(c);
+  const treeIdx = c.innerHTML.indexOf('id="step4Tab_sizing"');
   const focusIdx = c.innerHTML.indexOf('smartAccordion()');
-  assert(sec5Idx >= 0 && focusIdx > sec5Idx, 'expand/filter buttons moved inside Section 5 header');
+  assert(treeIdx >= 0 && focusIdx > treeIdx, 'smartAccordion moved inside Tab 3 system tree');
+  // 7 liquid arch cards & 3 air source cards + terminal selector
+  assert.strictEqual((c.innerHTML.match(/data-arch-card="liquid:/g) || []).length, 7, '7 liquid arch cards');
+  assert.strictEqual((c.innerHTML.match(/data-arch-card="air:/g) || []).length, 3, '3 air source cards');
+  assert(/data-air-terminal="crah"/.test(c.innerHTML) && /data-air-terminal="rdhx"/.test(c.innerHTML), 'air terminal selector cards present');
+  // Tab switching toggles hidden class cleanly
+  win.ViewCooling.setTab('temps');
+  assert(win.document.getElementById('step4Tab_arch').classList.contains('hidden'), 'arch tab hidden');
+  assert(!win.document.getElementById('step4Tab_temps').classList.contains('hidden'), 'temps tab visible');
+  win.ViewCooling.setTab('sizing');
+  assert(!win.document.getElementById('step4Tab_sizing').classList.contains('hidden'), 'sizing tab visible');
+  // Interactive state updates from Tab 1 cards
+  win.ViewCooling.selectSiteArch('liquid', 'open_tower_phe');
+  assert.strictEqual(win.ViewCooling._dominantSystem('liquid').architecture, 'open_tower_phe', 'selectSiteArch switches liquid to open_tower_phe');
+  win.ViewCooling.selectSiteArch('liquid', 'water_chiller');
+  win.ViewCooling.toggleLiquidWse(true);
+  assert.strictEqual(win.ViewCooling._dominantSystem('liquid').enableWse, true, 'toggleLiquidWse sets enableWse=true');
+  win.ViewCooling.setAirTerminalType('rdhx');
+  assert.strictEqual(win.ViewCooling._dominantSystem('air').airTerminalType, 'rdhx', 'setAirTerminalType sets rdhx');
+  // EN mode Step 4 has 0 CJK chars in visible tab labels (ignoring HTML comments and user project unit names)
+  win.I18N.setLang('en');
+  win.ViewCooling.render(c);
+  assert(!/架構與分組|水溫與設計基準|設備選型與檢核|零耗水|微耗水/.test(c.textContent || ''), 'EN Step 4 UI labels translated cleanly');
+  win.I18N.setLang('zh-TW');
+  win.ViewCooling.setTab('arch');
 
   // U-P1-2/6: Step 5 -> 6 CTA, heatmap KPI pue/db, inline-flex, active tab after EN toggle
   win.ViewDashboard.render(c);
@@ -6795,26 +6831,26 @@ test('V12.2-U-P1 Phase 3 UI/UX checks (catalog 2B, Step 4/5/6, CSV, i18n, ViewWe
   assert(/僅顯示前 50 \//.test(c.innerHTML), 'truncation notice shown when > 50 stations');
 });
 
-test('V13-P1-1 adiabatic_trim registers, runs dry/wet/trim modes, sizes trim chiller and rejects compressor heat', () => {
+test('V13-P1-1~4 adiabatic_trim, open_tower_phe, water_chiller WSE, and airTerminalType=rdhx', () => {
   const ctxC = freshCtx();
+  // 1. adiabatic_trim
   const atTrim = ctxC.CoolingArchRegistry.get('adiabatic_trim');
   assert(atTrim, 'adiabatic_trim registered');
   assert.strictEqual(atTrim.flags.isTrim, true);
   assert.strictEqual(atTrim.flags.isAdiabatic, true);
-  const sys = { architecture: 'adiabatic_trim', fwsSupplyC: 40, fwsReturnC: 55, dryCoolerApproachC: 5, pheApproachC: 2, adiabaticSaturationEfficiencyPct: 85 };
-  const opDry = atTrim.operatingPoint(sys, { db: 25, wb: 18 });
+  const sysAt = { architecture: 'adiabatic_trim', fwsSupplyC: 40, fwsReturnC: 55, dryCoolerApproachC: 5, pheApproachC: 2, adiabaticSaturationEfficiencyPct: 85 };
+  const opDry = atTrim.operatingPoint(sysAt, { db: 25, wb: 18 });
   assert.strictEqual(opDry.mode, 'free', 'dry cool hour is free');
   assert.strictEqual(opDry.chiller_fraction, 0);
-  const opWet = atTrim.operatingPoint(sys, { db: 36, wb: 26 });
+  const opWet = atTrim.operatingPoint(sysAt, { db: 36, wb: 26 });
   assert.strictEqual(opWet.isDry, false, 'spray active at 36C DB');
   assert(opWet.mode === 'partial' || opWet.mode === 'free', 'wet mode handles load');
-  const eq = {
+  const eqAt = {
     adiabatic_tower: [{ heat_rejection_kw: 1000, fan_kw_dx: 15, qty_running: 2, qty_total: 3, wet_bulb_design_c: 28 }],
     trim_chiller: [{ cooling_capacity_kw: 600, cop_design: 6.0, qty_running: 2, qty_total: 3, chiller_type: 'water_cooled', cop_curve: { type: 'fixed' } }]
   };
-  const simHot = atTrim.simulateHour({ Q_kw: 1000, sys, w: { db: 42, wb: 35 }, equip: eq });
+  const simHot = atTrim.simulateHour({ Q_kw: 1000, sys: sysAt, w: { db: 42, wb: 35 }, equip: eqAt });
   assert.strictEqual(simHot.deficitKw, 0, 'no deficit with trim chiller sized');
-  // Sizing check: hydraulics includes rej_pump and chw_pump; adiabatic_tower adds trim compressor power on hot design day
   const S = ctxC.AppStore;
   S.updateSite('高雄 (Kaohsiung)');
   const du = S.state.halls[0].dus[0];
@@ -6829,10 +6865,8 @@ test('V13-P1-1 adiabatic_trim registers, runs dry/wet/trim modes, sizes trim chi
   const towerItem = du.plantDesign.cduSystem.sizing.find(s => s.key === 'adiabatic_tower');
   const liqKw = Math.round(du.plantDesign.cduSystem.designBasis.liq_load_kw);
   assert(towerItem && towerItem.requiredKw >= liqKw, 'adiabatic_tower requiredKw includes trim compressor heat when trimming');
-});
 
-test('V13-P1-2 open_tower_phe mandates PHE, filters open towers, and adds no closed-tower spray pump', () => {
-  const ctxC = freshCtx();
+  // 2. open_tower_phe
   const otp = ctxC.CoolingArchRegistry.get('open_tower_phe');
   const cct = ctxC.CoolingArchRegistry.get('cooling_tower_hx');
   assert(otp, 'open_tower_phe registered');
@@ -6840,33 +6874,27 @@ test('V13-P1-2 open_tower_phe mandates PHE, filters open towers, and adds no clo
   const ctDef = otp.equipment.find(e => e.key === 'cooling_tower');
   assert.strictEqual(ctDef.catalogFilter({ model: 'BAC FXV Closed', tower_type: 'closed_tower' }), false, 'rejects closed tower');
   assert.strictEqual(ctDef.catalogFilter({ model: 'BAC Series 3000', tower_type: 'open_tower' }), true, 'accepts open tower');
-  const sys = { fwsSupplyC: 40, fwsReturnC: 55, ctApproachC: 5, pheApproachC: 2, hasPhe: true };
-  const dev = { cooling_tower: [{ heat_rejection_kw: 1000, fan_kw_dx: 15, spray_kw: 5, qty_running: 1, qty_total: 2, wet_bulb_design_c: 28 }] };
-  const simOpen = otp.simulateHour({ Q_kw: 1000, sys, w: { db: 30, wb: 22 }, equip: dev });
-  const simClosed = cct.simulateHour({ Q_kw: 1000, sys, w: { db: 30, wb: 22 }, equip: dev });
+  const sysOp = { fwsSupplyC: 40, fwsReturnC: 55, ctApproachC: 5, pheApproachC: 2, hasPhe: true };
+  const devOp = { cooling_tower: [{ heat_rejection_kw: 1000, fan_kw_dx: 15, spray_kw: 5, qty_running: 1, qty_total: 2, wet_bulb_design_c: 28 }] };
+  const simOpen = otp.simulateHour({ Q_kw: 1000, sys: sysOp, w: { db: 30, wb: 22 }, equip: devOp });
+  const simClosed = cct.simulateHour({ Q_kw: 1000, sys: sysOp, w: { db: 30, wb: 22 }, equip: devOp });
   assert(simOpen.fanKw < simClosed.fanKw, 'open tower must not add closed-tower spray pump power');
-});
 
-test('V13-P1-3 water_chiller enableWse toggles between full mechanical and WSE free cooling', () => {
-  const ctxC = freshCtx();
+  // 3. water_chiller enableWse
   const wc = ctxC.CoolingArchRegistry.get('water_chiller');
-  const eq = {
+  const eqWc = {
     water_cooled_chiller: [{ cooling_capacity_kw: 1000, cop_design: 6.0, qty_running: 1, qty_total: 2, chiller_type: 'water_cooled', cop_curve: { type: 'fixed' } }],
     cooling_tower: [{ heat_rejection_kw: 1200, fan_kw_dx: 15, qty_running: 1, qty_total: 2, wet_bulb_design_c: 28 }]
   };
-  const simOff = wc.simulateHour({ Q_kw: 800, sys: { fwsSupplyC: 35, fwsReturnC: 45, enableWse: false }, w: { db: 15, wb: 10 }, equip: eq });
-  const simOn  = wc.simulateHour({ Q_kw: 800, sys: { fwsSupplyC: 35, fwsReturnC: 45, enableWse: true },  w: { db: 15, wb: 10 }, equip: eq });
+  const simOff = wc.simulateHour({ Q_kw: 800, sys: { fwsSupplyC: 35, fwsReturnC: 45, enableWse: false }, w: { db: 15, wb: 10 }, equip: eqWc });
+  const simOn  = wc.simulateHour({ Q_kw: 800, sys: { fwsSupplyC: 35, fwsReturnC: 45, enableWse: true },  w: { db: 15, wb: 10 }, equip: eqWc });
   assert.strictEqual(simOff.mode, 'mechanical', 'WSE off stays mechanical');
   assert(simOff.compressorKw > 0, 'WSE off runs compressor');
   assert.strictEqual(simOn.mode, 'free', 'WSE on achieves free cooling at WB=10C / FWS=35C');
   assert.strictEqual(simOn.compressorKw, 0, 'WSE on turns compressor off');
-});
 
-test('V13-P1-4 airTerminalType=rdhx decouples RDHX terminal across all 3 air plant sources', () => {
-  const ctxC = freshCtx();
-  const S = ctxC.AppStore;
+  // 4. airTerminalType=rdhx
   for (const arch of ['water_cooled_chiller', 'air_cooled_chiller', 'chilled_water_plant']) {
-    const du = S.state.halls[0].dus[0];
     du.plantDesign.fanwallSystem.architecture = arch;
     du.plantDesign.fanwallSystem.airTerminalType = 'rdhx';
     du.plantDesign.fanwallSystem.chwSupplyC = 12;
@@ -6879,7 +6907,6 @@ test('V13-P1-4 airTerminalType=rdhx decouples RDHX terminal across all 3 air pla
     const v = ctxC.SizingEngine.validateFw(du.plantDesign.fanwallSystem, du.plantDesign.fanwallSystem.hydraulics);
     assert(v.checks.some(c => /結露|condensation/i.test(c)), `${arch}+rdhx emits condensation warning at 12C`);
   }
-  // Legacy architecture:'rdhx' remains intact
   assert(ctxC.CoolingArchRegistry.get('rdhx')?.flags?.isRdhx === true, 'legacy rdhx architecture preserved');
 });
 
