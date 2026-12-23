@@ -43,8 +43,18 @@
     const setP = (path, v) => { const ks = path.split('.'); const last = ks.pop(); ks.reduce((o, k) => o[k], state)[last] = v; };
 
     // ---------- HTML ----------
+    const spin = path => `<div class="spin"><button type="button" tabindex="-1" data-spin="${path}" data-dir="1" aria-label="+"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M1 7 5 3l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" tabindex="-1" data-spin="${path}" data-dir="-1" aria-label="−"><svg width="9" height="9" viewBox="0 0 10 10"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>`;
     const num = (path, label, unit) =>
-        `<div class="field"><label for="f-${path}">${label}</label><div class="iw"><input id="f-${path}" data-k="${path}" type="number" step="any" inputmode="decimal"><span class="u" data-unit="${path}">${unit}</span></div></div>`;
+        `<div class="field"><label for="f-${path}">${label}</label><div class="iw"><input id="f-${path}" data-k="${path}" type="number" step="any" inputmode="decimal"><span class="u" data-unit="${path}">${unit}</span>${spin(path)}</div></div>`;
+    // 各欄位步進量
+    const KIND_STEP = { wb: 0.5, rh: 1, dp: 0.5, w: 0.1 };
+    const stepOf = path => {
+        if (path === 'g.altitude') return 10;
+        if (path === 'g.P') return 0.1;
+        if (path === 'g.flow') return 100;
+        if (path.endsWith('.val')) return KIND_STEP[state[path[0]].kind];
+        return 0.5;
+    };
     const seg = (path, opts) => `<div class="seg" data-seg="${path}">${opts.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join('')}</div>`;
     const stateIn = (k, title, sub) => `<div class="state-in" style="--sc:${COLOR[k]}">
             <div class="sh"><span>${title}</span><span style="color:var(--muted);font-weight:600;font-size:11px">${sub}</span></div>
@@ -58,7 +68,7 @@
             <div class="sec-h"><span class="dot" style="background:var(--ink-2)"></span>${T.secSys}</div>
             <div class="f2">${num('g.altitude', T.altitude, 'm')}${num('g.P', T.pressure, 'kPa')}</div>
             <div class="field"><label for="f-g.flow">${T.airflow}</label>
-                <div class="iw"><input id="f-g.flow" data-k="g.flow" type="number" step="any" inputmode="decimal">
+                <div class="iw"><input id="f-g.flow" data-k="g.flow" type="number" step="any" inputmode="decimal">${spin('g.flow')}
                 <select data-k="g.unit" style="flex:none;width:84px;font-family:var(--mono);font-weight:600;color:var(--muted)" aria-label="unit"><option value="cmh">CMH</option><option value="cfm">CFM</option></select></div>
                 <span class="hint">${T.flowHint}</span>
             </div>
@@ -114,6 +124,39 @@
             update();
         });
         $('btnCopy').addEventListener('click', copyReport);
+
+        // 上下箭頭：按鈕（長按連續）與鍵盤 ↑↓（Shift ×10）
+        let holdT = null;
+        const stopHold = () => { clearTimeout(holdT); holdT = null; };
+        document.addEventListener('pointerdown', e => {
+            const b = e.target.closest('button[data-spin]');
+            if (!b) return;
+            e.preventDefault();
+            const go = () => stepField(b.dataset.spin, +b.dataset.dir);
+            go();
+            const repeat = d => { holdT = setTimeout(() => { go(); repeat(60); }, d); };
+            stopHold();
+            repeat(400);
+            b.addEventListener('pointerleave', stopHold, { once: true });
+        });
+        ['pointerup', 'pointercancel'].forEach(ev => document.addEventListener(ev, stopHold));
+        window.addEventListener('blur', stopHold);
+        document.addEventListener('keydown', e => {
+            const el = e.target.closest('input[data-k]');
+            if (!el || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+            e.preventDefault();
+            stepField(el.dataset.k, (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1));
+        });    }
+    function stepField(path, dir) {
+        const el = $(`f-${path}`);
+        const step = stepOf(path);
+        const cur = parseFloat(el.value);
+        const dec = Math.max((String(step).split('.')[1] || '').length, (String(isFinite(cur) ? cur : 0).split('.')[1] || '').length);
+        let v = +((isFinite(cur) ? cur : 0) + dir * step).toFixed(Math.min(dec, 4));
+        if (path === 'g.flow' || path.endsWith('.val') && state[path[0]].kind !== 'wb' && state[path[0]].kind !== 'dp') v = Math.max(0, v);
+        if (path.endsWith('.val') && state[path[0]].kind === 'rh') v = Math.min(100, v);
+        el.value = v;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
     }
     // 切換第二參數時保留同一狀態點
     function convertKind(k, kind) {

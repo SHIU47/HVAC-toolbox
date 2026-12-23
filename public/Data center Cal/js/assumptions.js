@@ -39,13 +39,13 @@ const ASSUMPTIONS = {
     val: 28, unit: 'm',
     label: 'CDU 一次側泵浦預設揚程',
     label_en: 'Default CDU primary loop pump head',
-    ref: '概估值，正式設計需依管路壓損計算（可用本站「水管風管壓損計算」工具）'
+    ref: '概估值，正式設計需依管路壓損計算（可用本站「HydroFlow Studio」工具）'
   },
   fw_pump_head_default_m: {
     val: 22, unit: 'm',
     label: 'Fanwall 二次側泵浦預設揚程',
     label_en: 'Default Fanwall secondary loop pump head',
-    ref: '概估值，正式設計需依管路壓損計算（可用本站「水管風管壓損計算」工具）'
+    ref: '概估值，正式設計需依管路壓損計算（可用本站「HydroFlow Studio」工具）'
   },
   tower_heat_rejection_factor: {
     val: 1.2, unit: '-',

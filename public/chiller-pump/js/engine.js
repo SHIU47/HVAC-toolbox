@@ -131,22 +131,27 @@ const PumpEngine = (() => {
         const t = TYPES[L.pumpType];
         const T = L.temp;
         const rho = waterRho(T), cp = waterCp(T);
+        // 直接流量模式 (通用選型)：L.qDirect m³/h，不經冷凍噸換算
+        const direct = L.qDirect !== undefined;
         const factor = loopKey === 'cw' ? g.cwFactor : 1;
-        const heatKW = g.rt * factor * KW_PER_RT;
+        const heatKW = direct ? null : g.rt * factor * KW_PER_RT;
 
         const bad = [];
-        if (!(g.rt > 0)) bad.push('rt');
-        if (!(L.dt > 0)) bad.push('dt');
+        if (direct) { if (!(L.qDirect > 0)) bad.push('qDirect'); }
+        else {
+            if (!(g.rt > 0)) bad.push('rt');
+            if (!(L.dt > 0)) bad.push('dt');
+        }
         if (!(L.head > 0)) bad.push('head');
         if (!(L.duty >= 1)) bad.push('duty');
         if (!(L.hStatic >= 0) || L.hStatic >= L.head) bad.push('hStatic');
         if (!(L.selPct >= 50 && L.selPct <= 130)) bad.push('selPct');
         if (L.effMode === 'manual' && !(L.effManual > 10 && L.effManual <= 95)) bad.push('effManual');
-        if (loopKey === 'cw' && !(factor > 0)) bad.push('cwFactor');
+        if (!direct && loopKey === 'cw' && !(factor > 0)) bad.push('cwFactor');
         if (bad.length) { res.ok = false; res.invalid = bad; return res; }
 
         // 1) 流量
-        const Qtot = heatKW / (rho * cp * L.dt);      // m³/s
+        const Qtot = direct ? L.qDirect / 3600 : heatKW / (rho * cp * L.dt);      // m³/s
         const N = Math.round(L.duty);
         const Qd = Qtot / N;
         const Hd = L.head;
@@ -310,6 +315,6 @@ const PumpEngine = (() => {
 
     return {
         design, headAt, TYPES, waterRho, waterCp, waterPv, atmPressure,
-        MOTOR_KW, CURVE_END_X, KW_PER_RT, M3H_TO_GPM
+        MOTOR_KW, MOTOR_EFF, pickMotor, motorSF, VFD_EFF, POR, CURVE_END_X, KW_PER_RT, M3H_TO_GPM
     };
 })();

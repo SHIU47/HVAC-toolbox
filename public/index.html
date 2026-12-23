@@ -9,7 +9,7 @@
     
     <!-- SEO & Social Sharing (Google / Microsoft Bing / Edge) -->
     <meta name="description" content="東旭的空調工具箱為專業 HVAC 空調工程師提供冰機水泵換算、空氣線圖 Pro、風管尺寸檢核、無塵室大師 Pro (ISO 14644)、AI 液冷資料中心 (NVIDIA Vera Rubin / DSX POD / PUE) 與全球 165 測站 EPW 氣候分析等精準計算與 3D 數位孿生工具。">
-    <meta name="keywords" content="HVAC, 空調工程計算, 東旭的空調工具箱, 冰機水泵換算, 空氣線圖 Pro, 無塵室大師, ISO 14644, AI 資料中心液冷, NVIDIA Vera Rubin, DSX POD, PUE 計算, 風管尺寸檢核, 壓損計算, 膨脹水箱, 緩衝水槽, 全球氣象 EPW, Free Cooling, 板式熱交換器">
+    <meta name="keywords" content="HVAC, 空調工程計算, 東旭的空調工具箱, 冰機水泵換算, 空氣線圖 Pro, 無塵室大師, ISO 14644, AI 資料中心液冷, NVIDIA Vera Rubin, DSX POD, PUE 計算, 風管尺寸檢核, 水泵選型, 風機選型, 膨脹水箱, 緩衝水槽, 全球氣象 EPW, Free Cooling, 板式熱交換器">
     <meta name="author" content="東旭 (HVAC Pro-Suite)">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
     <meta name="bingbot" content="index, follow">
@@ -47,7 +47,7 @@
       "applicationCategory": "EngineeringApplication",
       "operatingSystem": "Web",
       "inLanguage": ["zh-TW", "en"],
-      "description": "專業 HVAC 空調工程師數位平台：整合冰機水泵換算、空氣線圖 Pro、最不利環路壓損、無塵室大師 Pro (ISO 14644)、AI 資料中心液冷 (Vera Rubin NVL72 / DSX POD) 及全球 165 測站 EPW 氣候分析。",
+      "description": "專業 HVAC 空調工程師數位平台：整合冰機水泵換算、空氣線圖 Pro、水泵／風機選型、無塵室大師 Pro (ISO 14644)、AI 資料中心液冷 (Vera Rubin NVL72 / DSX POD) 及全球 165 測站 EPW 氣候分析。",
       "author": {
         "@type": "Person",
         "name": "東旭 (Shiu)",
@@ -1863,20 +1863,20 @@
                     </div>
 
                     <!-- Bento 4: Psychrometrics & Critical Path (4 cols) -->
-                    <div onclick="openToolById('PRL-01')" class="bento-card group md:col-span-4 relative rounded-3xl p-7 bg-slate-950 text-white border border-sky-500/40 overflow-hidden cursor-pointer flex flex-col justify-between min-h-[240px]">
-                        <img loading="lazy" src="./assets/bg/PRL-01.jpg" alt="最不利環路壓損與水力管網" class="absolute inset-0 w-full h-full object-cover opacity-50 group-hover:opacity-70 group-hover:scale-105 transition-all duration-700 pointer-events-none">
+                    <div onclick="openToolById('PFS-01')" class="bento-card group md:col-span-4 relative rounded-3xl p-7 bg-slate-950 text-white border border-sky-500/40 overflow-hidden cursor-pointer flex flex-col justify-between min-h-[240px]">
+                        <img loading="lazy" src="./assets/bg/PFS-01.jpg" alt="水泵與風機機房" class="absolute inset-0 w-full h-full object-cover opacity-50 group-hover:opacity-70 group-hover:scale-105 transition-all duration-700 pointer-events-none">
                         <div class="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/60 to-sky-950/30 pointer-events-none"></div>
                         <div class="relative z-10 flex items-center justify-between mb-3">
-                            <span class="px-3 py-1 rounded-full bg-slate-950/70 border border-sky-400/50 text-sky-200 font-mono text-[10px] font-bold backdrop-blur-md">PRL-01 + PSY-PRO</span>
-                            <i class="fa-solid fa-chart-area text-sky-300 text-lg drop-shadow"></i>
+                            <span class="px-3 py-1 rounded-full bg-slate-950/70 border border-sky-400/50 text-sky-200 font-mono text-[10px] font-bold backdrop-blur-md">PFS-01 · PUMP &amp; FAN</span>
+                            <i class="fa-solid fa-fan text-sky-300 text-lg drop-shadow"></i>
                         </div>
                         <div class="relative z-10 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
-                            <h3 class="text-xl font-black text-white mb-2">空氣線圖 Pro & 最不利環路壓損</h3>
+                            <h3 class="text-xl font-black text-white mb-2">水泵／風機選型工作室</h3>
                             <p class="text-slate-100 text-xs md:text-sm leading-relaxed mb-4">
-                                Darcy-Weisbach 摩擦係數迭代、配件當量長度與盤管混風線條 Mapping。
+                                泵浦與風機性能曲線、系統曲線、AMCA 201 system effect、密度修正與 VFD／IGV／風門年耗電比較。
                             </p>
                         </div>
-                        <div class="relative z-10 font-mono text-[10px] text-sky-300 font-bold drop-shadow">Hydronics × Psychrometrics →</div>
+                        <div class="relative z-10 font-mono text-[10px] text-sky-300 font-bold drop-shadow">Pumps × Fans →</div>
                     </div>
 
                     <!-- Bento 5: Water Tank 3D & Hydronics (3 cols) -->
@@ -2732,7 +2732,7 @@
                 { id: 'DC-01', type: 'sim', name: { zh: 'AI資料中心數位展廳', en: 'AI Data Center Sim' }, desc: { zh: 'NVIDIA Vera Rubin NVL72 液冷資料中心 3D 模擬。', en: 'NVIDIA Vera Rubin NVL72 Liquid Cooling 3D Simulation.' }, icon: 'fa-server', color: 'text-white', bg: 'bg-gradient-to-br from-[#76b900] to-[#080c14]', file: 'Data center.html', theme: 'dark', bgImage: '/assets/bg/DC-01.png' },
                 { id: 'DC-02', type: 'calc', name: { zh: '資料中心計算器', en: 'AI Data Center Calc' }, desc: { zh: 'AIDC 快速熱負荷計算與設備選型評估。', en: 'AIDC rapid heat load calculation and equipment sizing.' }, icon: 'fa-calculator', color: 'text-white', bg: 'bg-gradient-to-br from-teal-500 to-emerald-800', file: 'Data center Cal/index.html', theme: 'dark', bgImage: '/assets/bg/DC-02.png' },
                 { id: 'FAB-50', type: 'cfd', name: { zh: '無塵室模擬器 Lite', en: 'Cleanroom Sim Lite' }, desc: { zh: '無塵室 3D 氣流模擬與佈置分析。', en: '3D airflow sim & layout analysis.' }, icon: 'fa-hurricane', color: 'text-white', bg: 'bg-gradient-to-br from-google-blue to-blue-700', file: '無塵室氣流模擬.html', theme: 'dark', bgImage: '/assets/bg/FAB-50.jpg' },
-                { id: 'PRL-01', type: 'hydraulic', name: { zh: '專業壓損計算書', en: 'Pro Pressure Loss' }, desc: { zh: '最不利環路壓力損失計算。', en: 'Critical path calculation.' }, icon: 'fa-file-invoice', color: 'text-white', bg: 'bg-gradient-to-br from-slate-700 to-black', file: '水管風管壓損計算.html', theme: 'dark', bgImage: '/assets/bg/PRL-01.jpg' },
+                { id: 'PFS-01', type: 'hydraulic', name: { zh: '水泵／風機選型', en: 'Pump & Fan Selection' }, desc: { zh: '直接輸入 Q/H 選型：性能曲線、系統曲線、AMCA 201、VFD 年耗電與 3D 模型。', en: 'Q/H selection: curves, system curve, AMCA 201, VFD energy & 3D model.' }, icon: 'fa-fan', color: 'text-white', bg: 'bg-gradient-to-br from-slate-700 to-black', file: '水管風管壓損計算.html', theme: 'dark', bgImage: '/assets/bg/PFS-01.jpg' },
                 { id: 'PSY-PRO', type: 'heat', name: { zh: '空氣線圖 Pro', en: 'Psychrometrics Pro' }, desc: { zh: '混風系統與盤管負荷 Mapping 邏輯分析。', en: 'Mixing system & coil load mapping logic.' }, icon: 'fa-chart-area', color: 'text-white', bg: 'bg-gradient-to-br from-emerald-500 to-teal-700', file: '空氣線圖Pro 計算器.html', theme: 'dark', bgImage: '/assets/bg/PSY-PRO.jpg' },
                 { id: 'CRM-03', type: 'cfd', name: { zh: '無塵室大師 Pro', en: 'Cleanroom Master' }, desc: { zh: 'MAU、FFU、DCC 熱平衡與氣流平衡。', en: 'MAU, FFU, RCU heat & airflow balance.' }, icon: 'fa-industry', color: 'text-white', bg: 'bg-gradient-to-br from-purple-600 to-indigo-800', file: 'cleanroom-master/index.html', theme: 'dark', bgImage: '/assets/bg/CRM-03.png' },
                 { id: 'CHW-04', type: 'hydraulic', name: { zh: '冰水管路計算', en: 'CHW Piping Calc' }, desc: { zh: 'SVG 獨立接口管網、並聯多熱源與主機房初步設計。', en: 'P&ID SVG piping, multi-source & preliminary plant sizing.' }, icon: 'fa-snowflake', color: 'text-white', bg: 'bg-gradient-to-br from-blue-400 to-cyan-600', file: 'hydroflow-studio/index.html', theme: 'light', bgImage: '/assets/bg/CHW-04.png' },

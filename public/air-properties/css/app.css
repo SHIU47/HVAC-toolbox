@@ -151,3 +151,12 @@ body { min-height: 100dvh; background: var(--bg); color: var(--ink); font-family
 .legend i { width: 18px; height: 0; border-top: 2px solid; display: inline-block; }
 .readout { position: absolute; pointer-events: none; padding: 8px 10px; border-radius: 9px; background: rgba(15, 23, 42, 0.92); color: #fff; font-family: var(--mono); font-size: 11px; line-height: 1.55; white-space: nowrap; transform: translate(12px, -50%); }
 .readout b { color: #93C5FD; font-weight: 700; }
+
+/* 數字上下箭頭 */
+.spin { display: flex; flex-direction: column; align-self: stretch; flex: none; width: 24px; border-left: 1px solid var(--line); }
+.spin button { flex: 1; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 0; touch-action: manipulation; }
+.spin button:first-child { border-bottom: 1px solid var(--line); border-top-right-radius: 8px; }
+.spin button:last-child { border-bottom-right-radius: 8px; }
+.spin button:hover { background: var(--accent-soft); color: var(--accent); }
+.spin button:active { background: var(--accent-border); }
+.iw select + .spin, .iw .spin + select { border-left: 1px solid var(--line); }
