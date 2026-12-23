@@ -1,773 +1,3221 @@
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
-    <!-- 安全防護 -->
-    <script src="./security.js"></script>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Duct Master Pro - 專業級風管計算系統 v2.3</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-    <style>
-        :root { --eng-dark: #0f172a; --eng-accent: #0284c7; }
-        body { font-family: 'Inter', 'Noto Sans TC', sans-serif; background-color: #f1f5f9; color: #1e293b; }
-        .section-card { background: white; border: 1px solid #e2e8f0; border-radius: 1.25rem; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
-        .eng-input { width: 100%; border: 1px solid #cbd5e1; border-radius: 0.5rem; padding: 0.5rem; font-weight: 600; font-size: 0.9rem; transition: all 0.2s; }
-        .eng-input:focus { border-color: var(--eng-accent); ring: 3px; ring-color: rgba(2, 132, 199, 0.1); outline: none; }
-        .status-ok { color: #16a34a; background-color: #f0fdf4; border-color: #bbf7d0; }
-        .status-warn { color: #d97706; background-color: #fffbeb; border-color: #fef3c7; }
-        .status-crit { color: #dc2626; background-color: #fef2f2; border-color: #fee2e2; }
-        .rect-option-row { cursor: pointer; transition: all 0.2s; border-bottom: 1px solid #f1f5f9; }
-        .rect-option-row:hover { background-color: #f0f9ff; transform: scale(1.005); }
-        .rect-option-row.selected { background-color: #e0f2fe; border: 2px solid #0ea5e9; }
-        .noise-badge { padding: 0.2rem 0.5rem; border-radius: 0.5rem; font-size: 0.65rem; font-weight: 800; text-transform: uppercase; }
-        input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-        
-        /* 增加記錄列表淡入動畫 */
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
-        .animate-fade-in { animation: fadeIn 0.3s ease-out forwards; }
-    </style>
+  <!-- 安全防護 -->
+  <script src="./security.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Duct Master Pro v3.0 — 專業空調風管水力計算與規格選型工作台</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <style>
+    :root {
+      --bg: #F3F5F8;
+      --bg-subtle: #EAEFF5;
+      --card: #FFFFFF;
+      --line: #E4E8EE;
+      --line-strong: #CBD5E1;
+      --ink: #0F172A;
+      --ink-2: #334155;
+      --muted: #64748B;
+      --faint: #94A3B8;
+      --accent: #2563EB;
+      --accent-hover: #1D4ED8;
+      --accent-soft: #EEF4FF;
+      --accent-border: #BFDBFE;
+      --pass: #15803D;
+      --pass-soft: #ECFDF3;
+      --pass-border: #BBF7D0;
+      --warn: #B45309;
+      --warn-soft: #FFF7E6;
+      --warn-border: #FDE68A;
+      --fail: #DC2626;
+      --fail-soft: #FEF2F2;
+      --fail-border: #FECACA;
+      --radius: 12px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow: 0 2px 8px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --font: "Plus Jakarta Sans", "Noto Sans TC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
+    button, input, select { font: inherit; color: inherit; }
+    input[type="number"]::-webkit-outer-spin-button,
+    input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type="number"] { -moz-appearance: textfield; }
+
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font);
+      font-size: 13.5px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono, .num, .kpi-v, code {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Sticky Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      min-height: 56px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 8px 20px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .brand-link {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: inherit;
+    }
+    .logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+    }
+    .app-title-row { display: flex; align-items: center; gap: 7px; }
+    .app-title { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }
+    .app-badge {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+    .app-sub { font-size: 11px; color: var(--muted); font-weight: 500; }
+
+    .project-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      min-width: 220px;
+      max-width: 480px;
+    }
+    .project-meta input {
+      border: 1px solid transparent;
+      background: #F1F5F9;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12.5px;
+      outline: none;
+      transition: all 0.15s;
+    }
+    .project-meta input:focus {
+      border-color: var(--accent);
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+    .project-meta .pn { flex: 1.4; font-weight: 600; min-width: 0; }
+    .project-meta .ps { flex: 0.7; font-family: var(--mono); font-weight: 600; color: var(--ink-2); min-width: 86px; }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill-switch {
+      display: inline-flex;
+      background: #EEF1F5;
+      border-radius: 8px;
+      padding: 2px;
+      border: 1px solid var(--line);
+    }
+    .pill-switch button {
+      border: none;
+      background: transparent;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .pill-switch button.on {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+    }
+
+    .btn {
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      color: var(--ink-2);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .btn:hover { background: #F8FAFC; border-color: #94A3B8; color: var(--ink); }
+    .btn:active { transform: translateY(0.5px); }
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 1px 3px rgba(37, 99, 235, 0.25);
+    }
+    .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+    .btn.excel {
+      background: #0F766E;
+      border-color: #0F766E;
+      color: #fff;
+    }
+    .btn.excel:hover { background: #0D5D56; border-color: #0D5D56; color: #fff; }
+    .btn.danger-outline {
+      color: var(--fail);
+      border-color: var(--fail-border);
+      background: #fff;
+    }
+    .btn.danger-outline:hover { background: var(--fail-soft); border-color: var(--fail); }
+    .btn.sm { padding: 4px 9px; font-size: 11.5px; border-radius: 7px; }
+
+    /* Main Layout */
+    .workbench {
+      display: grid;
+      grid-template-columns: minmax(390px, 456px) 1fr;
+      gap: 18px;
+      padding: 18px 20px 56px;
+      max-width: 1480px;
+      margin: 0 auto;
+      align-items: start;
+    }
+    @media (max-width: 1080px) {
+      .workbench { grid-template-columns: 1fr; padding: 14px 14px 48px; }
+    }
+
+    .col-inputs { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .col-results { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+    }
+    .sec { padding: 16px 18px; }
+
+    .sec-h {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 13px;
+    }
+    .sec-h-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .sec-no {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex: none;
+    }
+    .sec-title { font-size: 14.5px; font-weight: 700; color: var(--ink); }
+    .sec-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+
+    /* Form Controls */
+    .f-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px 12px; }
+    .f-grid > * { min-width: 0; }
+    .field.full { grid-column: 1 / -1; }
+    .field label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-2);
+      margin-bottom: 5px;
+    }
+    .label-hint { font-size: 11px; font-weight: 500; color: var(--muted); font-family: var(--mono); }
+
+    .iw {
+      display: flex;
+      align-items: center;
+      height: 38px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      background: #fff;
+      transition: border-color 0.15s, box-shadow 0.15s;
+      overflow: hidden;
+    }
+    .iw:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+    .iw.is-invalid { border-color: var(--fail); background: var(--fail-soft); }
+    .iw input, .iw select {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      border: none;
+      background: transparent;
+      padding: 0 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      outline: none;
+    }
+    .iw input.mono { font-size: 14px; }
+    .iw .u {
+      flex: none;
+      padding: 0 9px 0 4px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .iw .unit-sel {
+      flex: none;
+      width: auto;
+      height: 100%;
+      border: none;
+      border-left: 1px solid var(--line);
+      background: #F8FAFC;
+      padding: 0 8px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink-2);
+      cursor: pointer;
+    }
+
+    select.sel {
+      width: 100%;
+      height: 38px;
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      padding: 0 10px;
+      background: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      outline: none;
+      cursor: pointer;
+    }
+    select.sel:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    /* Custom Numeric Stepper */
+    .fld-stepper {
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid var(--line);
+      height: 100%;
+      width: 24px;
+      flex: none;
+      background: #F8FAFC;
+    }
+    .fld-stepper button {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 9px;
+      line-height: 1;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: background 0.12s, color 0.12s;
+    }
+    .fld-stepper button:first-child { border-bottom: 1px solid var(--line); }
+    .fld-stepper button:hover { background: var(--accent-soft); color: var(--accent); }
+
+    /* Segmented Controls & Chips */
+    .seg {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      background: #EEF1F5;
+      border-radius: 9px;
+      padding: 3px;
+      gap: 2px;
+      border: 1px solid var(--line);
+    }
+    .seg button {
+      border: none;
+      background: transparent;
+      padding: 6px 8px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.15s;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .seg button.on {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+    }
+
+    .app-pills {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .app-pill {
+      border: 1px solid var(--line-strong);
+      background: #FAFBFD;
+      border-radius: 8px;
+      padding: 6px 7px;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .app-pill:hover { border-color: #93C5FD; background: #F8FAFF; }
+    .app-pill.on {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+    .app-pill .ap-name { font-size: 12px; font-weight: 700; color: var(--ink); display: block; }
+    .app-pill.on .ap-name { color: var(--accent-hover); }
+    .app-pill .ap-spec { font-family: var(--mono); font-size: 10px; color: var(--muted); display: block; margin-top: 1px; }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 6px;
+    }
+    .chip {
+      border: 1px solid var(--line-strong);
+      background: #F8FAFC;
+      color: var(--ink-2);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    .chip:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+    .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .chip.fit-chip { font-family: var(--font); font-weight: 600; }
+
+    .sub-readout {
+      margin-top: 5px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .badge-gov {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 99px;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: var(--warn-soft);
+      color: var(--warn);
+      border: 1px solid var(--warn-border);
+    }
+
+    .err-msg {
+      margin-top: 4px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--fail);
+      display: none;
+    }
+    .err-msg.show { display: block; }
+
+    /* Collapsible Advanced */
+    details.adv {
+      margin-top: 10px;
+      border-top: 1px solid var(--line);
+      padding-top: 10px;
+    }
+    details.adv > summary {
+      list-style: none;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+    details.adv > summary::-webkit-details-marker { display: none; }
+    details.adv > summary::after { content: '▸'; color: var(--muted); font-size: 12px; }
+    details.adv[open] > summary::after { content: '▾'; }
+    details.adv .adv-body { margin-top: 10px; }
+
+    .action-stack {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+    @media (max-width: 520px) { .action-stack { grid-template-columns: 1fr; } }
+
+    /* Right Column: Verdict + KPI Ribbon */
+    .verdict {
+      padding: 14px 18px;
+      border-left: 5px solid var(--pass);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .verdict.pass { border-left-color: var(--pass); }
+    .verdict.warn { border-left-color: var(--warn); }
+    .verdict.fail { border-left-color: var(--fail); }
+
+    .v-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+    .v-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 15px;
+      color: #fff;
+      flex: none;
+    }
+    .verdict.pass .v-icon { background: var(--pass); }
+    .verdict.warn .v-icon { background: var(--warn); }
+    .verdict.fail .v-icon { background: var(--fail); }
+    .v-title { font-size: 15.5px; font-weight: 800; color: var(--ink); }
+    .v-desc { font-size: 12.5px; color: var(--ink-2); margin-top: 1px; }
+
+    .noise-tag {
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 700;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .noise-tag.pass { background: var(--pass-soft); color: var(--pass); border-color: var(--pass-border); }
+    .noise-tag.warn { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+    .noise-tag.fail { background: var(--fail-soft); color: var(--fail); border-color: var(--fail-border); }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+    @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 520px) { .kpi-grid { grid-template-columns: 1fr; } }
+
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 13px 15px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .kpi.highlight { border-color: var(--accent-border); background: linear-gradient(180deg, #F8FBFF 0%, #FFFFFF 100%); }
+    .kpi-k { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-v { font-size: 23px; font-weight: 700; color: var(--ink); line-height: 1.15; margin: 6px 0 4px; letter-spacing: -0.02em; }
+    .kpi.highlight .kpi-v { color: var(--accent); }
+    .kpi-u { font-size: 12px; font-weight: 600; color: var(--muted); margin-left: 3px; }
+    .kpi-sub { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
+    /* Visualizer & Compliance Card */
+    .viz-grid {
+      display: grid;
+      grid-template-columns: 310px 1fr;
+      gap: 18px;
+      align-items: center;
+    }
+    @media (max-width: 820px) { .viz-grid { grid-template-columns: 1fr; } }
+
+    .svg-stage {
+      background: #F8FAFC;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .svg-stage svg { width: 100%; height: auto; max-height: 215px; display: block; }
+    .svg-caption {
+      width: 100%;
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--line-strong);
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .gauges { display: flex; flex-direction: column; gap: 13px; }
+    .gauge-row { display: flex; flex-direction: column; gap: 5px; }
+    .gauge-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-2);
+    }
+    .gauge-val { font-family: var(--mono); font-size: 12px; color: var(--ink); }
+    .gauge-track {
+      position: relative;
+      height: 10px;
+      background: #EEF2F6;
+      border-radius: 99px;
+      overflow: visible;
+      border: 1px solid var(--line);
+    }
+    .gauge-zone {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: rgba(21, 128, 61, 0.22);
+      border-radius: 99px;
+    }
+    .gauge-warn {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: rgba(180, 83, 9, 0.16);
+      border-radius: 0 99px 99px 0;
+    }
+    .gauge-pin {
+      position: absolute;
+      top: 50%;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2.5px solid #fff;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+      transform: translate(-50%, -50%);
+      transition: left 0.22s ease;
+    }
+    .gauge-pin.pass { background: var(--pass); }
+    .gauge-pin.warn { background: var(--warn); }
+    .gauge-pin.fail { background: var(--fail); }
+    .gauge-scale {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--faint);
+    }
+
+    .spec-strip {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    @media (max-width: 640px) { .spec-strip { grid-template-columns: 1fr; } }
+    .spec-cell {
+      background: #F8FAFC;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 11px;
+    }
+    .spec-cell .sk { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .spec-cell .sv { font-family: var(--mono); font-size: 12.5px; font-weight: 700; color: var(--ink); margin-top: 2px; }
+
+    /* Tabs & Tables */
+    .tab-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+    .tabs {
+      display: inline-flex;
+      background: #EEF1F5;
+      border-radius: 8px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .tabs button {
+      border: none;
+      background: transparent;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tabs button.on {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+    }
+
+    .tbl-wrap { width: 100%; overflow-x: auto; }
+    table.data-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    table.data-tbl thead th {
+      background: #F8FAFC;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      padding: 9px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      white-space: nowrap;
+    }
+    table.data-tbl thead th.r,
+    table.data-tbl tbody td.r,
+    table.data-tbl tfoot td.r { text-align: right; }
+    table.data-tbl thead th.c,
+    table.data-tbl tbody td.c,
+    table.data-tbl tfoot td.c { text-align: center; }
+
+    table.data-tbl tbody tr {
+      border-bottom: 1px solid var(--line);
+      transition: background 0.12s;
+    }
+    table.data-tbl tbody tr.clickable { cursor: pointer; }
+    table.data-tbl tbody tr.clickable:hover { background: #F4F8FF; }
+    table.data-tbl tbody tr.selected {
+      background: #EEF4FF;
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    table.data-tbl tbody td {
+      padding: 9px 12px;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    table.data-tbl tfoot td {
+      background: #F8FAFC;
+      border-top: 2px solid var(--line-strong);
+      padding: 10px 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .st-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+    .st-pill.pass { background: var(--pass-soft); color: var(--pass); border-color: var(--pass-border); }
+    .st-pill.warn { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+    .st-pill.fail { background: var(--fail-soft); color: var(--fail); border-color: var(--fail-border); }
+
+    .rec-tag {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      vertical-align: middle;
+    }
+
+    /* Converter Pane */
+    .conv-body { padding: 16px 18px; }
+    .conv-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 14px;
+      align-items: center;
+    }
+    @media (max-width: 720px) { .conv-grid { grid-template-columns: 1fr; } }
+    .conv-box {
+      background: #F8FAFC;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .conv-arrow {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      margin: 0 auto;
+    }
+    .conv-res-list {
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 8px;
+    }
+    .conv-card {
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      border-radius: 8px;
+      padding: 9px 11px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Schedule Card */
+    .sched-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .sched-metrics {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .sm-chip {
+      background: #F8FAFC;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 4px 9px;
+      font-size: 11.5px;
+      color: var(--ink-2);
+    }
+    .sm-chip b { font-family: var(--mono); color: var(--ink); margin-left: 3px; }
+    .sched-empty {
+      padding: 28px 18px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 100;
+      background: #0F172A;
+      color: #fff;
+      padding: 9px 14px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: all 0.2s;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
 </head>
-<body class="py-8 px-4 md:px-6">
+<body>
 
-<div class="max-w-7xl mx-auto">
-    <header class="flex flex-col md:flex-row items-center justify-between mb-8 gap-6 bg-slate-900 p-8 rounded-[2.5rem] text-white shadow-2xl relative overflow-hidden">
-        <div class="absolute top-0 right-0 w-64 h-64 bg-sky-500/10 rounded-full blur-3xl -mr-20 -mt-20"></div>
-        <div class="flex items-center space-x-5 z-10">
-            <div class="w-14 h-14 bg-sky-600 rounded-2xl flex items-center justify-center shadow-lg">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7" />
-                </svg>
-            </div>
-            <div>
-                <h1 class="text-2xl font-black tracking-tight uppercase text-white">Duct Master <span class="text-sky-400">Pro</span> <span class="text-xs bg-slate-800 px-2 py-1 rounded ml-2 text-sky-300 border border-sky-800">v2.3</span></h1>
-                <p class="text-slate-400 text-[10px] font-bold uppercase tracking-[0.2em]" data-i18n="subtitle">Engineering Design & Validation Suite (Cleanroom Optimized)</p>
-            </div>
+  <!-- Sticky Topbar -->
+  <header class="topbar">
+    <div class="brand">
+      <a href="index.html" class="brand-link" title="HVAC-Pro">
+        <div class="logo" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2.5"></rect>
+            <path d="M7 9h10M7 15h6"></path>
+            <path d="M16 13l2 2-2 2"></path>
+          </svg>
         </div>
-        <div class="z-10 flex gap-6 text-right">
-            <div>
-                <p class="text-[10px] text-slate-500 font-black uppercase">Fluid</p>
-                <p class="text-xs font-bold">Std. Air (1.2 kg/m³)</p>
-            </div>
-            <div class="h-8 w-px bg-slate-700"></div>
-            <div>
-                <p class="text-[10px] text-slate-500 font-black uppercase">Methodology</p>
-                <p class="text-xs font-bold uppercase">ASHRAE / MAU Specialized</p>
-            </div>
+        <div>
+          <div class="app-title-row">
+            <span class="app-title">Duct Master Pro</span>
+            <span class="app-badge">v3.0</span>
+          </div>
+          <div class="app-sub" data-i18n="appSub">ASHRAE Darcy-Weisbach · SMACNA 風管選型與壓損工作台</div>
         </div>
-    </header>
-
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        
-        <aside class="lg:col-span-4 space-y-6">
-            <section class="section-card p-6 md:p-8">
-                <h3 class="text-xs font-black text-slate-400 uppercase tracking-widest mb-6 flex items-center">
-                    <span class="w-1.5 h-4 bg-sky-500 mr-2 rounded-full"></span>
-                    <span data-i18n="input_title">設計參數設定 Inputs</span>
-                </h3>
-                
-                <div class="space-y-5">
-                    <!-- 新增：段落名稱輸入框 -->
-                    <div class="pb-3 border-b border-slate-100">
-                        <label class="text-[10px] font-black text-sky-600 mb-1 block uppercase" data-i18n="label_section">段落名稱 Section Name</label>
-                        <input type="text" id="sectionName" value="段落 1" class="eng-input bg-sky-50/50 border-sky-100 text-slate-700 focus:border-sky-400">
-                    </div>
-
-                    <div>
-                        <label class="text-[10px] font-black text-slate-500 mb-1 block uppercase" data-i18n="label_airflow">設計風量 Airflow</label>
-                        <div class="flex gap-1">
-                            <input type="number" id="airflow" value="15000" class="eng-input text-lg" oninput="calculate()">
-                            <select id="airflowUnit" class="eng-input w-24 bg-slate-50" onchange="calculate()">
-                                <option value="CMH">CMH</option>
-                                <option value="CFM">CFM</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="grid grid-cols-2 gap-4">
-                        <div>
-                            <label class="text-[10px] font-black text-slate-500 mb-1 block uppercase" data-i18n="label_app">用途 Application</label>
-                            <select id="application" class="eng-input bg-amber-50 border-amber-200 text-amber-900" onchange="updateApplicationDefaults()">
-                                <!-- Options populated by JS -->
-                            </select>
-                        </div>
-                        <div>
-                            <label class="text-[10px] font-black text-slate-500 mb-1 block uppercase" data-i18n="label_mat">材質 Material</label>
-                            <select id="material" class="eng-input bg-slate-50" onchange="calculate()">
-                                <!-- Options populated by JS -->
-                            </select>
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="text-[10px] font-black text-slate-500 mb-1 block uppercase" data-i18n="label_method">設計法 Design Method</label>
-                        <select id="method" class="eng-input" onchange="toggleMethodFields()">
-                            <option value="friction" data-i18n="method_fric">Equal Friction (等摩擦法)</option>
-                            <option value="velocity" data-i18n="method_vel">Equal Velocity (等流速法)</option>
-                        </select>
-                    </div>
-
-                    <div id="frictionInputGroup">
-                        <label class="text-[10px] font-black text-slate-500 mb-1 block uppercase" data-i18n="label_f_limit">摩擦損失限制 Friction Limit</label>
-                        <div class="flex gap-2">
-                            <input type="number" id="targetFriction" value="1.0" step="0.1" class="eng-input text-sky-600 font-bold" oninput="calculate()">
-                            <span class="eng-input w-20 bg-slate-100 text-center flex items-center justify-center text-[10px] font-bold">Pa/m</span>
-                        </div>
-                    </div>
-
-                    <div id="velocityInputGroup" class="hidden">
-                        <label class="text-[10px] font-black text-slate-500 mb-1 block uppercase" data-i18n="label_v_limit">流速限制 Velocity Limit</label>
-                        <div class="flex gap-2">
-                            <input type="number" id="targetVelocity" value="12.0" step="0.5" class="eng-input text-sky-600 font-bold" oninput="calculate()">
-                            <span class="eng-input w-20 bg-slate-100 text-center flex items-center justify-center text-[10px] font-bold">m/s</span>
-                        </div>
-                    </div>
-
-                    <div class="pt-4 border-t">
-                        <label class="text-[10px] font-black text-slate-500 mb-3 block uppercase tracking-widest" data-i18n="label_shape">風管形式 Duct Shape</label>
-                        <div class="grid grid-cols-2 gap-3">
-                            <button onclick="setShape('round')" id="btn-round" class="p-3 rounded-xl border-2 border-sky-600 bg-sky-50 text-sky-700 font-bold text-xs transition-all" data-i18n="btn_round">圓形管 Round</button>
-                            <button onclick="setShape('rect')" id="btn-rect" class="p-3 rounded-xl border-2 border-slate-200 text-slate-400 font-bold text-xs transition-all" data-i18n="btn_rect">矩形管 Rect</button>
-                        </div>
-                    </div>
-
-                    <div id="preferredHeightGroup" class="hidden pt-2">
-                        <label class="text-[10px] font-black text-slate-500 mb-1 block uppercase" data-i18n="label_pref_h">希望高度 Preferred Height</label>
-                        <div class="flex gap-2">
-                            <input type="number" id="preferredHeight" class="eng-input" placeholder="自動配置 (Auto)" oninput="calculate()">
-                            <span class="eng-input w-20 bg-slate-100 text-center flex items-center justify-center text-[10px] font-bold">mm</span>
-                        </div>
-                    </div>
-                </div>
-            </section>
-        </aside>
-
-        <main class="lg:col-span-8 space-y-6">
-            
-            <section class="section-card overflow-hidden flex flex-col">
-                <div class="bg-slate-800 px-8 py-6 text-white flex justify-between items-center">
-                    <div>
-                        <h3 class="text-sm font-black uppercase tracking-widest text-sky-400" data-i18n="result_title">主要計算結果 Main Result</h3>
-                    </div>
-                    <div id="noiseLevel" class="noise-badge bg-emerald-500 text-white">🔇 低噪音</div>
-                </div>
-                
-                <div class="p-8 grid grid-cols-1 md:grid-cols-3 gap-8 items-center bg-white">
-                    <div class="space-y-1">
-                        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest" data-i18n="res_size">選定尺寸 Size</p>
-                        <div class="flex items-baseline gap-2">
-                            <span id="res-mainSize" class="text-4xl font-black text-slate-800">--</span>
-                            <span class="text-lg font-bold text-slate-300">mm</span>
-                        </div>
-                    </div>
-                    <div class="space-y-1 md:border-l md:pl-8">
-                        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest" data-i18n="res_vel">實際流速 Velocity</p>
-                        <div class="flex items-baseline gap-2">
-                            <span id="res-velocity" class="text-3xl font-black text-slate-700">--</span>
-                            <span class="text-sm font-bold text-slate-300">m/s</span>
-                        </div>
-                    </div>
-                    <div class="space-y-1 md:border-l md:pl-8">
-                        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest" data-i18n="res_fric">實際壓損 Friction</p>
-                        <div class="flex items-baseline gap-2">
-                            <span id="res-friction" class="text-3xl font-black text-slate-700">--</span>
-                            <span class="text-sm font-bold text-slate-300">Pa/m</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 新增：儲存記錄操作列 -->
-                <div class="bg-slate-50 border-t border-slate-100 px-8 py-4 flex justify-between items-center">
-                    <span class="text-xs text-slate-400 font-medium" data-i18n="msg_save_hint">確認尺寸後，可儲存至下方記錄列表。</span>
-                    <button onclick="saveCurrentRecord()" class="bg-sky-600 hover:bg-sky-500 text-white px-5 py-2 rounded-xl text-sm font-bold shadow-md shadow-sky-600/20 transition-all active:scale-95 flex items-center gap-2">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
-                        <span data-i18n="btn_save_record">加入設計記錄</span>
-                    </button>
-                </div>
-
-                <div id="rectTableContainer" class="p-8 bg-white border-t border-slate-100 hidden">
-                    <div class="flex items-center justify-between mb-4">
-                        <h4 class="text-xs font-black text-slate-600 uppercase tracking-tight" id="listTitle">矩形風管候選清單</h4>
-                    </div>
-                    <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                        <table class="w-full text-left text-xs">
-                            <thead class="bg-slate-100 text-slate-500 uppercase text-[9px] font-black">
-                                <tr>
-                                    <th class="px-4 py-3" data-i18n="th_size">尺寸 (W x H)</th>
-                                    <th class="px-4 py-3 text-center" data-i18n="th_ar">寬高比 (AR)</th>
-                                    <th class="px-4 py-3 text-center" data-i18n="th_vel">流速 (v)</th>
-                                    <th class="px-4 py-3 text-center" data-i18n="th_dp">壓損 (ΔP)</th>
-                                    <th class="px-4 py-3 text-right" data-i18n="th_eval">評估</th>
-                                </tr>
-                            </thead>
-                            <tbody id="rectOptionBody"></tbody>
-                        </table>
-                    </div>
-                </div>
-            </section>
-
-            <section id="engAdviseCard" class="p-6 rounded-3xl border-l-8 flex items-start gap-5 section-card transition-colors duration-300">
-                <div id="adviseIcon" class="text-2xl mt-1"></div>
-                <div>
-                    <h4 id="adviseTitle" class="font-black text-sm uppercase mb-1"></h4>
-                    <p id="adviseContent" class="text-xs font-medium leading-relaxed text-slate-500"></p>
-                </div>
-            </section>
-
-            <!-- 新增：歷史記錄清單區塊 (預設隱藏，有資料時展開) -->
-            <section id="historySection" class="section-card overflow-hidden hidden animate-fade-in">
-                <div class="bg-slate-700 px-6 py-4 text-white flex justify-between items-center">
-                    <div class="flex items-center gap-2">
-                        <svg class="w-5 h-5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
-                        <h3 class="text-sm font-black uppercase tracking-widest text-white" data-i18n="history_title">設計記錄清單 History</h3>
-                    </div>
-                    <!-- 專業版可擴展導出 CSV 功能 -->
-                    <span class="text-[10px] bg-slate-600 px-2 py-1 rounded font-bold text-slate-300" id="recordCountBadge">0 筆記錄</span>
-                </div>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-left text-xs">
-                        <thead class="bg-slate-50 text-slate-500 uppercase text-[10px] font-black border-b border-slate-200">
-                            <tr>
-                                <th class="px-6 py-3" data-i18n="th_sec_name">段落名稱</th>
-                                <th class="px-4 py-3" data-i18n="th_sec_flow">風量</th>
-                                <th class="px-4 py-3" data-i18n="th_sec_size">採用尺寸 (mm)</th>
-                                <th class="px-4 py-3 text-center" data-i18n="th_sec_vel">流速</th>
-                                <th class="px-4 py-3 text-center" data-i18n="th_sec_fric">壓損</th>
-                                <th class="px-6 py-3 text-right" data-i18n="th_sec_action">操作</th>
-                            </tr>
-                        </thead>
-                        <tbody id="historyBody" class="divide-y divide-slate-100">
-                            <!-- JS 動態插入 -->
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-        </main>
+      </a>
     </div>
 
-    <section class="mt-8 bg-sky-900 p-8 rounded-[2rem] text-white shadow-xl">
-        <div class="flex items-center gap-3 mb-6">
-            <div class="w-1.5 h-6 bg-sky-400 rounded-full"></div>
-            <h3 class="text-lg font-bold tracking-tight uppercase" data-i18n="tip_title">MAU 設計專業提示 (Cleanroom Design Tips)</h3>
-        </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-8 text-xs leading-relaxed text-sky-100">
-            <div class="space-y-4">
-                <p data-i18n="tip_p1">● <b class="text-sky-300">高風速應用：</b> 在無塵室 MAU 系統中，主幹線風速設定在 12 ~ 15 m/s 是常見的。這能顯著縮減風管佔用的空間，但必須確保機房與風管具備足夠的消音與減振措施。</p>
-                <p data-i18n="tip_p2">● <b class="text-sky-300">等摩擦法建議：</b> MAU 的總壓力損失通常較大。建議將等摩擦損控制在 1.2 ~ 1.5 Pa/m 之間以優化風機功率需求。</p>
+    <div class="project-meta">
+      <input type="text" id="projName" class="pn" value="半導體廠 AHU-01 風管系統" placeholder="專案名稱 Project Name">
+      <input type="text" id="sysCode" class="ps" value="SA-SYS-01" placeholder="系統編號">
+    </div>
+
+    <div class="top-actions">
+      <div class="pill-switch" role="group" aria-label="Unit System">
+        <button type="button" id="unitBtnSI" class="on" onclick="setUnitSystem('SI')">SI</button>
+        <button type="button" id="unitBtnIP" onclick="setUnitSystem('IP')">IP</button>
+      </div>
+      <div class="pill-switch" role="group" aria-label="Language">
+        <button type="button" id="langBtnZH" class="on" onclick="setLanguage('zh')">中</button>
+        <button type="button" id="langBtnEN" onclick="setLanguage('en')">EN</button>
+      </div>
+      <button type="button" class="btn" onclick="loadSampleSchedule()" data-i18n="btnSample">載入範例</button>
+      <button type="button" class="btn excel" onclick="exportExcel()" data-i18n="btnExportExcel">匯出 Excel</button>
+    </div>
+  </header>
+
+  <main class="workbench">
+    <!-- Left Column: Inputs (Cards 01-04) -->
+    <section class="col-inputs">
+
+      <!-- Card 01: System & Airflow -->
+      <div class="card sec">
+        <div class="sec-h">
+          <div class="sec-h-left">
+            <span class="sec-no">01</span>
+            <div>
+              <h2 class="sec-title" data-i18n="sec01Title">系統工況與設計風量</h2>
+              <div class="sec-sub" data-i18n="sec01Sub">設定管段用途、設計風量、斷面幾何與板材粗糙度</div>
             </div>
-            <div class="space-y-4">
-                <p data-i18n="tip_p3">● <b class="text-sky-300">不鏽鋼管校核：</b> MAU 送風側若為 Class 100 等級，常使用不鏽鋼管 (SS304)。請將「材質」切換至不鏽鋼，系統會自動考量較高的壁面摩擦力。</p>
-                <p data-i18n="tip_p4">● <b class="text-sky-300">大風量考慮：</b> 當風量超過 20,000 CMH 時，務必注意風管加強肋 (Stiffener) 的佈置，以防止高壓下的風管震動（Booming Effect）。</p>
-            </div>
+          </div>
         </div>
+
+        <div class="f-grid">
+          <div class="field full">
+            <label for="secName">
+              <span data-i18n="lblSecName">管段名稱 / 編號</span>
+              <span class="label-hint" id="editBadge" hidden>編輯中</span>
+            </label>
+            <div class="iw">
+              <input type="text" id="secName" value="SA-01 主幹管" placeholder="例如: SA-01 主幹管">
+            </div>
+          </div>
+
+          <div class="field full">
+            <label>
+              <span data-i18n="lblApp">系統用途 Application</span>
+              <span class="label-hint" id="appLimitHint">ASHRAE: ≤ 8.5 m/s · 1.0 Pa/m</span>
+            </label>
+            <div class="app-pills" id="appPills">
+              <button type="button" class="app-pill on" data-app="main" onclick="selectApp('main')">
+                <span class="ap-name" data-i18n="app_main">主幹管</span>
+                <span class="ap-spec">≤ 8.5 m/s</span>
+              </button>
+              <button type="button" class="app-pill" data-app="submain" onclick="selectApp('submain')">
+                <span class="ap-name" data-i18n="app_submain">支幹管</span>
+                <span class="ap-spec">≤ 6.5 m/s</span>
+              </button>
+              <button type="button" class="app-pill" data-app="branch" onclick="selectApp('branch')">
+                <span class="ap-name" data-i18n="app_branch">末端支管</span>
+                <span class="ap-spec">≤ 4.5 m/s</span>
+              </button>
+              <button type="button" class="app-pill" data-app="return" onclick="selectApp('return')">
+                <span class="ap-name" data-i18n="app_return">迴風管</span>
+                <span class="ap-spec">≤ 5.5 m/s</span>
+              </button>
+              <button type="button" class="app-pill" data-app="mau" onclick="selectApp('mau')">
+                <span class="ap-name" data-i18n="app_mau">無塵室 MAU</span>
+                <span class="ap-spec">≤ 11.0 m/s</span>
+              </button>
+              <button type="button" class="app-pill" data-app="exhaust" onclick="selectApp('exhaust')">
+                <span class="ap-name" data-i18n="app_exhaust">排風管</span>
+                <span class="ap-spec">≤ 9.0 m/s</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="field full">
+            <label for="airflow">
+              <span data-i18n="lblAirflow">設計風量 Q</span>
+              <span class="label-hint" id="flowAltHint">2,943 CFM · 1.389 m³/s</span>
+            </label>
+            <div class="iw" id="iwAirflow">
+              <input type="number" id="airflow" class="mono" value="5000" min="1" step="100" oninput="onInputChange()">
+              <div class="fld-stepper">
+                <button type="button" onclick="stepInput('airflow', 500, 1)" aria-label="Increase">▲</button>
+                <button type="button" onclick="stepInput('airflow', -500, 1)" aria-label="Decrease">▼</button>
+              </div>
+              <select id="flowUnit" class="unit-sel" onchange="onFlowUnitChange()">
+                <option value="CMH">CMH</option>
+                <option value="CFM">CFM</option>
+                <option value="m3s">m³/s</option>
+                <option value="Ls">L/s</option>
+              </select>
+            </div>
+            <div class="chips" id="flowPresets">
+              <button type="button" class="chip" onclick="setFlowPreset(1000)">1,000</button>
+              <button type="button" class="chip" onclick="setFlowPreset(3000)">3,000</button>
+              <button type="button" class="chip" onclick="setFlowPreset(5000)">5,000</button>
+              <button type="button" class="chip" onclick="setFlowPreset(10000)">10,000</button>
+              <button type="button" class="chip" onclick="setFlowPreset(20000)">20,000</button>
+              <button type="button" class="chip" onclick="setFlowPreset(50000)">50,000</button>
+            </div>
+            <div class="err-msg" id="errAirflow" data-i18n="errAirflow">請輸入大於 0 的設計風量。</div>
+          </div>
+
+          <div class="field">
+            <label data-i18n="lblShape">斷面形狀</label>
+            <div class="seg">
+              <button type="button" id="shapeRectBtn" class="on" onclick="setShape('rect')" data-i18n="shapeRect">矩形</button>
+              <button type="button" id="shapeRoundBtn" onclick="setShape('round')" data-i18n="shapeRound">圓形</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="material" data-i18n="lblMaterial">風管材質 (ε)</label>
+            <select id="material" class="sel" onchange="onInputChange()">
+              <option value="0.00015" data-i18n="matGI">鍍鋅鋼板 GI (0.15 mm)</option>
+              <option value="0.00009" data-i18n="matSpiral">螺旋圓管 / SUS (0.09 mm)</option>
+              <option value="0.00090" data-i18n="matFiberglass">複合玻纖風管 (0.90 mm)</option>
+              <option value="0.00300" data-i18n="matFlex">鋁箔軟管 Flex (3.00 mm)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 02: Sizing Method -->
+      <div class="card sec">
+        <div class="sec-h">
+          <div class="sec-h-left">
+            <span class="sec-no">02</span>
+            <div>
+              <h2 class="sec-title" data-i18n="sec02Title">選型計算模式</h2>
+              <div class="sec-sub" data-i18n="sec02Sub">等摩擦法、等流速法或直接指定尺寸進行水力校核</div>
+            </div>
+          </div>
+          <span class="badge-gov" id="govBadge" hidden data-i18n="govVel">風速上限優先</span>
+        </div>
+
+        <div class="seg" style="margin-bottom: 12px;">
+          <button type="button" id="modeFricBtn" class="on" onclick="setCalcMode('friction')" data-i18n="modeFric">等摩擦法</button>
+          <button type="button" id="modeVelBtn" onclick="setCalcMode('velocity')" data-i18n="modeVel">等流速法</button>
+          <button type="button" id="modeCheckBtn" onclick="setCalcMode('check')" data-i18n="modeCheck">指定尺寸校核</button>
+        </div>
+
+        <!-- Mode: Equal Friction -->
+        <div id="panelFriction" class="f-grid">
+          <div class="field">
+            <label for="targetFriction">
+              <span data-i18n="lblTargetFric">目標摩擦壓損</span>
+            </label>
+            <div class="iw" id="iwFric">
+              <input type="number" id="targetFriction" class="mono" value="1.0" min="0.05" step="0.1" oninput="onInputChange()">
+              <div class="fld-stepper">
+                <button type="button" onclick="stepInput('targetFriction', 0.1, 0.05)" aria-label="Increase">▲</button>
+                <button type="button" onclick="stepInput('targetFriction', -0.1, 0.05)" aria-label="Decrease">▼</button>
+              </div>
+              <span class="u" data-unit="fric">Pa/m</span>
+            </div>
+            <div class="err-msg" id="errFric" data-i18n="errPositive">須大於 0</div>
+          </div>
+
+          <div class="field">
+            <label for="maxVelLimit">
+              <span data-i18n="lblMaxVel">最大風速上限</span>
+            </label>
+            <div class="iw" id="iwMaxVel">
+              <input type="number" id="maxVelLimit" class="mono" value="8.5" min="0.5" step="0.5" oninput="onInputChange()">
+              <div class="fld-stepper">
+                <button type="button" onclick="stepInput('maxVelLimit', 0.5, 0.5)" aria-label="Increase">▲</button>
+                <button type="button" onclick="stepInput('maxVelLimit', -0.5, 0.5)" aria-label="Decrease">▼</button>
+              </div>
+              <span class="u" data-unit="vel">m/s</span>
+            </div>
+            <div class="err-msg" id="errMaxVel" data-i18n="errPositive">須大於 0</div>
+          </div>
+
+          <div class="field full">
+            <div class="chips" id="fricPresets">
+              <button type="button" class="chip" onclick="setFricPreset(0.6)">0.6 Pa/m</button>
+              <button type="button" class="chip" onclick="setFricPreset(0.8)">0.8 Pa/m</button>
+              <button type="button" class="chip on" onclick="setFricPreset(1.0)">1.0 Pa/m</button>
+              <button type="button" class="chip" onclick="setFricPreset(1.2)">1.2 Pa/m</button>
+              <button type="button" class="chip" onclick="setFricPreset(1.5)">1.5 Pa/m</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode: Equal Velocity -->
+        <div id="panelVelocity" class="f-grid" hidden>
+          <div class="field full">
+            <label for="targetVelocity" data-i18n="lblTargetVel">目標設計風速</label>
+            <div class="iw" id="iwTargetVel">
+              <input type="number" id="targetVelocity" class="mono" value="6.5" min="0.5" step="0.5" oninput="onInputChange()">
+              <div class="fld-stepper">
+                <button type="button" onclick="stepInput('targetVelocity', 0.5, 0.5)" aria-label="Increase">▲</button>
+                <button type="button" onclick="stepInput('targetVelocity', -0.5, 0.5)" aria-label="Decrease">▼</button>
+              </div>
+              <span class="u" data-unit="vel">m/s</span>
+            </div>
+            <div class="chips" id="velPresets">
+              <button type="button" class="chip" onclick="setVelPreset(3.5)">3.5 m/s</button>
+              <button type="button" class="chip" onclick="setVelPreset(5.0)">5.0 m/s</button>
+              <button type="button" class="chip on" onclick="setVelPreset(6.5)">6.5 m/s</button>
+              <button type="button" class="chip" onclick="setVelPreset(8.0)">8.0 m/s</button>
+              <button type="button" class="chip" onclick="setVelPreset(10.0)">10.0 m/s</button>
+            </div>
+            <div class="err-msg" id="errVel" data-i18n="errPositive">須大於 0</div>
+          </div>
+        </div>
+
+        <!-- Mode: Check Size -->
+        <div id="panelCheck" class="f-grid" hidden>
+          <div class="field" id="chkRectW">
+            <label for="manualW" data-i18n="lblManualW">指定寬度 W</label>
+            <div class="iw">
+              <input type="number" id="manualW" class="mono" value="600" min="50" step="50" oninput="onInputChange()">
+              <div class="fld-stepper">
+                <button type="button" onclick="stepInput('manualW', 50, 50)" aria-label="Increase">▲</button>
+                <button type="button" onclick="stepInput('manualW', -50, 50)" aria-label="Decrease">▼</button>
+              </div>
+              <span class="u" data-unit="dim">mm</span>
+            </div>
+          </div>
+          <div class="field" id="chkRectH">
+            <label for="manualH" data-i18n="lblManualH">指定高度 H</label>
+            <div class="iw">
+              <input type="number" id="manualH" class="mono" value="400" min="50" step="50" oninput="onInputChange()">
+              <div class="fld-stepper">
+                <button type="button" onclick="stepInput('manualH', 50, 50)" aria-label="Increase">▲</button>
+                <button type="button" onclick="stepInput('manualH', -50, 50)" aria-label="Decrease">▼</button>
+              </div>
+              <span class="u" data-unit="dim">mm</span>
+            </div>
+          </div>
+          <div class="field full" id="chkRoundD" hidden>
+            <label for="manualD" data-i18n="lblManualD">指定圓管直徑 Ø D</label>
+            <div class="iw">
+              <input type="number" id="manualD" class="mono" value="500" min="50" step="25" oninput="onInputChange()">
+              <div class="fld-stepper">
+                <button type="button" onclick="stepInput('manualD', 25, 50)" aria-label="Increase">▲</button>
+                <button type="button" onclick="stepInput('manualD', -25, 50)" aria-label="Decrease">▼</button>
+              </div>
+              <span class="u" data-unit="dim">mm</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Height Limit (Rect Sizing) -->
+        <div id="heightLimitWrap" style="margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line);">
+          <div class="field">
+            <label for="fixedHeight">
+              <span data-i18n="lblFixedH">天花板限高約束 H (選填)</span>
+              <span class="label-hint" id="fixedHStatus" data-i18n="autoBest">自動最佳</span>
+            </label>
+            <div class="iw">
+              <input type="number" id="fixedHeight" class="mono" placeholder="自動推薦最佳寬高比" min="100" step="50" oninput="onFixedHeightInput()">
+              <div class="fld-stepper">
+                <button type="button" onclick="stepFixedHeight(50)" aria-label="Increase">▲</button>
+                <button type="button" onclick="stepFixedHeight(-50)" aria-label="Decrease">▼</button>
+              </div>
+              <span class="u" data-unit="dim">mm</span>
+            </div>
+            <div class="chips" id="heightPresets">
+              <button type="button" class="chip on" data-h="auto" onclick="setFixedHeight('')" data-i18n="chipAuto">自動</button>
+              <button type="button" class="chip" data-h="250" onclick="setFixedHeight(250)">250</button>
+              <button type="button" class="chip" data-h="300" onclick="setFixedHeight(300)">300</button>
+              <button type="button" class="chip" data-h="400" onclick="setFixedHeight(400)">400</button>
+              <button type="button" class="chip" data-h="500" onclick="setFixedHeight(500)">500</button>
+              <button type="button" class="chip" data-h="600" onclick="setFixedHeight(600)">600</button>
+              <button type="button" class="chip" data-h="800" onclick="setFixedHeight(800)">800</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 03: Length, Fittings & Air Properties -->
+      <div class="card sec">
+        <div class="sec-h">
+          <div class="sec-h-left">
+            <span class="sec-no">03</span>
+            <div>
+              <h2 class="sec-title" data-i18n="sec03Title">管段長度、局部組件與空氣物性</h2>
+              <div class="sec-sub" data-i18n="sec03Sub">計算直管壓損 + 彎頭三通局部壓損 + 鐵皮展開面積</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="f-grid">
+          <div class="field">
+            <label for="segLength" data-i18n="lblLength">直管長度 L</label>
+            <div class="iw">
+              <input type="number" id="segLength" class="mono" value="15" min="0" step="1" oninput="onInputChange()">
+              <div class="fld-stepper">
+                <button type="button" onclick="stepInput('segLength', 1, 0)" aria-label="Increase">▲</button>
+                <button type="button" onclick="stepInput('segLength', -1, 0)" aria-label="Decrease">▼</button>
+              </div>
+              <span class="u" data-unit="len">m</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="zetaSum">
+              <span data-i18n="lblZeta">局部阻力 Σζ</span>
+              <button type="button" onclick="resetZeta()" style="border:none;background:none;color:var(--accent);font-size:11px;font-weight:700;cursor:pointer;" data-i18n="btnResetZeta">歸零</button>
+            </label>
+            <div class="iw">
+              <input type="number" id="zetaSum" class="mono" value="0.75" min="0" step="0.05" oninput="onInputChange()">
+              <div class="fld-stepper">
+                <button type="button" onclick="stepInput('zetaSum', 0.05, 0)" aria-label="Increase">▲</button>
+                <button type="button" onclick="stepInput('zetaSum', -0.05, 0)" aria-label="Decrease">▼</button>
+              </div>
+              <span class="u">Σζ</span>
+            </div>
+          </div>
+
+          <div class="field full">
+            <label>
+              <span data-i18n="lblFittingAdd">快速疊加管件阻力 (+ζ)</span>
+              <span class="label-hint" id="fittingCounter"></span>
+            </label>
+            <div class="chips">
+              <button type="button" class="chip fit-chip" onclick="addFitting(0.25, '90°彎頭')" data-i18n="fit90">90°彎頭 +0.25</button>
+              <button type="button" class="chip fit-chip" onclick="addFitting(0.15, '45°彎頭')" data-i18n="fit45">45°彎頭 +0.15</button>
+              <button type="button" class="chip fit-chip" onclick="addFitting(0.50, '三通')" data-i18n="fitTee">三通 +0.50</button>
+              <button type="button" class="chip fit-chip" onclick="addFitting(0.40, 'VD閥')" data-i18n="fitVD">風量閥 VD +0.40</button>
+              <button type="button" class="chip fit-chip" onclick="addFitting(0.30, 'FD閘門')" data-i18n="fitFD">防火閘 FD +0.30</button>
+              <button type="button" class="chip fit-chip" onclick="addFitting(0.15, '變徑')" data-i18n="fitTrans">漸縮/擴 +0.15</button>
+              <button type="button" class="chip fit-chip" onclick="addFitting(1.00, '風口')" data-i18n="fitDiff">風口/百葉 +1.00</button>
+            </div>
+          </div>
+        </div>
+
+        <details class="adv">
+          <summary data-i18n="advAirTitle">進階空氣物性修正 (溫度 / 海拔)</summary>
+          <div class="adv-body">
+            <div class="f-grid">
+              <div class="field">
+                <label for="airTemp" data-i18n="lblAirTemp">空氣溫度 T</label>
+                <div class="iw">
+                  <input type="number" id="airTemp" class="mono" value="20" min="-30" max="150" step="1" oninput="onInputChange()">
+                  <div class="fld-stepper">
+                    <button type="button" onclick="stepInput('airTemp', 1, -30)" aria-label="Increase">▲</button>
+                    <button type="button" onclick="stepInput('airTemp', -1, -30)" aria-label="Decrease">▼</button>
+                  </div>
+                  <span class="u">°C</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="airAlt" data-i18n="lblAirAlt">海拔高度 H</label>
+                <div class="iw">
+                  <input type="number" id="airAlt" class="mono" value="0" min="0" max="5000" step="100" oninput="onInputChange()">
+                  <div class="fld-stepper">
+                    <button type="button" onclick="stepInput('airAlt', 100, 0)" aria-label="Increase">▲</button>
+                    <button type="button" onclick="stepInput('airAlt', -100, 0)" aria-label="Decrease">▼</button>
+                  </div>
+                  <span class="u">m</span>
+                </div>
+              </div>
+            </div>
+            <div class="sub-readout">
+              <span id="airPropsReadout">ρ = 1.204 kg/m³ · ν = 1.511e-5 m²/s</span>
+              <button type="button" onclick="resetStdAir()" style="border:none;background:none;color:var(--accent);font-weight:700;cursor:pointer;" data-i18n="btnStdAir">恢復標準空氣</button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- Card 04: Segment Action -->
+      <div class="card sec">
+        <div class="action-stack">
+          <button type="button" class="btn primary" id="btnSaveSegment" onclick="saveSegment()" style="height: 40px;">
+            <span id="btnSaveLabel" data-i18n="btnAddSeg">加入管段清冊</span>
+          </button>
+          <button type="button" class="btn" onclick="copyCurrentSummary()" style="height: 40px;" data-i18n="btnCopy">複製摘要</button>
+        </div>
+        <div id="editCancelWrap" hidden style="margin-top: 8px; text-align: right;">
+          <button type="button" class="btn sm" onclick="cancelEditSegment()" data-i18n="btnCancelEdit">取消編輯，回到新增模式</button>
+        </div>
+      </div>
+
     </section>
-</div>
+
+    <!-- Right Column: Live Dashboard -->
+    <section class="col-results">
+
+      <!-- Verdict Banner -->
+      <div class="card verdict pass" id="verdictCard">
+        <div class="v-left">
+          <div class="v-icon" id="verdictIcon">✓</div>
+          <div>
+            <div class="v-title" id="verdictTitle">符合 ASHRAE / SMACNA 設計規範</div>
+            <div class="v-desc" id="verdictDesc">實際風速與摩擦壓損皆在推薦區間內，寬高比均衡。</div>
+          </div>
+        </div>
+        <div class="noise-tag pass" id="noiseTag">辦公級 NC 30–35</div>
+      </div>
+
+      <!-- 4-KPI Executive Ribbon -->
+      <div class="kpi-grid">
+        <div class="kpi highlight">
+          <div class="kpi-k" data-i18n="kpiSize">選定規格尺寸</div>
+          <div class="kpi-v" id="kpiSizeVal">550 × 400 <span class="kpi-u" data-unit="dim">mm</span></div>
+          <div class="kpi-sub" id="kpiSizeSub">De = 511 mm · AR = 1.38</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-k" data-i18n="kpiVel">實際風速 Velocity</div>
+          <div class="kpi-v" id="kpiVelVal">6.31 <span class="kpi-u" data-unit="vel">m/s</span></div>
+          <div class="kpi-sub" id="kpiVelSub">1,243 FPM · Pv = 24.0 Pa</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-k" data-i18n="kpiFric">單位摩擦壓損</div>
+          <div class="kpi-v" id="kpiFricVal">0.91 <span class="kpi-u" data-unit="fric">Pa/m</span></div>
+          <div class="kpi-sub" id="kpiFricSub">f = 0.0176 · Re = 1.94e5</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-k" data-i18n="kpiTotalDp">本段總壓損 Total ΔP</div>
+          <div class="kpi-v" id="kpiDpVal">31.7 <span class="kpi-u" data-unit="dp">Pa</span></div>
+          <div class="kpi-sub" id="kpiDpSub">直管 13.7 + 管件 18.0 Pa</div>
+        </div>
+      </div>
+
+      <!-- Interactive Scaled SVG Cross-Section + Gauges & SMACNA Spec -->
+      <div class="card sec">
+        <div class="sec-h" style="margin-bottom: 12px;">
+          <div class="sec-h-left">
+            <span class="sec-no">CAD</span>
+            <div>
+              <h2 class="sec-title" data-i18n="vizTitle">斷面比例視圖與規範校核</h2>
+              <div class="sec-sub" data-i18n="vizSub">等比例斷面幾何、等效圓徑 De 對照與 SMACNA 板厚建議</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="viz-grid">
+          <div class="svg-stage">
+            <svg id="ductSvg" viewBox="0 0 320 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Duct Cross Section"></svg>
+            <div class="svg-caption">
+              <span id="svgCapLeft">W/H = 1.38</span>
+              <span id="svgCapRight">Dh = 463 mm</span>
+            </div>
+          </div>
+
+          <div class="gauges">
+            <div class="gauge-row">
+              <div class="gauge-head">
+                <span data-i18n="gVelLabel">風速區間檢核 (ASHRAE 上限)</span>
+                <span class="gauge-val" id="gVelVal">6.31 / 8.5 m/s</span>
+              </div>
+              <div class="gauge-track">
+                <div class="gauge-zone" id="gVelZone" style="left: 15%; width: 55%;"></div>
+                <div class="gauge-pin pass" id="gVelPin" style="left: 52%;"></div>
+              </div>
+              <div class="gauge-scale">
+                <span>0</span>
+                <span id="gVelMid">6.5</span>
+                <span id="gVelMax">12.0 m/s</span>
+              </div>
+            </div>
+
+            <div class="gauge-row">
+              <div class="gauge-head">
+                <span data-i18n="gFricLabel">單位壓損檢核 (經濟區間 0.6–1.2 Pa/m)</span>
+                <span class="gauge-val" id="gFricVal">0.91 Pa/m</span>
+              </div>
+              <div class="gauge-track">
+                <div class="gauge-zone" id="gFricZone" style="left: 24%; width: 24%;"></div>
+                <div class="gauge-pin pass" id="gFricPin" style="left: 36%;"></div>
+              </div>
+              <div class="gauge-scale">
+                <span>0</span>
+                <span id="gFricMid">1.25</span>
+                <span id="gFricMax">2.5 Pa/m</span>
+              </div>
+            </div>
+
+            <div class="gauge-row" id="gAspectRow">
+              <div class="gauge-head">
+                <span data-i18n="gArLabel">矩形寬高比 Aspect Ratio (建議 ≤ 3.5)</span>
+                <span class="gauge-val" id="gArVal">1.38 : 1</span>
+              </div>
+              <div class="gauge-track">
+                <div class="gauge-zone" style="left: 0%; width: 58%;"></div>
+                <div class="gauge-pin pass" id="gArPin" style="left: 25%;"></div>
+              </div>
+              <div class="gauge-scale">
+                <span>1:1</span>
+                <span>3.5:1</span>
+                <span>5.0:1</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-strip">
+          <div class="spec-cell">
+            <div class="sk" data-i18n="specGauge">SMACNA 建議鐵皮板厚 (500 Pa 級)</div>
+            <div class="sv" id="specGaugeVal">#24 Ga (0.6 mm)</div>
+          </div>
+          <div class="spec-cell">
+            <div class="sk" data-i18n="specArea">有效斷面積 Area</div>
+            <div class="sv" id="specAreaVal">0.2200 m² (2.37 ft²)</div>
+          </div>
+          <div class="spec-cell">
+            <div class="sk" data-i18n="specSurf">鐵皮展開面積 (估料 BOQ)</div>
+            <div class="sv" id="specSurfVal">1.90 m²/m · 共 28.5 m²</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabbed Sizing Matrix & Round<->Rect Converter -->
+      <div class="card">
+        <div class="tab-bar">
+          <div class="tabs">
+            <button type="button" id="tabMatrixBtn" class="on" onclick="switchRightTab('matrix')" data-i18n="tabMatrix">標準尺寸建議表</button>
+            <button type="button" id="tabConvBtn" onclick="switchRightTab('converter')" data-i18n="tabConv">圓方管等價換算 (Huebscher)</button>
+          </div>
+          <span class="label-hint" id="matrixHint" data-i18n="matrixHint">點擊任一列即可切換尺寸並即時更新指標</span>
+        </div>
+
+        <!-- Tab 1: Sizing Matrix -->
+        <div id="paneMatrix" class="tbl-wrap">
+          <table class="data-tbl">
+            <thead>
+              <tr>
+                <th data-i18n="thSize">規格尺寸</th>
+                <th class="c" data-i18n="thAr">寬高比 AR</th>
+                <th class="r" data-i18n="thDe">等效圓徑 De</th>
+                <th class="r" data-i18n="thVel">風速</th>
+                <th class="r" data-i18n="thFric">單位壓損</th>
+                <th class="r" data-i18n="thSurfM">展開面積/m</th>
+                <th class="c" data-i18n="thEval">規範評估</th>
+              </tr>
+            </thead>
+            <tbody id="matrixBody"></tbody>
+          </table>
+        </div>
+
+        <!-- Tab 2: Bidirectional Huebscher Converter -->
+        <div id="paneConv" class="conv-body" hidden>
+          <div class="conv-grid">
+            <div class="conv-box">
+              <div class="field">
+                <label for="convRoundD" data-i18n="convRoundLbl">輸入圓管直徑 Ø D</label>
+                <div class="iw">
+                  <input type="number" id="convRoundD" class="mono" value="500" min="50" step="25" oninput="runConverterFromRound()">
+                  <span class="u" data-unit="dim">mm</span>
+                </div>
+              </div>
+              <div class="sub-readout" id="convRoundSub">截面積 A = 0.1963 m²</div>
+            </div>
+
+            <div class="conv-arrow">⇄</div>
+
+            <div class="conv-box">
+              <div class="f-grid">
+                <div class="field">
+                  <label for="convRectW" data-i18n="convRectWLbl">或輸入矩形寬 W</label>
+                  <div class="iw">
+                    <input type="number" id="convRectW" class="mono" value="600" min="50" step="50" oninput="runConverterFromRect()">
+                    <span class="u" data-unit="dim">mm</span>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="convRectH" data-i18n="convRectHLbl">矩形高 H</label>
+                  <div class="iw">
+                    <input type="number" id="convRectH" class="mono" value="350" min="50" step="50" oninput="runConverterFromRect()">
+                    <span class="u" data-unit="dim">mm</span>
+                  </div>
+                </div>
+              </div>
+              <div class="sub-readout" id="convRectSub">等效圓徑 De = 497 mm · AR = 1.71</div>
+            </div>
+          </div>
+
+          <div class="conv-res-list" id="convResults"></div>
+        </div>
+      </div>
+
+      <!-- Persistent Multi-Segment Schedule -->
+      <div class="card">
+        <div class="sched-head">
+          <div>
+            <h2 class="sec-title" data-i18n="schedTitle">風管段落計算清冊 (BOQ & 最不利路徑匯總)</h2>
+            <div class="sec-sub" data-i18n="schedSub">自動儲存於瀏覽器，支援點選回填編輯與匯出 Excel 計算書</div>
+          </div>
+          <div class="sched-metrics">
+            <span class="sm-chip"><span data-i18n="smCount">段落</span><b id="smCountVal">0</b></span>
+            <span class="sm-chip"><span data-i18n="smLen">總長</span><b id="smLenVal">0 m</b></span>
+            <span class="sm-chip"><span data-i18n="smDp">累計壓損</span><b id="smDpVal">0 Pa</b></span>
+            <span class="sm-chip"><span data-i18n="smArea">鐵皮面積</span><b id="smAreaVal">0 m²</b></span>
+          </div>
+        </div>
+
+        <div id="schedEmpty" class="sched-empty" data-i18n="schedEmpty">
+          尚未加入任何風管段。請於左側完成計算後點擊「加入管段清冊」，或按右上角「載入範例」快速檢視完整清冊。
+        </div>
+
+        <div id="schedTableWrap" class="tbl-wrap" hidden>
+          <table class="data-tbl">
+            <thead>
+              <tr>
+                <th data-i18n="shSec">段號 / 用途</th>
+                <th class="r" data-i18n="shFlow">風量</th>
+                <th data-i18n="shSize">規格尺寸</th>
+                <th class="r" data-i18n="shVel">風速</th>
+                <th class="r" data-i18n="shFric">單位壓損</th>
+                <th class="c" data-i18n="shLenZ">長 L / Σζ</th>
+                <th class="r" data-i18n="shDp">本段 ΔP</th>
+                <th class="r" data-i18n="shArea">鐵皮面積</th>
+                <th data-i18n="shGauge">板厚</th>
+                <th class="r" data-i18n="shAct">操作</th>
+              </tr>
+            </thead>
+            <tbody id="schedBody"></tbody>
+            <tfoot>
+              <tr>
+                <td colspan="5" data-i18n="shFootTitle">系統匯總 (含風機靜壓 +15% 安全係數 / 鐵皮 +10% 損耗參考)</td>
+                <td class="c mono" id="ftLen">—</td>
+                <td class="r mono" id="ftDp">—</td>
+                <td class="r mono" id="ftArea">—</td>
+                <td colspan="2" class="r" style="font-size:11px;color:var(--muted);" id="ftExtra">—</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <div id="schedFooterActions" class="tab-bar" hidden style="border-top: 1px solid var(--line); border-bottom: none;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn excel sm" onclick="exportExcel()" data-i18n="btnExportExcel">匯出 Excel (.xlsx)</button>
+            <button type="button" class="btn sm" onclick="exportCSV()" data-i18n="btnExportCSV">匯出 CSV</button>
+          </div>
+          <button type="button" class="btn danger-outline sm" onclick="clearSchedule()" data-i18n="btnClearSched">清空清冊</button>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
-    // --- Localization ---
-    var urlParams = new URLSearchParams(window.location.search);
-    var lang = urlParams.get('lang') || 'zh'; // Default to Traditional Chinese
-    document.documentElement.lang = lang === 'en' ? 'en' : 'zh-TW';
+(() => {
+  'use strict';
 
-    var i18nData = {
-        zh: {
-            subtitle: "Engineering Design & Validation Suite (Cleanroom Optimized)",
-            input_title: "設計參數設定 Inputs",
-            label_section: "段落名稱 Section Name",
-            label_airflow: "設計風量 Airflow",
-            label_app: "用途 Application",
-            label_mat: "材質 Material",
-            label_method: "設計法 Design Method",
-            method_fric: "Equal Friction (等摩擦法)",
-            method_vel: "Equal Velocity (等流速法)",
-            label_f_limit: "摩擦損失限制 Friction Limit",
-            label_v_limit: "流速限制 Velocity Limit",
-            label_shape: "風管形式 Duct Shape",
-            btn_round: "圓形管 Round",
-            btn_rect: "矩形管 Rect",
-            label_pref_h: "希望高度 Preferred Height",
-            result_title: "主要計算結果 Main Result",
-            msg_save_hint: "確認尺寸後，可儲存至下方記錄列表。",
-            btn_save_record: "加入設計記錄",
-            res_size: "選定尺寸 Size",
-            res_vel: "實際流速 Velocity",
-            res_fric: "實際壓損 Friction",
-            th_size: "尺寸 (W x H)",
-            th_ar: "寬高比 (AR)",
-            th_vel: "流速 (v)",
-            th_dp: "壓損 (ΔP)",
-            th_eval: "評估",
-            history_title: "設計記錄清單 History",
-            th_sec_name: "段落名稱",
-            th_sec_flow: "風量",
-            th_sec_size: "採用尺寸 (mm)",
-            th_sec_vel: "流速 (m/s)",
-            th_sec_fric: "壓損 (Pa/m)",
-            th_sec_action: "操作",
-            tip_title: "MAU 設計專業提示 (Cleanroom Design Tips)",
-            tip_p1: "● <b class=\"text-sky-300\">高風速應用：</b> 在無塵室 MAU 系統中，主幹線風速設定在 12 ~ 15 m/s 是常見的。這能顯著縮減風管佔用的空間，但必須確保機房與風管具備足夠的消音與減振措施。",
-            tip_p2: "● <b class=\"text-sky-300\">等摩擦法建議：</b> MAU 的總壓力損失通常較大。建議將等摩擦損控制在 1.2 ~ 1.5 Pa/m 之間以優化風機功率需求。",
-            tip_p3: "● <b class=\"text-sky-300\">不鏽鋼管校核：</b> MAU 送風側若為 Class 100 等級，常使用不鏽鋼管 (SS304)。請將「材質」切換至不鏽鋼，系統會自動考量較高的壁面摩擦力。",
-            tip_p4: "● <b class=\"text-sky-300\">大風量考慮：</b> 當風量超過 20,000 CMH 時，務必注意風管加強肋 (Stiffener) 的佈置，以防止高壓下的風管震動（Booming Effect）。",
-            app_mau: "MAU (外氣系統)",
-            app_main: "一般主幹線 (Main)",
-            app_sub: "次幹道 (Sub-main)",
-            app_branch: "分支管 (Branch)",
-            app_return: "回風管 (Return)",
-            mat_galv: "鍍鋅鋼板 (Galv)",
-            mat_ss: "不鏽鋼 (SS)",
-            mat_liner: "保溫內襯 (Liner)",
-            list_title_fixed: "MAU 固定高度方案 (H=",
-            list_title_auto: "MAU 自動建議尺寸矩陣",
-            eval_good: "✔ 推介",
-            eval_warn: "⚠ 警告",
-            noise_low: "🔇 辦公級 (低噪音)",
-            noise_mid: "🔈 機房級 (一般噪音)",
-            noise_high: "🔊 工業級 (需消音)",
-            advise_ok_title: "工程校核：通過",
-            advise_ok_content: "此配置完全符合 Darcy-Colebrook 物理模型。壓損誤差在 ±5% 內，流速與壓損平衡良好，適用於無塵室高標準環境。",
-            advise_fail_title: "工程校核：超出建議",
-            advise_fail_content: "警告：實際壓損或流速超出建議上限。這將顯著增加風機耗功並引發氣流再生噪音，強烈建議加大風管截面。",
-            del_text: "刪除"
-        },
-        en: {
-            subtitle: "Engineering Design & Validation Suite (Cleanroom Optimized)",
-            input_title: "Design Parameters",
-            label_section: "Section Name",
-            label_airflow: "Design Airflow",
-            label_app: "Application",
-            label_mat: "Material",
-            label_method: "Design Method",
-            method_fric: "Equal Friction",
-            method_vel: "Equal Velocity",
-            label_f_limit: "Friction Limit",
-            label_v_limit: "Velocity Limit",
-            label_shape: "Duct Shape",
-            btn_round: "Round",
-            btn_rect: "Rectangular",
-            label_pref_h: "Preferred Height",
-            result_title: "Calculation Result",
-            msg_save_hint: "Save this selection to the history list below.",
-            btn_save_record: "Add to History",
-            res_size: "Selected Size",
-            res_vel: "Actual Velocity",
-            res_fric: "Actual Friction",
-            th_size: "Size (W x H)",
-            th_ar: "Aspect Ratio",
-            th_vel: "Velocity (v)",
-            th_dp: "Friction (ΔP)",
-            th_eval: "Eval",
-            history_title: "Design History",
-            th_sec_name: "Section Name",
-            th_sec_flow: "Airflow",
-            th_sec_size: "Selected Size (mm)",
-            th_sec_vel: "Vel (m/s)",
-            th_sec_fric: "Fric (Pa/m)",
-            th_sec_action: "Action",
-            tip_title: "Cleanroom Design Tips (MAU)",
-            tip_p1: "● <b class=\"text-sky-300\">High Velocity:</b> In cleanroom MAU systems, main duct velocity of 12-15 m/s is common to save space, but requires adequate sound attenuation and vibration isolation.",
-            tip_p2: "● <b class=\"text-sky-300\">Equal Friction:</b> MAU total pressure loss is significant. Recommended friction loss is 1.2-1.5 Pa/m to optimize fan power.",
-            tip_p3: "● <b class=\"text-sky-300\">Stainless Steel:</b> For Class 100 supply side, SS304 is often used. Switch 'Material' to SS, the system accounts for higher roughness.",
-            tip_p4: "● <b class=\"text-sky-300\">Large Airflow:</b> For >20,000 CMH, ensure proper stiffener layout to prevent duct booming under high pressure.",
-            app_mau: "MAU System",
-            app_main: "Main Duct",
-            app_sub: "Sub-Main",
-            app_branch: "Branch",
-            app_return: "Return Air",
-            mat_galv: "Galvanized Steel",
-            mat_ss: "Stainless Steel",
-            mat_liner: "Internal Liner",
-            list_title_fixed: "Fixed Height Options (H=",
-            list_title_auto: "Auto-Suggested Matrix",
-            eval_good: "✔ OK",
-            eval_warn: "⚠ WARN",
-            noise_low: "🔇 Low Noise (Office)",
-            noise_mid: "🔈 Mid Noise (Plant)",
-            noise_high: "🔊 High Noise (Ind)",
-            advise_ok_title: "Eng Check: PASSED",
-            advise_ok_content: "Configuration meets Darcy-Colebrook model. Error within ±5%. Good balance of velocity and friction, suitable for high-standard cleanrooms.",
-            advise_fail_title: "Eng Check: EXCEEDED",
-            advise_fail_content: "WARNING: Actual friction or velocity exceeds recommended limits. This will increase fan power and noise. Strongly recommend enlarging duct size.",
-            del_text: "Del"
-        }
+  const STORAGE_KEY = 'ductMasterPro_v3_state';
+  const PA_PER_INWG = 249.089;
+  const INWG100FT_PER_PAM = 30.48 / PA_PER_INWG; // ~0.122366
+  const FPM_PER_MS = 196.850394;
+  const FT_PER_M = 3.2808399;
+  const FT2_PER_M2 = 10.7639104;
+  const CFM_PER_M3S = 2118.880003;
+
+  const STD_ROUND_MM = [
+    100, 125, 150, 160, 180, 200, 225, 250, 280, 300, 315, 355, 400, 450,
+    500, 560, 630, 710, 800, 900, 1000, 1120, 1250, 1400, 1600, 1800,
+    2000, 2250, 2500, 2800, 3000
+  ];
+
+  const APPS = {
+    main:    { vmax: 8.5,  recMin: 5.5, recMax: 8.5,  fric: 1.0, ncZh: '辦公級 NC 35–40', ncEn: 'Office NC 35–40', labelZh: '主幹管',   labelEn: 'Main Duct' },
+    submain: { vmax: 6.5,  recMin: 4.0, recMax: 6.5,  fric: 1.0, ncZh: '標準級 NC 30–35', ncEn: 'Std NC 30–35',    labelZh: '支幹管',   labelEn: 'Sub-Main' },
+    branch:  { vmax: 4.5,  recMin: 2.5, recMax: 4.5,  fric: 0.8, ncZh: '靜音級 NC 25–30', ncEn: 'Quiet NC 25–30',  labelZh: '末端支管', labelEn: 'Branch' },
+    return:  { vmax: 5.5,  recMin: 3.5, recMax: 5.5,  fric: 0.8, ncZh: '迴風靜音 NC ≤ 30', ncEn: 'Return NC ≤ 30', labelZh: '迴風管',   labelEn: 'Return' },
+    mau:     { vmax: 11.0, recMin: 7.0, recMax: 11.0, fric: 1.2, ncZh: '機房 / 無塵室 MAU', ncEn: 'Cleanroom MAU',  labelZh: '無塵室 MAU', labelEn: 'MAU' },
+    exhaust: { vmax: 9.0,  recMin: 5.0, recMax: 9.0,  fric: 1.2, ncZh: '工業 / 排風級',    ncEn: 'Exhaust / Ind.', labelZh: '排風管',   labelEn: 'Exhaust' }
+  };
+
+  const I18N = {
+    zh: {
+      appSub: 'ASHRAE Darcy-Weisbach · SMACNA 風管選型與壓損工作台',
+      btnSample: '載入範例',
+      btnExportExcel: '匯出 Excel',
+      btnExportCSV: '匯出 CSV',
+      btnClearSched: '清空清冊',
+      sec01Title: '系統工況與設計風量',
+      sec01Sub: '設定管段用途、設計風量、斷面幾何與板材粗糙度',
+      lblSecName: '管段名稱 / 編號',
+      lblApp: '系統用途 Application',
+      app_main: '主幹管', app_submain: '支幹管', app_branch: '末端支管',
+      app_return: '迴風管', app_mau: '無塵室 MAU', app_exhaust: '排風管',
+      lblAirflow: '設計風量 Q',
+      errAirflow: '請輸入大於 0 的設計風量。',
+      lblShape: '斷面形狀',
+      shapeRect: '矩形', shapeRound: '圓形',
+      lblMaterial: '風管材質 (ε)',
+      matGI: '鍍鋅鋼板 GI (0.15 mm)',
+      matSpiral: '螺旋圓管 / SUS (0.09 mm)',
+      matFiberglass: '複合玻纖風管 (0.90 mm)',
+      matFlex: '鋁箔軟管 Flex (3.00 mm)',
+      sec02Title: '選型計算模式',
+      sec02Sub: '等摩擦法、等流速法或直接指定尺寸進行水力校核',
+      govVel: '風速上限優先',
+      modeFric: '等摩擦法', modeVel: '等流速法', modeCheck: '指定尺寸校核',
+      lblTargetFric: '目標摩擦壓損',
+      lblMaxVel: '最大風速上限',
+      errPositive: '須大於 0',
+      lblTargetVel: '目標設計風速',
+      lblManualW: '指定寬度 W', lblManualH: '指定高度 H', lblManualD: '指定圓管直徑 Ø D',
+      lblFixedH: '天花板限高約束 H (選填)',
+      autoBest: '自動最佳', chipAuto: '自動',
+      sec03Title: '管段長度、局部組件與空氣物性',
+      sec03Sub: '計算直管壓損 + 彎頭三通局部壓損 + 鐵皮展開面積',
+      lblLength: '直管長度 L',
+      lblZeta: '局部阻力 Σζ',
+      btnResetZeta: '歸零',
+      lblFittingAdd: '快速疊加管件阻力 (+ζ)',
+      fit90: '90°彎頭 +0.25', fit45: '45°彎頭 +0.15', fitTee: '三通 +0.50',
+      fitVD: '風量閥 VD +0.40', fitFD: '防火閘 FD +0.30', fitTrans: '漸縮/擴 +0.15', fitDiff: '風口/百葉 +1.00',
+      advAirTitle: '進階空氣物性修正 (溫度 / 海拔)',
+      lblAirTemp: '空氣溫度 T', lblAirAlt: '海拔高度 H', btnStdAir: '恢復標準空氣',
+      btnAddSeg: '加入管段清冊', btnUpdateSeg: '更新此管段', btnCopy: '複製摘要', btnCancelEdit: '取消編輯，回到新增模式',
+      kpiSize: '選定規格尺寸', kpiVel: '實際風速 Velocity', kpiFric: '單位摩擦壓損', kpiTotalDp: '本段總壓損 Total ΔP',
+      vizTitle: '斷面比例視圖與規範校核',
+      vizSub: '等比例斷面幾何、等效圓徑 De 對照與 SMACNA 板厚建議',
+      gVelLabel: '風速區間檢核 (ASHRAE 上限)',
+      gFricLabel: '單位壓損檢核 (經濟區間 0.6–1.2 Pa/m)',
+      gArLabel: '矩形寬高比 Aspect Ratio (建議 ≤ 3.5)',
+      specGauge: 'SMACNA 建議鐵皮板厚 (500 Pa 級)',
+      specArea: '有效斷面積 Area',
+      specSurf: '鐵皮展開面積 (估料 BOQ)',
+      tabMatrix: '標準尺寸建議表',
+      tabConv: '圓方管等價換算 (Huebscher)',
+      matrixHint: '點擊任一列即可切換尺寸並即時更新指標',
+      thSize: '規格尺寸', thAr: '寬高比 AR', thDe: '等效圓徑 De', thVel: '風速', thFric: '單位壓損', thSurfM: '展開面積/m', thEval: '規範評估',
+      convRoundLbl: '輸入圓管直徑 Ø D', convRectWLbl: '或輸入矩形寬 W', convRectHLbl: '矩形高 H',
+      schedTitle: '風管段落計算清冊 (BOQ & 最不利路徑匯總)',
+      schedSub: '自動儲存於瀏覽器，支援點選回填編輯與匯出 Excel 計算書',
+      smCount: '段落', smLen: '總長', smDp: '累計壓損', smArea: '鐵皮面積',
+      schedEmpty: '尚未加入任何風管段。請於左側完成計算後點擊「加入管段清冊」，或按右上角「載入範例」快速檢視完整清冊。',
+      shSec: '段號 / 用途', shFlow: '風量', shSize: '規格尺寸', shVel: '風速', shFric: '單位壓損',
+      shLenZ: '長 L / Σζ', shDp: '本段 ΔP', shArea: '鐵皮面積', shGauge: '板厚', shAct: '操作',
+      shFootTitle: '系統匯總 (含風機靜壓 +15% 安全係數 / 鐵皮 +10% 損耗參考)',
+      btnLoadRow: '編輯', btnDelRow: '刪除',
+      applyBtn: '套用', bestTag: '推薦',
+      stPass: '合規', stWarn: '偏高', stFail: '超限'
+    },
+    en: {
+      appSub: 'ASHRAE Darcy-Weisbach · SMACNA Duct Sizing & Loss Workbench',
+      btnSample: 'Load Sample',
+      btnExportExcel: 'Export Excel',
+      btnExportCSV: 'Export CSV',
+      btnClearSched: 'Clear All',
+      sec01Title: 'System Duty & Airflow',
+      sec01Sub: 'Configure application limits, design flow, cross-section & roughness',
+      lblSecName: 'Section ID / Name',
+      lblApp: 'Application',
+      app_main: 'Main Trunk', app_submain: 'Sub-Main', app_branch: 'Branch',
+      app_return: 'Return', app_mau: 'Cleanroom MAU', app_exhaust: 'Exhaust',
+      lblAirflow: 'Design Airflow Q',
+      errAirflow: 'Enter an airflow value greater than 0.',
+      lblShape: 'Duct Shape',
+      shapeRect: 'Rectangular', shapeRound: 'Round',
+      lblMaterial: 'Material (ε)',
+      matGI: 'Galvanized Steel GI (0.15 mm)',
+      matSpiral: 'Spiral / Stainless (0.09 mm)',
+      matFiberglass: 'Fiberglass Board (0.90 mm)',
+      matFlex: 'Flexible Duct (3.00 mm)',
+      sec02Title: 'Sizing Method',
+      sec02Sub: 'Equal Friction, Equal Velocity, or Direct Size Check mode',
+      govVel: 'Velocity Ceiling Governs',
+      modeFric: 'Equal Friction', modeVel: 'Equal Velocity', modeCheck: 'Check Size',
+      lblTargetFric: 'Target Friction',
+      lblMaxVel: 'Max Velocity Limit',
+      errPositive: 'Must be > 0',
+      lblTargetVel: 'Target Velocity',
+      lblManualW: 'Width W', lblManualH: 'Height H', lblManualD: 'Diameter Ø D',
+      lblFixedH: 'Max Ceiling Height H (Optional)',
+      autoBest: 'Auto Optimal', chipAuto: 'Auto',
+      sec03Title: 'Length, Fittings & Air Properties',
+      sec03Sub: 'Straight friction + local fitting losses + sheet metal BOQ area',
+      lblLength: 'Straight Length L',
+      lblZeta: 'Fittings Σζ',
+      btnResetZeta: 'Reset',
+      lblFittingAdd: 'Quick-Add Fittings (+ζ)',
+      fit90: '90° Elbow +0.25', fit45: '45° Elbow +0.15', fitTee: 'Tee +0.50',
+      fitVD: 'Damper VD +0.40', fitFD: 'Fire Damper +0.30', fitTrans: 'Transition +0.15', fitDiff: 'Diffuser +1.00',
+      advAirTitle: 'Air Properties (Temp / Altitude)',
+      lblAirTemp: 'Air Temp T', lblAirAlt: 'Altitude H', btnStdAir: 'Std Air',
+      btnAddSeg: 'Add to Schedule', btnUpdateSeg: 'Update Segment', btnCopy: 'Copy Summary', btnCancelEdit: 'Cancel Edit',
+      kpiSize: 'Selected Duct Size', kpiVel: 'Actual Velocity', kpiFric: 'Unit Friction Loss', kpiTotalDp: 'Segment Total ΔP',
+      vizTitle: 'Scaled Cross-Section & Compliance',
+      vizSub: 'Proportional geometry, equivalent De reference & SMACNA gauge',
+      gVelLabel: 'Velocity Check (ASHRAE Ceiling)',
+      gFricLabel: 'Friction Loss (Optimal 0.6–1.2 Pa/m)',
+      gArLabel: 'Aspect Ratio (Recommended ≤ 3.5)',
+      specGauge: 'SMACNA Gauge (2" w.g. / 500 Pa)',
+      specArea: 'Cross-Section Area',
+      specSurf: 'Sheet Metal Surface (BOQ)',
+      tabMatrix: 'Standard Sizing Matrix',
+      tabConv: 'Round ↔ Rect Converter (Huebscher)',
+      matrixHint: 'Click any row to apply size and refresh gauges',
+      thSize: 'Duct Size', thAr: 'Aspect AR', thDe: 'Equiv. De', thVel: 'Velocity', thFric: 'Friction', thSurfM: 'Surf/len', thEval: 'Status',
+      convRoundLbl: 'Round Diameter Ø D', convRectWLbl: 'Or Rect Width W', convRectHLbl: 'Rect Height H',
+      schedTitle: 'Multi-Segment Duct Run Schedule (BOQ & Total ΔP)',
+      schedSub: 'Auto-saved locally; click Edit to reload or Export Excel calculation book',
+      smCount: 'Sections', smLen: 'Length', smDp: 'Total ΔP', smArea: 'Sheet Area',
+      schedEmpty: 'No segments added yet. Click "Add to Schedule" on the left or "Load Sample" in the topbar.',
+      shSec: 'Section / App', shFlow: 'Airflow', shSize: 'Size', shVel: 'Velocity', shFric: 'Friction',
+      shLenZ: 'Len / Σζ', shDp: 'Total ΔP', shArea: 'Surface', shGauge: 'Gauge', shAct: 'Actions',
+      shFootTitle: 'System Total (Ref: Fan SP +15% safety / Sheet +10% waste)',
+      btnLoadRow: 'Edit', btnDelRow: 'Del',
+      applyBtn: 'Apply', bestTag: 'BEST',
+      stPass: 'PASS', stWarn: 'WARN', stFail: 'FAIL'
+    }
+  };
+
+  const state = {
+    lang: 'zh',
+    unitSys: 'SI',
+    app: 'main',
+    shape: 'rect',
+    calcMode: 'friction',
+    rightTab: 'matrix',
+    fixedHeightMm: null,
+    selectedSizeKey: null,
+    editingId: null,
+    fittingClicks: 0,
+    schedule: [],
+    lastResult: null
+  };
+
+  function $(id) { return document.getElementById(id); }
+
+  function escHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function showToast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  // ---- Air Physics ----
+  function getAirProps(tempC, altM) {
+    const t = Number.isFinite(tempC) ? tempC : 20;
+    const h = Number.isFinite(altM) ? Math.max(0, altM) : 0;
+    const T_K = Math.max(200, t + 273.15);
+    const P_atm = 101325 * Math.pow(Math.max(0.1, 1 - 2.25577e-5 * h), 5.25588);
+    const rho = P_atm / (287.058 * T_K);
+    const mu = 1.716e-5 * Math.pow(T_K / 273.15, 1.5) * (273.15 + 110.4) / (T_K + 110.4);
+    const nu = mu / rho;
+    return { rho, mu, nu, P_atm };
+  }
+
+  function colebrookFriction(Re, relRough) {
+    if (!Number.isFinite(Re) || Re <= 0) return 0;
+    if (Re < 2300) return 64 / Math.max(Re, 1);
+    const rr = Math.max(relRough, 1e-7);
+    let f = 0.25 / Math.pow(Math.log10(rr / 3.7 + 5.74 / Math.pow(Re, 0.9)), 2);
+    for (let i = 0; i < 15; i++) {
+      const sqrtF = Math.sqrt(Math.max(f, 1e-6));
+      const inv = -2.0 * Math.log10(rr / 3.7 + 2.51 / (Re * sqrtF));
+      if (!Number.isFinite(inv) || inv <= 0) break;
+      f = 1.0 / (inv * inv);
+    }
+    return f;
+  }
+
+  function getSmacnaGauge(maxDimMm, lang) {
+    if (maxDimMm <= 300) return lang === 'zh' ? '#26 Ga (0.5 mm)' : '#26 Ga (0.5 mm)';
+    if (maxDimMm <= 750) return lang === 'zh' ? '#24 Ga (0.6 mm)' : '#24 Ga (0.6 mm)';
+    if (maxDimMm <= 1350) return lang === 'zh' ? '#22 Ga (0.8 mm)' : '#22 Ga (0.8 mm)';
+    if (maxDimMm <= 2100) return lang === 'zh' ? '#20 Ga (1.0 mm)' : '#20 Ga (1.0 mm)';
+    return lang === 'zh' ? '#18 Ga (1.2 mm) + 角鐵補強' : '#18 Ga (1.2 mm) + Stiffener';
+  }
+
+  function calcDuctMetrics({ shape, wMm, hMm, dMm, Qm3s, epsM, air, lengthM, zetaSum }) {
+    const isRound = shape === 'round';
+    const W = (wMm || 0) / 1000;
+    const H = (hMm || 0) / 1000;
+    const D = (dMm || 0) / 1000;
+
+    const A = isRound ? (Math.PI * D * D / 4) : (W * H);
+    const P = isRound ? (Math.PI * D) : (2 * (W + H));
+    const Dh = isRound ? D : (2 * W * H / Math.max(W + H, 1e-9));
+    const DeMm = isRound
+      ? dMm
+      : 1.30 * Math.pow(Math.max(wMm * hMm, 1), 0.625) / Math.pow(Math.max(wMm + hMm, 1), 0.25);
+
+    const V = A > 0 ? Qm3s / A : 0;
+    const Re = (V * Dh) / air.nu;
+    const f = colebrookFriction(Re, epsM / Math.max(Dh, 1e-6));
+    const Pv = 0.5 * air.rho * V * V;
+    const dpPerM = Dh > 0 ? f * (1 / Dh) * Pv : 0;
+    const dpStraight = dpPerM * lengthM;
+    const dpLocal = zetaSum * Pv;
+    const dpTotal = dpStraight + dpLocal;
+    const ar = isRound ? 1 : Math.max(wMm, hMm) / Math.max(1, Math.min(wMm, hMm));
+    const surfPerM = P;
+    const surfTotal = P * lengthM;
+    const maxSideMm = isRound ? dMm : Math.max(wMm, hMm);
+
+    return {
+      shape,
+      key: isRound ? `R:${dMm}` : `S:${wMm}x${hMm}`,
+      wMm: isRound ? dMm : wMm,
+      hMm: isRound ? dMm : hMm,
+      dMm: isRound ? dMm : Math.round(DeMm),
+      DeMm,
+      DhMm: Dh * 1000,
+      areaM2: A,
+      perimeterM: P,
+      V,
+      Re,
+      f,
+      Pv,
+      dpPerM,
+      dpStraight,
+      dpLocal,
+      dpTotal,
+      ar,
+      surfPerM,
+      surfTotal,
+      maxSideMm
+    };
+  }
+
+  function solveRoundEqualFrictionMm(Qm3s, targetDpPerM, maxVelMs, epsM, air) {
+    let low = 0.04;
+    let high = 5.0;
+    for (let i = 0; i < 60; i++) {
+      const mid = 0.5 * (low + high);
+      const A = Math.PI * mid * mid / 4;
+      const V = Qm3s / A;
+      const Re = (V * mid) / air.nu;
+      const f = colebrookFriction(Re, epsM / mid);
+      const dp = f * (1 / mid) * 0.5 * air.rho * V * V;
+      if (dp > targetDpPerM) low = mid;
+      else high = mid;
+    }
+    const dFricMm = 0.5 * (low + high) * 1000;
+    const dVelMm = Math.sqrt((4 * Qm3s) / (Math.PI * Math.max(maxVelMs, 0.1))) * 1000;
+    const velocityGoverned = dVelMm > dFricMm + 0.5;
+    const dTargetMm = Math.max(dFricMm, dVelMm);
+    return { dFricMm, dVelMm, dTargetMm, velocityGoverned };
+  }
+
+  function round50(v) {
+    return Math.max(100, Math.round(v / 50) * 50);
+  }
+
+  function flowToM3s(val, unit) {
+    if (!Number.isFinite(val) || val <= 0) return 0;
+    if (unit === 'CMH') return val / 3600;
+    if (unit === 'CFM') return val * 0.00047194745;
+    if (unit === 'Ls') return val / 1000;
+    return val;
+  }
+
+  function m3sToUnit(m3s, unit) {
+    if (unit === 'CMH') return m3s * 3600;
+    if (unit === 'CFM') return m3s * CFM_PER_M3S;
+    if (unit === 'Ls') return m3s * 1000;
+    return m3s;
+  }
+
+  function generateRectCandidates({ targetDeMm, Qm3s, epsM, air, lengthM, zetaSum, vmax, targetDp, fixedHeightMm }) {
+    const candidates = [];
+    const seen = new Set();
+
+    const addRect = (wMm, hMm) => {
+      if (wMm < 100 || hMm < 100) return;
+      const ar = Math.max(wMm, hMm) / Math.min(wMm, hMm);
+      if (ar > 4.8) return;
+      const key = `${wMm}x${hMm}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const m = calcDuctMetrics({ shape: 'rect', wMm, hMm, Qm3s, epsM, air, lengthM, zetaSum });
+      candidates.push(m);
     };
 
-    // --- 系統變數與常數 ---
-    const RHO = 1.2;          // 空氣密度 (kg/m³)
-    const MU = 1.81e-5;       // 動黏滯係數 (Pa·s)
-    let currentShape = 'round';
+    if (fixedHeightMm && fixedHeightMm >= 100) {
+      const H = round50(fixedHeightMm);
+      // Solve Huebscher width for fixed H via binary search
+      let lo = 100, hi = H * 4.6;
+      for (let i = 0; i < 35; i++) {
+        const mid = 0.5 * (lo + hi);
+        const de = 1.30 * Math.pow(mid * H, 0.625) / Math.pow(mid + H, 0.25);
+        if (de < targetDeMm) lo = mid; else hi = mid;
+      }
+      const wExact = round50(0.5 * (lo + hi));
+      for (let dw = -150; dw <= 250; dw += 50) {
+        addRect(wExact + dw, H);
+      }
+    } else {
+      // Standard heights around square equivalent
+      const hEq = Math.sqrt(Math.PI / 4) * targetDeMm;
+      const baseH = round50(hEq);
+      const hSet = new Set();
+      for (let dh = -250; dh <= 200; dh += 50) {
+        const candH = baseH + dh;
+        if (candH >= 100) hSet.add(candH);
+      }
+      for (const H of Array.from(hSet).sort((a, b) => a - b)) {
+        let lo = 100, hi = Math.max(3000, H * 4.5);
+        for (let i = 0; i < 35; i++) {
+          const mid = 0.5 * (lo + hi);
+          const de = 1.30 * Math.pow(mid * H, 0.625) / Math.pow(mid + H, 0.25);
+          if (de < targetDeMm) lo = mid; else hi = mid;
+        }
+        const wOpt = round50(0.5 * (lo + hi));
+        const W = Math.max(wOpt, H);
+        const Hnorm = Math.min(wOpt, H);
+        addRect(W, Hnorm);
+        if (W + 50 <= Hnorm * 4.5) addRect(W + 50, Hnorm);
+      }
+    }
+
+    // Fallback if empty
+    if (candidates.length === 0) {
+      const sq = round50(Math.max(150, targetDeMm * 0.9));
+      addRect(sq, fixedHeightMm ? round50(fixedHeightMm) : sq);
+    }
+
+    // Evaluate score and sort cleanly
+    candidates.forEach(c => {
+      const vOk = c.V <= vmax * 1.02;
+      const arOk = c.ar <= 3.5;
+      const dpDiff = Math.abs(c.dpPerM - targetDp);
+      c._score = (vOk ? 0 : 100) + (arOk ? 0 : 25) + Math.abs(c.ar - 1.5) * 4 + dpDiff * 8;
+    });
+
+    candidates.sort((a, b) => a._score - b._score);
+    const trimmed = candidates.slice(0, 8);
+    // Keep table easy to scan: recommended first, rest by width ascending
+    const best = trimmed[0];
+    const rest = trimmed.slice(1).sort((a, b) => a.hMm - b.hMm || a.wMm - b.wMm);
+    return [best, ...rest].filter(Boolean);
+  }
+
+  function generateRoundCandidates({ targetDeMm, Qm3s, epsM, air, lengthM, zetaSum }) {
+    let bestIdx = 0;
+    let minDiff = Infinity;
+    STD_ROUND_MM.forEach((d, idx) => {
+      const diff = Math.abs(d - targetDeMm);
+      if (diff < minDiff) { minDiff = diff; bestIdx = idx; }
+    });
+    // Prefer standard size >= 97% of targetDeMm when very close
+    if (STD_ROUND_MM[bestIdx] < targetDeMm * 0.96 && bestIdx + 1 < STD_ROUND_MM.length) {
+      bestIdx += 1;
+    }
+    const start = Math.max(0, bestIdx - 2);
+    const end = Math.min(STD_ROUND_MM.length - 1, bestIdx + 3);
+    const list = [];
+    for (let i = start; i <= end; i++) {
+      const m = calcDuctMetrics({ shape: 'round', dMm: STD_ROUND_MM[i], Qm3s, epsM, air, lengthM, zetaSum });
+      m._isBest = (i === bestIdx);
+      list.push(m);
+    }
+    // Put best first in score reference, keep display ordered small->large
+    return { list, bestKey: `R:${STD_ROUND_MM[bestIdx]}` };
+  }
+
+  function evaluateCompliance(m, vmax, targetDp, calcMode) {
+    const arFail = m.shape === 'rect' && m.ar > 4.0;
+    const arWarn = m.shape === 'rect' && m.ar > 3.5 && m.ar <= 4.0;
+    const vFail = m.V > vmax * 1.08;
+    const vWarn = m.V > vmax && !vFail;
+    const fWarn = calcMode !== 'velocity' && m.dpPerM > Math.max(targetDp * 1.45, 1.5);
+
+    if (vFail || arFail) return 'fail';
+    if (vWarn || arWarn || fWarn) return 'warn';
+    return 'pass';
+  }
+
+  // ---- Unit Formatting Helpers ----
+  function fmtDim(mm) {
+    return state.unitSys === 'SI' ? `${Math.round(mm)}` : `${(mm / 25.4).toFixed(1)}`;
+  }
+  function fmtSizeStr(m) {
+    if (state.unitSys === 'SI') {
+      return m.shape === 'round' ? `Ø ${Math.round(m.dMm)}` : `${Math.round(m.wMm)} × ${Math.round(m.hMm)}`;
+    }
+    return m.shape === 'round'
+      ? `Ø ${(m.dMm / 25.4).toFixed(1)}"`
+      : `${(m.wMm / 25.4).toFixed(1)}" × ${(m.hMm / 25.4).toFixed(1)}"`;
+  }
+  function fmtVel(ms) {
+    return state.unitSys === 'SI' ? ms.toFixed(2) : Math.round(ms * FPM_PER_MS).toLocaleString();
+  }
+  function fmtFric(paM) {
+    return state.unitSys === 'SI' ? paM.toFixed(2) : (paM * INWG100FT_PER_PAM).toFixed(3);
+  }
+  function fmtDp(pa) {
+    return state.unitSys === 'SI' ? pa.toFixed(1) : (pa / PA_PER_INWG).toFixed(3);
+  }
+  function fmtArea(m2) {
+    return state.unitSys === 'SI' ? m2.toFixed(1) : (m2 * FT2_PER_M2).toFixed(1);
+  }
+  function fmtLen(m) {
+    return state.unitSys === 'SI' ? `${Number(m).toFixed(1)} m` : `${(m * FT_PER_M).toFixed(1)} ft`;
+  }
+
+  function refreshUnitLabels() {
+    const si = state.unitSys === 'SI';
+    document.querySelectorAll('[data-unit="dim"]').forEach(el => { el.textContent = si ? 'mm' : 'in'; });
+    document.querySelectorAll('[data-unit="vel"]').forEach(el => { el.textContent = si ? 'm/s' : 'FPM'; });
+    document.querySelectorAll('[data-unit="fric"]').forEach(el => { el.textContent = si ? 'Pa/m' : 'in.wg/100ft'; });
+    document.querySelectorAll('[data-unit="dp"]').forEach(el => { el.textContent = si ? 'Pa' : 'in.wg'; });
+    document.querySelectorAll('[data-unit="len"]').forEach(el => { el.textContent = si ? 'm' : 'ft'; });
+  }
+
+  // ---- Main Recalculation & Render ----
+  function recalculate() {
+    const lang = state.lang;
+    const t = I18N[lang];
+    const appCfg = APPS[state.app];
+
+    const qRaw = parseFloat($('airflow').value);
+    const qUnit = $('flowUnit').value;
+    const Qm3s = flowToM3s(qRaw, qUnit);
+    const qValid = Number.isFinite(Qm3s) && Qm3s > 0;
+    $('iwAirflow').classList.toggle('is-invalid', !qValid);
+    $('errAirflow').classList.toggle('show', !qValid);
+
+    const epsM = parseFloat($('material').value) || 0.00015;
+    const tempC = parseFloat($('airTemp').value);
+    const altM = parseFloat($('airAlt').value);
+    const air = getAirProps(tempC, altM);
+    $('airPropsReadout').textContent = `ρ = ${air.rho.toFixed(3)} kg/m³ · ν = ${air.nu.toExponential(3)} m²/s`;
+
+    const lenRaw = parseFloat($('segLength').value);
+    const lenM = Number.isFinite(lenRaw) && lenRaw >= 0 ? (state.unitSys === 'SI' ? lenRaw : lenRaw / FT_PER_M) : 0;
+    const zetaRaw = parseFloat($('zetaSum').value);
+    const zetaSum = Number.isFinite(zetaRaw) && zetaRaw >= 0 ? zetaRaw : 0;
+
+    // Update alternate flow readout
+    if (qValid) {
+      const cmh = Math.round(Qm3s * 3600).toLocaleString();
+      const cfm = Math.round(Qm3s * CFM_PER_M3S).toLocaleString();
+      const m3sStr = Qm3s.toFixed(3);
+      $('flowAltHint').textContent = qUnit === 'CMH'
+        ? `${cfm} CFM · ${m3sStr} m³/s`
+        : `${cmh} CMH · ${m3sStr} m³/s`;
+    } else {
+      $('flowAltHint').textContent = '—';
+    }
+
+    if (!qValid) return;
+
+    // Read mode parameters (converted cleanly to SI internals)
+    let targetFricPaM = parseFloat($('targetFriction').value);
+    if (state.unitSys === 'IP') targetFricPaM = targetFricPaM / INWG100FT_PER_PAM;
+    const fricOk = Number.isFinite(targetFricPaM) && targetFricPaM > 0;
+    $('iwFric').classList.toggle('is-invalid', state.calcMode === 'friction' && !fricOk);
+    $('errFric').classList.toggle('show', state.calcMode === 'friction' && !fricOk);
+    if (!fricOk) targetFricPaM = appCfg.fric;
+
+    let maxVelMs = parseFloat($('maxVelLimit').value);
+    if (state.unitSys === 'IP') maxVelMs = maxVelMs / FPM_PER_MS;
+    const maxVelOk = Number.isFinite(maxVelMs) && maxVelMs > 0;
+    $('iwMaxVel').classList.toggle('is-invalid', state.calcMode === 'friction' && !maxVelOk);
+    $('errMaxVel').classList.toggle('show', state.calcMode === 'friction' && !maxVelOk);
+    if (!maxVelOk) maxVelMs = appCfg.vmax;
+
+    let targetVelMs = parseFloat($('targetVelocity').value);
+    if (state.unitSys === 'IP') targetVelMs = targetVelMs / FPM_PER_MS;
+    const tVelOk = Number.isFinite(targetVelMs) && targetVelMs > 0;
+    $('iwTargetVel').classList.toggle('is-invalid', state.calcMode === 'velocity' && !tVelOk);
+    $('errVel').classList.toggle('show', state.calcMode === 'velocity' && !tVelOk);
+    if (!tVelOk) targetVelMs = appCfg.recMax;
+
+    // Update app limit hint
+    $('appLimitHint').textContent = state.unitSys === 'SI'
+      ? `ASHRAE: ≤ ${appCfg.vmax.toFixed(1)} m/s · ${appCfg.fric.toFixed(1)} Pa/m`
+      : `ASHRAE: ≤ ${Math.round(appCfg.vmax * FPM_PER_MS).toLocaleString()} FPM · ${(appCfg.fric * INWG100FT_PER_PAM).toFixed(3)} in.wg/100ft`;
+
     let candidates = [];
-    
-    // 新增：記錄系統變數
-    let designRecords = [];
-    let sectionCounter = 1;
-    let currentResultState = { size: '--', v: 0, f: 0 }; // 暫存當前畫面顯示的結果
+    let activeMetric = null;
+    let bestKey = null;
+    let velocityGoverned = false;
 
-    const APP_LIMITS = {
-        mau: { v_max: 15.0, f_max: 1.8, name: "MAU", noise_offset: 4.0 },
-        main: { v_max: 9.0, f_max: 1.2, name: "Main", noise_offset: 0 },
-        sub: { v_max: 7.0, f_max: 1.0, name: "Sub", noise_offset: 0 },
-        branch: { v_max: 5.0, f_max: 0.8, name: "Branch", noise_offset: 0 },
-        return: { v_max: 6.0, f_max: 0.8, name: "Return", noise_offset: 0 }
+    if (state.calcMode === 'check') {
+      $('govBadge').hidden = true;
+      if (state.shape === 'round') {
+        let dMm = parseFloat($('manualD').value) || 500;
+        if (state.unitSys === 'IP') dMm = dMm * 25.4;
+        dMm = Math.max(50, Math.round(dMm));
+        activeMetric = calcDuctMetrics({ shape: 'round', dMm, Qm3s, epsM, air, lengthM: lenM, zetaSum });
+        const { list } = generateRoundCandidates({ targetDeMm: dMm, Qm3s, epsM, air, lengthM: lenM, zetaSum });
+        candidates = list.some(c => c.key === activeMetric.key) ? list : [activeMetric, ...list];
+        bestKey = activeMetric.key;
+      } else {
+        let wMm = parseFloat($('manualW').value) || 600;
+        let hMm = parseFloat($('manualH').value) || 400;
+        if (state.unitSys === 'IP') { wMm *= 25.4; hMm *= 25.4; }
+        wMm = Math.max(50, Math.round(wMm));
+        hMm = Math.max(50, Math.round(hMm));
+        activeMetric = calcDuctMetrics({ shape: 'rect', wMm, hMm, Qm3s, epsM, air, lengthM: lenM, zetaSum });
+        candidates = generateRectCandidates({
+          targetDeMm: activeMetric.DeMm, Qm3s, epsM, air, lengthM: lenM, zetaSum,
+          vmax: appCfg.vmax, targetDp: appCfg.fric, fixedHeightMm: null
+        });
+        if (!candidates.some(c => c.key === activeMetric.key)) candidates.unshift(activeMetric);
+        bestKey = activeMetric.key;
+      }
+    } else {
+      let targetDeMm;
+      if (state.calcMode === 'friction') {
+        const solved = solveRoundEqualFrictionMm(Qm3s, targetFricPaM, maxVelMs, epsM, air);
+        targetDeMm = solved.dTargetMm;
+        velocityGoverned = solved.velocityGoverned;
+      } else {
+        targetDeMm = Math.sqrt((4 * Qm3s) / (Math.PI * targetVelMs)) * 1000;
+      }
+      $('govBadge').hidden = !(state.calcMode === 'friction' && velocityGoverned);
+
+      if (state.shape === 'round') {
+        const roundRes = generateRoundCandidates({ targetDeMm, Qm3s, epsM, air, lengthM: lenM, zetaSum });
+        candidates = roundRes.list;
+        bestKey = roundRes.bestKey;
+      } else {
+        const fh = state.fixedHeightMm;
+        candidates = generateRectCandidates({
+          targetDeMm, Qm3s, epsM, air, lengthM: lenM, zetaSum,
+          vmax: state.calcMode === 'friction' ? maxVelMs : appCfg.vmax,
+          targetDp: state.calcMode === 'friction' ? targetFricPaM : appCfg.fric,
+          fixedHeightMm: fh
+        });
+        bestKey = candidates[0] ? candidates[0].key : null;
+      }
+
+      const found = state.selectedSizeKey && candidates.find(c => c.key === state.selectedSizeKey);
+      activeMetric = found || candidates.find(c => c.key === bestKey) || candidates[0];
+      if (activeMetric) state.selectedSizeKey = activeMetric.key;
+    }
+
+    if (!activeMetric) return;
+
+    const vmaxRef = state.calcMode === 'friction' ? maxVelMs : appCfg.vmax;
+    const status = evaluateCompliance(activeMetric, vmaxRef, targetFricPaM, state.calcMode);
+
+    state.lastResult = {
+      metric: activeMetric,
+      status,
+      Qm3s,
+      lenM,
+      zetaSum,
+      air,
+      vmaxRef,
+      targetFricPaM,
+      bestKey
     };
 
-    // --- API Configuration ---
-    const API_BASE = 'https://us-central1-hvac-pro-shiu.cloudfunctions.net';
+    renderDashboard(activeMetric, candidates, bestKey, status, vmaxRef, targetFricPaM, Qm3s, lenM, zetaSum, air);
+  }
 
-    function updateStaticText() {
-        document.querySelectorAll('[data-i18n]').forEach(el => {
-            const key = el.getAttribute('data-i18n');
-            if (i18nData[lang][key]) {
-                el.innerHTML = i18nData[lang][key];
-            }
-        });
-        
-        const appSel = document.getElementById('application');
-        appSel.innerHTML = `
-            <option value="mau">${i18nData[lang].app_mau}</option>
-            <option value="main">${i18nData[lang].app_main}</option>
-            <option value="sub">${i18nData[lang].app_sub}</option>
-            <option value="branch">${i18nData[lang].app_branch}</option>
-            <option value="return">${i18nData[lang].app_return}</option>
-        `;
-        
-        const matSel = document.getElementById('material');
-        matSel.innerHTML = `
-            <option value="0.00009">${i18nData[lang].mat_galv}</option>
-            <option value="0.00015">${i18nData[lang].mat_ss}</option>
-            <option value="0.0003">${i18nData[lang].mat_liner}</option>
-        `;
+  function renderDashboard(m, candidates, bestKey, status, vmaxRef, targetFricPaM, Qm3s, lenM, zetaSum, air) {
+    const lang = state.lang;
+    const t = I18N[lang];
+    const si = state.unitSys === 'SI';
+    const appCfg = APPS[state.app];
 
-        if(lang === 'zh') {
-            document.getElementById('sectionName').value = "段落 " + sectionCounter;
+    // Verdict Banner
+    const vCard = $('verdictCard');
+    vCard.className = `card verdict ${status}`;
+    $('verdictIcon').textContent = status === 'pass' ? '✓' : (status === 'warn' ? '!' : '×');
+
+    if (status === 'pass') {
+      $('verdictTitle').textContent = lang === 'zh' ? '符合 ASHRAE / SMACNA 設計規範' : 'Compliant with ASHRAE / SMACNA Criteria';
+      $('verdictDesc').textContent = lang === 'zh'
+        ? `實際風速 ${fmtVel(m.V)} ${si ? 'm/s' : 'FPM'} 在 ${appCfg.labelZh} 上限內，單位壓損 ${fmtFric(m.dpPerM)} ${si ? 'Pa/m' : 'in.wg/100ft'}。`
+        : `Velocity ${fmtVel(m.V)} ${si ? 'm/s' : 'FPM'} within ${appCfg.labelEn} limit; friction ${fmtFric(m.dpPerM)} ${si ? 'Pa/m' : 'in.wg/100ft'}.`;
+    } else if (status === 'warn') {
+      $('verdictTitle').textContent = lang === 'zh' ? '設計參數接近或略超建議上限' : 'Approaching / Slightly Exceeds Recommended Limits';
+      const reasons = [];
+      if (m.V > vmaxRef) reasons.push(lang === 'zh' ? `風速高於上限 (${fmtVel(vmaxRef)} ${si ? 'm/s' : 'FPM'})` : `Velocity exceeds ceiling`);
+      if (m.shape === 'rect' && m.ar > 3.5) reasons.push(lang === 'zh' ? `寬高比 ${m.ar.toFixed(2)} 偏扁` : `High aspect ratio ${m.ar.toFixed(2)}`);
+      if (m.dpPerM > Math.max(targetFricPaM * 1.45, 1.5)) reasons.push(lang === 'zh' ? '單位壓損偏高' : 'High unit friction loss');
+      $('verdictDesc').textContent = reasons.join(' · ') || (lang === 'zh' ? '建議評估加大斷面一階。' : 'Consider stepping up one duct size.');
+    } else {
+      $('verdictTitle').textContent = lang === 'zh' ? '超限警示：噪音或壓損風險偏高' : 'Non-Compliant: Excessive Velocity or Aspect Ratio';
+      $('verdictDesc').textContent = lang === 'zh'
+        ? (m.V > vmaxRef * 1.08 ? '風速顯著超過系統上限，易產生氣流再生噪音與高能耗。' : '矩形寬高比 > 4.0，板片結構效率差且壓損陡增，請改用圓管或多支分管。')
+        : 'Velocity or aspect ratio (>4.0) significantly exceeds ASHRAE recommended limits.';
+    }
+
+    // Noise tag
+    let noiseCls = 'pass';
+    let noiseText = lang === 'zh' ? '靜音級 NC ≤ 30' : 'Quiet NC ≤ 30';
+    if (m.V > 9.5) {
+      noiseCls = 'fail';
+      noiseText = lang === 'zh' ? '高風速警示 NC > 45' : 'High Velocity NC > 45';
+    } else if (m.V > 7.5) {
+      noiseCls = 'warn';
+      noiseText = lang === 'zh' ? '機房 / 主管級 NC 40–45' : 'Plant / Main NC 40–45';
+    } else if (m.V > 5.0) {
+      noiseCls = 'pass';
+      noiseText = lang === 'zh' ? '辦公標準級 NC 30–38' : 'Office Std NC 30–38';
+    }
+    $('noiseTag').className = `noise-tag ${noiseCls}`;
+    $('noiseTag').textContent = noiseText;
+
+    // 4-KPI Ribbon
+    $('kpiSizeVal').innerHTML = `${escHtml(fmtSizeStr(m))} <span class="kpi-u">${si ? 'mm' : ''}</span>`;
+    $('kpiSizeSub').textContent = m.shape === 'round'
+      ? `Dh = ${fmtDim(m.DhMm)} ${si ? 'mm' : 'in'} · Ø ${Math.round(m.dMm)} mm`
+      : `De = ${fmtDim(m.DeMm)} ${si ? 'mm' : 'in'} · AR = ${m.ar.toFixed(2)} : 1`;
+
+    $('kpiVelVal').innerHTML = `${fmtVel(m.V)} <span class="kpi-u">${si ? 'm/s' : 'FPM'}</span>`;
+    const altVelStr = si ? `${Math.round(m.V * FPM_PER_MS).toLocaleString()} FPM` : `${m.V.toFixed(2)} m/s`;
+    $('kpiVelSub').textContent = `${altVelStr} · Pv = ${fmtDp(m.Pv)} ${si ? 'Pa' : 'in.wg'}`;
+
+    $('kpiFricVal').innerHTML = `${fmtFric(m.dpPerM)} <span class="kpi-u">${si ? 'Pa/m' : 'in.wg/100ft'}</span>`;
+    $('kpiFricSub').textContent = `f = ${m.f.toFixed(4)} · Re = ${m.Re.toExponential(2)}`;
+
+    $('kpiDpVal').innerHTML = `${fmtDp(m.dpTotal)} <span class="kpi-u">${si ? 'Pa' : 'in.wg'}</span>`;
+    $('kpiDpSub').textContent = lang === 'zh'
+      ? `直管 ${fmtDp(m.dpStraight)} + 管件 ${fmtDp(m.dpLocal)} ${si ? 'Pa' : 'in.wg'}`
+      : `Str ${fmtDp(m.dpStraight)} + Fit ${fmtDp(m.dpLocal)} ${si ? 'Pa' : 'in.wg'}`;
+
+    // Render SVG Cross-Section
+    renderDuctSvg(m);
+
+    // Render Gauges
+    const velScaleMax = Math.max(12, vmaxRef * 1.35);
+    const vPct = Math.min(98, Math.max(2, (m.V / velScaleMax) * 100));
+    const vZoneLeft = Math.min(90, (appCfg.recMin / velScaleMax) * 100);
+    const vZoneW = Math.min(100 - vZoneLeft, ((vmaxRef - appCfg.recMin) / velScaleMax) * 100);
+    $('gVelZone').style.left = `${vZoneLeft}%`;
+    $('gVelZone').style.width = `${Math.max(8, vZoneW)}%`;
+    $('gVelPin').style.left = `${vPct}%`;
+    $('gVelPin').className = `gauge-pin ${m.V > vmaxRef * 1.08 ? 'fail' : (m.V > vmaxRef ? 'warn' : 'pass')}`;
+    $('gVelVal').textContent = si
+      ? `${m.V.toFixed(2)} / ${vmaxRef.toFixed(1)} m/s`
+      : `${Math.round(m.V * FPM_PER_MS)} / ${Math.round(vmaxRef * FPM_PER_MS)} FPM`;
+    $('gVelMid').textContent = si ? `${(velScaleMax / 2).toFixed(1)}` : `${Math.round((velScaleMax / 2) * FPM_PER_MS)}`;
+    $('gVelMax').textContent = si ? `${velScaleMax.toFixed(1)} m/s` : `${Math.round(velScaleMax * FPM_PER_MS)} FPM`;
+
+    const fricMax = 2.5;
+    const fPct = Math.min(98, Math.max(2, (m.dpPerM / fricMax) * 100));
+    $('gFricPin').style.left = `${fPct}%`;
+    $('gFricPin').className = `gauge-pin ${m.dpPerM > 1.8 ? 'fail' : (m.dpPerM > 1.25 ? 'warn' : 'pass')}`;
+    $('gFricVal').textContent = `${fmtFric(m.dpPerM)} ${si ? 'Pa/m' : 'in.wg/100ft'}`;
+    $('gFricMid').textContent = si ? '1.25' : (1.25 * INWG100FT_PER_PAM).toFixed(2);
+    $('gFricMax').textContent = si ? '2.5 Pa/m' : `${(2.5 * INWG100FT_PER_PAM).toFixed(2)}`;
+
+    $('gAspectRow').hidden = (m.shape === 'round');
+    if (m.shape === 'rect') {
+      const arPct = Math.min(98, Math.max(2, ((m.ar - 1) / 4.0) * 100));
+      $('gArPin').style.left = `${arPct}%`;
+      $('gArPin').className = `gauge-pin ${m.ar > 4.0 ? 'fail' : (m.ar > 3.5 ? 'warn' : 'pass')}`;
+      $('gArVal').textContent = `${m.ar.toFixed(2)} : 1`;
+    }
+
+    // SMACNA Metadata Strip
+    $('specGaugeVal').textContent = getSmacnaGauge(m.maxSideMm, lang);
+    $('specAreaVal').textContent = `${m.areaM2.toFixed(4)} m² (${(m.areaM2 * FT2_PER_M2).toFixed(2)} ft²)`;
+    $('specSurfVal').textContent = si
+      ? `${m.surfPerM.toFixed(2)} m²/m · ${lang === 'zh' ? '共' : 'Total'} ${m.surfTotal.toFixed(1)} m²`
+      : `${(m.surfPerM * FT2_PER_M2 / FT_PER_M).toFixed(2)} ft²/ft · ${(m.surfTotal * FT2_PER_M2).toFixed(1)} ft²`;
+
+    // Matrix Table
+    renderMatrixTable(candidates, bestKey, m.key, vmaxRef, targetFricPaM);
+  }
+
+  function renderDuctSvg(m) {
+    const svg = $('ductSvg');
+    const si = state.unitSys === 'SI';
+    const cx = 134, cy = 104;
+    const grid = `
+      <defs>
+        <pattern id="cadGrid" width="15" height="15" patternUnits="userSpaceOnUse">
+          <path d="M 15 0 L 0 0 0 15" fill="none" stroke="#E2E8F0" stroke-width="0.6"/>
+        </pattern>
+        <marker id="arr" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 2 L 8 5 L 0 8 z" fill="#2563EB"/>
+        </marker>
+      </defs>
+      <rect x="0" y="0" width="320" height="210" fill="url(#cadGrid)" rx="6"/>
+    `;
+
+    if (m.shape === 'round') {
+      const cxRound = 160;
+      const r = 64;
+      const dLabel = si ? `Ø ${Math.round(m.dMm)} mm` : `Ø ${(m.dMm / 25.4).toFixed(1)} in`;
+      svg.innerHTML = grid + `
+        <circle cx="${cxRound}" cy="${cy}" r="${r}" fill="rgba(37,99,235,0.09)" stroke="#2563EB" stroke-width="2.5"/>
+        <circle cx="${cxRound}" cy="${cy}" r="${r - 6}" fill="none" stroke="#93C5FD" stroke-width="1" stroke-dasharray="4 3"/>
+        <line x1="${cxRound - r}" y1="${cy}" x2="${cxRound + r}" y2="${cy}" stroke="#2563EB" stroke-width="1.3" marker-start="url(#arr)" marker-end="url(#arr)"/>
+        <rect x="${cxRound - 46}" y="${cy - 12}" width="92" height="22" rx="5" fill="#FFFFFF" stroke="#BFDBFE"/>
+        <text x="${cxRound}" y="${cy + 3}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700" fill="#1E40AF">${dLabel}</text>
+        <text x="${cxRound}" y="${cy + r + 18}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#64748B">A = ${m.areaM2.toFixed(4)} m²</text>
+      `;
+      $('svgCapLeft').textContent = `Spiral / Round · Ø ${Math.round(m.dMm)} mm`;
+      $('svgCapRight').textContent = `Dh = ${Math.round(m.DhMm)} mm`;
+    } else {
+      const maxBoxW = 164, maxBoxH = 116;
+      const scale = Math.min(maxBoxW / m.wMm, maxBoxH / m.hMm);
+      const rw = Math.max(28, m.wMm * scale);
+      const rh = Math.max(24, m.hMm * scale);
+      const x = cx - rw / 2;
+      const y = cy - rh / 2;
+      const rDe = (m.DeMm / 2) * scale;
+      const wLabel = si ? `W = ${Math.round(m.wMm)} mm` : `W = ${(m.wMm / 25.4).toFixed(1)}"`;
+      const hLabel = si ? `H = ${Math.round(m.hMm)} mm` : `H = ${(m.hMm / 25.4).toFixed(1)}"`;
+
+      svg.innerHTML = grid + `
+        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="3" fill="rgba(37,99,235,0.10)" stroke="#2563EB" stroke-width="2.4"/>
+        <circle cx="${cx}" cy="${cy}" r="${Math.min(78, rDe).toFixed(1)}" fill="none" stroke="#64748B" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <line x1="${x}" y1="${y - 12}" x2="${x + rw}" y2="${y - 12}" stroke="#2563EB" stroke-width="1.2" marker-start="url(#arr)" marker-end="url(#arr)"/>
+        <text x="${cx}" y="${y - 18}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#1E40AF">${wLabel}</text>
+        <line x1="${x + rw + 10}" y1="${y}" x2="${x + rw + 10}" y2="${y + rh}" stroke="#2563EB" stroke-width="1.2" marker-start="url(#arr)" marker-end="url(#arr)"/>
+        <text x="${x + rw + 16}" y="${cy + 4}" text-anchor="start" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#1E40AF">${hLabel}</text>
+        <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#334155">De ${Math.round(m.DeMm)}</text>
+        <text x="160" y="196" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#64748B">--- 等價圓徑 De = ${Math.round(m.DeMm)} mm</text>
+      `;
+      $('svgCapLeft').textContent = `W / H = ${m.ar.toFixed(2)} : 1`;
+      $('svgCapRight').textContent = `Dh = ${Math.round(m.DhMm)} mm`;
+    }
+  }
+
+  function renderMatrixTable(candidates, bestKey, activeKey, vmaxRef, targetFricPaM) {
+    const t = I18N[state.lang];
+    const si = state.unitSys === 'SI';
+    const tbody = $('matrixBody');
+    tbody.innerHTML = '';
+
+    candidates.forEach(c => {
+      const st = evaluateCompliance(c, vmaxRef, targetFricPaM, state.calcMode);
+      const stLabel = st === 'pass' ? t.stPass : (st === 'warn' ? t.stWarn : t.stFail);
+      const isSelected = c.key === activeKey;
+      const isBest = c.key === bestKey;
+
+      const tr = document.createElement('tr');
+      tr.className = `clickable ${isSelected ? 'selected' : ''}`;
+      tr.onclick = () => {
+        state.selectedSizeKey = c.key;
+        if (state.calcMode === 'check') {
+          if (c.shape === 'round') $('manualD').value = si ? c.dMm : (c.dMm / 25.4).toFixed(1);
+          else {
+            $('manualW').value = si ? c.wMm : (c.wMm / 25.4).toFixed(1);
+            $('manualH').value = si ? c.hMm : (c.hMm / 25.4).toFixed(1);
+          }
+        }
+        recalculate();
+      };
+
+      const sizeTxt = fmtSizeStr(c) + (si ? ' mm' : '');
+      const badge = isBest ? `<span class="rec-tag">${t.bestTag}</span>` : '';
+      const arTxt = c.shape === 'round' ? '1.00' : `${c.ar.toFixed(2)}`;
+      const deTxt = `${fmtDim(c.DeMm)} ${si ? 'mm' : 'in'}`;
+      const velTxt = `${fmtVel(c.V)} ${si ? 'm/s' : 'FPM'}`;
+      const fricTxt = `${fmtFric(c.dpPerM)} ${si ? 'Pa/m' : ''}`;
+      const surfTxt = si ? `${c.surfPerM.toFixed(2)} m²/m` : `${(c.surfPerM * FT2_PER_M2 / FT_PER_M).toFixed(2)} ft²/ft`;
+
+      tr.innerHTML = `
+        <td class="mono" style="font-weight:700;color:var(--ink);">${escHtml(sizeTxt)}${badge}</td>
+        <td class="c mono">${arTxt}</td>
+        <td class="r mono">${deTxt}</td>
+        <td class="r mono" style="font-weight:600;">${velTxt}</td>
+        <td class="r mono">${fricTxt}</td>
+        <td class="r mono">${surfTxt}</td>
+        <td class="c"><span class="st-pill ${st}">${stLabel}</span></td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  // ---- Huebscher Bidirectional Converter ----
+  function runConverterFromRound() {
+    let dMm = parseFloat($('convRoundD').value) || 0;
+    if (state.unitSys === 'IP') dMm *= 25.4;
+    if (dMm <= 0) return;
+
+    const A = Math.PI * Math.pow(dMm / 1000, 2) / 4;
+    $('convRoundSub').textContent = `A = ${A.toFixed(4)} m² (${(A * FT2_PER_M2).toFixed(2)} ft²)`;
+
+    const ratios = [1.0, 1.5, 2.0, 2.5, 3.0, 4.0];
+    const wrap = $('convResults');
+    wrap.innerHTML = '';
+    const si = state.unitSys === 'SI';
+    const t = I18N[state.lang];
+
+    ratios.forEach(ar => {
+      // Exact Huebscher: De = 1.30 * (ar * H^2)^0.625 / ((ar + 1)*H)^0.25 = 1.30 * ar^0.625 / (ar+1)^0.25 * H
+      const factor = 1.30 * Math.pow(ar, 0.625) / Math.pow(ar + 1, 0.25);
+      const hExact = dMm / factor;
+      const hMm = round50(hExact);
+      const wMm = round50(hMm * ar);
+      const card = document.createElement('div');
+      card.className = 'conv-card';
+      const dimStr = si ? `${wMm} × ${hMm} mm` : `${(wMm / 25.4).toFixed(1)}" × ${(hMm / 25.4).toFixed(1)}"`;
+      card.innerHTML = `
+        <div>
+          <div style="font-size:11px;color:var(--muted);font-weight:700;">AR ${ar.toFixed(1)} : 1</div>
+          <div class="mono" style="font-weight:700;font-size:13px;">${dimStr}</div>
+        </div>
+        <button type="button" class="btn sm">${t.applyBtn}</button>
+      `;
+      card.querySelector('button').onclick = () => applySizeToCheck('rect', wMm, hMm, dMm);
+      wrap.appendChild(card);
+    });
+  }
+
+  function runConverterFromRect() {
+    let wMm = parseFloat($('convRectW').value) || 0;
+    let hMm = parseFloat($('convRectH').value) || 0;
+    if (state.unitSys === 'IP') { wMm *= 25.4; hMm *= 25.4; }
+    if (wMm <= 0 || hMm <= 0) return;
+
+    const deMm = 1.30 * Math.pow(wMm * hMm, 0.625) / Math.pow(wMm + hMm, 0.25);
+    const ar = Math.max(wMm, hMm) / Math.min(wMm, hMm);
+    $('convRectSub').textContent = state.unitSys === 'SI'
+      ? `De = ${Math.round(deMm)} mm · AR = ${ar.toFixed(2)}`
+      : `De = ${(deMm / 25.4).toFixed(1)} in · AR = ${ar.toFixed(2)}`;
+
+    const stdRound = STD_ROUND_MM.find(d => d >= deMm * 0.97) || STD_ROUND_MM[STD_ROUND_MM.length - 1];
+    $('convRoundD').value = state.unitSys === 'SI' ? Math.round(deMm) : (deMm / 25.4).toFixed(1);
+
+    const wrap = $('convResults');
+    const t = I18N[state.lang];
+    const si = state.unitSys === 'SI';
+    wrap.innerHTML = `
+      <div class="conv-card">
+        <div>
+          <div style="font-size:11px;color:var(--muted);font-weight:700;">${state.lang === 'zh' ? '理論等價圓徑 De' : 'Exact Equiv. De'}</div>
+          <div class="mono" style="font-weight:700;font-size:13px;">Ø ${si ? Math.round(deMm) + ' mm' : (deMm / 25.4).toFixed(1) + '"'}</div>
+        </div>
+        <button type="button" class="btn sm" id="btnApplyExactDe">${t.applyBtn}</button>
+      </div>
+      <div class="conv-card">
+        <div>
+          <div style="font-size:11px;color:var(--muted);font-weight:700;">${state.lang === 'zh' ? '商業標準圓管規格' : 'Standard Spiral Round'}</div>
+          <div class="mono" style="font-weight:700;font-size:13px;">Ø ${si ? stdRound + ' mm' : (stdRound / 25.4).toFixed(1) + '"'}</div>
+        </div>
+        <button type="button" class="btn sm" id="btnApplyStdDe">${t.applyBtn}</button>
+      </div>
+    `;
+    $('btnApplyExactDe').onclick = () => applySizeToCheck('round', wMm, hMm, Math.round(deMm));
+    $('btnApplyStdDe').onclick = () => applySizeToCheck('round', wMm, hMm, stdRound);
+  }
+
+  function applySizeToCheck(shape, wMm, hMm, dMm) {
+    const si = state.unitSys === 'SI';
+    setShape(shape);
+    setCalcMode('check');
+    if (shape === 'rect') {
+      $('manualW').value = si ? Math.round(wMm) : (wMm / 25.4).toFixed(1);
+      $('manualH').value = si ? Math.round(hMm) : (hMm / 25.4).toFixed(1);
+    } else {
+      $('manualD').value = si ? Math.round(dMm) : (dMm / 25.4).toFixed(1);
+    }
+    switchRightTab('matrix');
+    recalculate();
+    showToast(state.lang === 'zh' ? '已套用至指定尺寸校核' : 'Applied to Size Check mode');
+  }
+
+  // ---- Interactive Control Handlers ----
+  window.selectApp = function(app) {
+    state.app = app;
+    const cfg = APPS[app];
+    document.querySelectorAll('.app-pill').forEach(p => p.classList.toggle('on', p.dataset.app === app));
+    const si = state.unitSys === 'SI';
+    $('targetFriction').value = si ? cfg.fric.toFixed(1) : (cfg.fric * INWG100FT_PER_PAM).toFixed(3);
+    $('maxVelLimit').value = si ? cfg.vmax.toFixed(1) : Math.round(cfg.vmax * FPM_PER_MS);
+    $('targetVelocity').value = si ? cfg.recMax.toFixed(1) : Math.round(cfg.recMax * FPM_PER_MS);
+    state.selectedSizeKey = null;
+    updatePresetChipStates();
+    recalculate();
+  };
+
+  window.setShape = function(shape) {
+    state.shape = shape;
+    $('shapeRectBtn').classList.toggle('on', shape === 'rect');
+    $('shapeRoundBtn').classList.toggle('on', shape === 'round');
+    $('chkRectW').hidden = (shape !== 'rect');
+    $('chkRectH').hidden = (shape !== 'rect');
+    $('chkRoundD').hidden = (shape !== 'round');
+    $('heightLimitWrap').hidden = (shape !== 'rect' || state.calcMode === 'check');
+    state.selectedSizeKey = null;
+    recalculate();
+  };
+
+  window.setCalcMode = function(mode) {
+    state.calcMode = mode;
+    $('modeFricBtn').classList.toggle('on', mode === 'friction');
+    $('modeVelBtn').classList.toggle('on', mode === 'velocity');
+    $('modeCheckBtn').classList.toggle('on', mode === 'check');
+    $('panelFriction').hidden = (mode !== 'friction');
+    $('panelVelocity').hidden = (mode !== 'velocity');
+    $('panelCheck').hidden = (mode !== 'check');
+    $('heightLimitWrap').hidden = (state.shape !== 'rect' || mode === 'check');
+    state.selectedSizeKey = null;
+    recalculate();
+  };
+
+  window.setFlowPreset = function(cmh) {
+    const unit = $('flowUnit').value;
+    const m3s = cmh / 3600;
+    const val = m3sToUnit(m3s, unit);
+    $('airflow').value = unit === 'm3s' ? val.toFixed(3) : Math.round(val);
+    state.selectedSizeKey = null;
+    recalculate();
+  };
+
+  window.onFlowUnitChange = function() {
+    const prev = onFlowUnitChange._prev || 'CMH';
+    const next = $('flowUnit').value;
+    const cur = parseFloat($('airflow').value);
+    if (Number.isFinite(cur) && cur > 0) {
+      const m3s = flowToM3s(cur, prev);
+      const conv = m3sToUnit(m3s, next);
+      $('airflow').value = next === 'm3s' ? conv.toFixed(3) : Math.round(conv);
+    }
+    onFlowUnitChange._prev = next;
+    recalculate();
+  };
+  onFlowUnitChange._prev = 'CMH';
+
+  window.setFricPreset = function(paM) {
+    $('targetFriction').value = state.unitSys === 'SI'
+      ? paM.toFixed(1)
+      : (paM * INWG100FT_PER_PAM).toFixed(3);
+    state.selectedSizeKey = null;
+    updatePresetChipStates();
+    recalculate();
+  };
+
+  window.setVelPreset = function(ms) {
+    $('targetVelocity').value = state.unitSys === 'SI'
+      ? ms.toFixed(1)
+      : Math.round(ms * FPM_PER_MS);
+    state.selectedSizeKey = null;
+    updatePresetChipStates();
+    recalculate();
+  };
+
+  function updatePresetChipStates() {
+    const si = state.unitSys === 'SI';
+    const fricVal = parseFloat($('targetFriction').value);
+    const fricPaM = si ? fricVal : fricVal / INWG100FT_PER_PAM;
+    document.querySelectorAll('#fricPresets .chip').forEach((btn, i) => {
+      const vals = [0.6, 0.8, 1.0, 1.2, 1.5];
+      const v = vals[i];
+      btn.textContent = si ? `${v.toFixed(1)} Pa/m` : `${(v * INWG100FT_PER_PAM).toFixed(2)} in.wg`;
+      btn.classList.toggle('on', Math.abs(fricPaM - v) < 0.03);
+    });
+
+    const velVal = parseFloat($('targetVelocity').value);
+    const velMs = si ? velVal : velVal / FPM_PER_MS;
+    document.querySelectorAll('#velPresets .chip').forEach((btn, i) => {
+      const vals = [3.5, 5.0, 6.5, 8.0, 10.0];
+      const v = vals[i];
+      btn.textContent = si ? `${v.toFixed(1)} m/s` : `${Math.round(v * FPM_PER_MS)} FPM`;
+      btn.classList.toggle('on', Math.abs(velMs - v) < 0.1);
+    });
+  }
+
+  window.setFixedHeight = function(hMm) {
+    const si = state.unitSys === 'SI';
+    if (!hMm) {
+      state.fixedHeightMm = null;
+      $('fixedHeight').value = '';
+      $('fixedHStatus').textContent = I18N[state.lang].autoBest;
+    } else {
+      state.fixedHeightMm = Number(hMm);
+      $('fixedHeight').value = si ? Math.round(hMm) : (hMm / 25.4).toFixed(1);
+      $('fixedHStatus').textContent = si ? `≤ ${Math.round(hMm)} mm` : `≤ ${(hMm / 25.4).toFixed(1)} in`;
+    }
+    document.querySelectorAll('#heightPresets .chip').forEach(btn => {
+      const dh = btn.dataset.h;
+      btn.classList.toggle('on', (!state.fixedHeightMm && dh === 'auto') || (Number(dh) === state.fixedHeightMm));
+    });
+    state.selectedSizeKey = null;
+    recalculate();
+  };
+
+  window.onFixedHeightInput = function() {
+    const raw = parseFloat($('fixedHeight').value);
+    if (!Number.isFinite(raw) || raw <= 0) {
+      state.fixedHeightMm = null;
+      $('fixedHStatus').textContent = I18N[state.lang].autoBest;
+    } else {
+      state.fixedHeightMm = state.unitSys === 'SI' ? raw : raw * 25.4;
+      $('fixedHStatus').textContent = state.unitSys === 'SI' ? `${Math.round(state.fixedHeightMm)} mm` : `${raw.toFixed(1)} in`;
+    }
+    document.querySelectorAll('#heightPresets .chip').forEach(btn => {
+      btn.classList.toggle('on', !state.fixedHeightMm && btn.dataset.h === 'auto');
+    });
+    state.selectedSizeKey = null;
+    recalculate();
+  };
+
+  window.stepFixedHeight = function(deltaMm) {
+    const base = state.fixedHeightMm || 350;
+    const next = Math.max(100, base + deltaMm);
+    setFixedHeight(next);
+  };
+
+  window.stepInput = function(id, delta, minVal) {
+    const el = $(id);
+    let cur = parseFloat(el.value);
+    if (!Number.isFinite(cur)) cur = minVal;
+    const next = Math.max(minVal, +(cur + delta).toFixed(3));
+    el.value = next;
+    onInputChange();
+  };
+
+  window.addFitting = function(zetaDelta, name) {
+    const el = $('zetaSum');
+    const cur = parseFloat(el.value) || 0;
+    el.value = (cur + zetaDelta).toFixed(2);
+    state.fittingClicks += 1;
+    $('fittingCounter').textContent = `+${zetaDelta.toFixed(2)} (${name})`;
+    recalculate();
+  };
+
+  window.resetZeta = function() {
+    $('zetaSum').value = '0';
+    state.fittingClicks = 0;
+    $('fittingCounter').textContent = '';
+    recalculate();
+  };
+
+  window.resetStdAir = function() {
+    $('airTemp').value = '20';
+    $('airAlt').value = '0';
+    recalculate();
+  };
+
+  window.onInputChange = function() {
+    updatePresetChipStates();
+    recalculate();
+  };
+
+  window.switchRightTab = function(tab) {
+    state.rightTab = tab;
+    $('tabMatrixBtn').classList.toggle('on', tab === 'matrix');
+    $('tabConvBtn').classList.toggle('on', tab === 'converter');
+    $('paneMatrix').hidden = (tab !== 'matrix');
+    $('paneConv').hidden = (tab !== 'converter');
+    $('matrixHint').hidden = (tab !== 'matrix');
+    if (tab === 'converter') {
+      if (state.lastResult) {
+        const m = state.lastResult.metric;
+        $('convRoundD').value = state.unitSys === 'SI' ? Math.round(m.DeMm) : (m.DeMm / 25.4).toFixed(1);
+        if (m.shape === 'rect') {
+          $('convRectW').value = state.unitSys === 'SI' ? Math.round(m.wMm) : (m.wMm / 25.4).toFixed(1);
+          $('convRectH').value = state.unitSys === 'SI' ? Math.round(m.hMm) : (m.hMm / 25.4).toFixed(1);
+        }
+      }
+      runConverterFromRound();
+    }
+  };
+
+  // ---- Unit System & Language Switching ----
+  window.setUnitSystem = function(sys) {
+    if (state.unitSys === sys) return;
+    const toIP = (sys === 'IP');
+
+    // Convert numeric input fields cleanly
+    const fric = parseFloat($('targetFriction').value);
+    if (Number.isFinite(fric)) {
+      $('targetFriction').value = toIP ? (fric * INWG100FT_PER_PAM).toFixed(3) : (fric / INWG100FT_PER_PAM).toFixed(2);
+    }
+    const maxV = parseFloat($('maxVelLimit').value);
+    if (Number.isFinite(maxV)) {
+      $('maxVelLimit').value = toIP ? Math.round(maxV * FPM_PER_MS) : (maxV / FPM_PER_MS).toFixed(1);
+    }
+    const tVel = parseFloat($('targetVelocity').value);
+    if (Number.isFinite(tVel)) {
+      $('targetVelocity').value = toIP ? Math.round(tVel * FPM_PER_MS) : (tVel / FPM_PER_MS).toFixed(1);
+    }
+    const len = parseFloat($('segLength').value);
+    if (Number.isFinite(len)) {
+      $('segLength').value = toIP ? (len * FT_PER_M).toFixed(1) : (len / FT_PER_M).toFixed(1);
+    }
+    ['manualW', 'manualH', 'manualD', 'convRoundD', 'convRectW', 'convRectH'].forEach(id => {
+      const v = parseFloat($(id).value);
+      if (Number.isFinite(v)) $(id).value = toIP ? (v / 25.4).toFixed(1) : Math.round(v * 25.4);
+    });
+    if (state.fixedHeightMm) {
+      $('fixedHeight').value = toIP ? (state.fixedHeightMm / 25.4).toFixed(1) : Math.round(state.fixedHeightMm);
+    }
+
+    state.unitSys = sys;
+    $('unitBtnSI').classList.toggle('on', !toIP);
+    $('unitBtnIP').classList.toggle('on', toIP);
+    refreshUnitLabels();
+    updatePresetChipStates();
+    recalculate();
+    renderSchedule();
+    if (state.rightTab === 'converter') runConverterFromRound();
+  };
+
+  window.setLanguage = function(lang) {
+    state.lang = lang;
+    $('langBtnZH').classList.toggle('on', lang === 'zh');
+    $('langBtnEN').classList.toggle('on', lang === 'en');
+    document.documentElement.lang = lang === 'zh' ? 'zh-TW' : 'en';
+    const t = I18N[lang];
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const k = el.getAttribute('data-i18n');
+      if (t[k] !== undefined) el.textContent = t[k];
+    });
+    if (state.editingId) $('btnSaveLabel').textContent = t.btnUpdateSeg;
+    recalculate();
+    renderSchedule();
+    if (state.rightTab === 'converter') runConverterFromRound();
+    persistState();
+  };
+
+  // ---- Multi-Segment Schedule & Persistence ----
+  function autoIncrementName(name) {
+    const m = name.match(/^(.*?)(\d+)(\D*)$/);
+    if (!m) return name + '-2';
+    const nextNum = String(Number(m[2]) + 1).padStart(m[2].length, '0');
+    return `${m[1]}${nextNum}${m[3]}`;
+  }
+
+  window.saveSegment = function() {
+    if (!state.lastResult) return;
+    const r = state.lastResult;
+    const m = r.metric;
+    const name = $('secName').value.trim() || 'SA-01';
+    const matSel = $('material');
+    const matLabel = matSel.options[matSel.selectedIndex].textContent;
+
+    const record = {
+      id: state.editingId || Date.now(),
+      name,
+      app: state.app,
+      epsM: parseFloat(matSel.value),
+      matLabel,
+      shape: m.shape,
+      wMm: Math.round(m.wMm),
+      hMm: Math.round(m.hMm),
+      dMm: Math.round(m.dMm),
+      DeMm: Math.round(m.DeMm),
+      Qm3s: r.Qm3s,
+      cmh: Math.round(r.Qm3s * 3600),
+      V: m.V,
+      dpPerM: m.dpPerM,
+      lengthM: r.lenM,
+      zetaSum: r.zetaSum,
+      dpTotal: m.dpTotal,
+      surfTotalM2: m.surfTotal,
+      maxSideMm: m.maxSideMm,
+      calcMode: state.calcMode
+    };
+
+    if (state.editingId) {
+      const idx = state.schedule.findIndex(x => x.id === state.editingId);
+      if (idx >= 0) state.schedule[idx] = record;
+      state.editingId = null;
+      $('editBadge').hidden = true;
+      $('editCancelWrap').hidden = true;
+      $('btnSaveLabel').textContent = I18N[state.lang].btnAddSeg;
+      showToast(state.lang === 'zh' ? `已更新管段 ${name}` : `Updated ${name}`);
+    } else {
+      state.schedule.push(record);
+      $('secName').value = autoIncrementName(name);
+      showToast(state.lang === 'zh' ? `已加入清冊：${name}` : `Added ${name} to schedule`);
+    }
+
+    renderSchedule();
+    persistState();
+  };
+
+  window.editSegment = function(id) {
+    const rec = state.schedule.find(x => x.id === id);
+    if (!rec) return;
+    state.editingId = id;
+    $('secName').value = rec.name;
+    selectApp(rec.app || 'main');
+    $('material').value = String(rec.epsM || 0.00015);
+    $('flowUnit').value = state.unitSys === 'SI' ? 'CMH' : 'CFM';
+    onFlowUnitChange._prev = $('flowUnit').value;
+    $('airflow').value = state.unitSys === 'SI'
+      ? Math.round(rec.Qm3s * 3600)
+      : Math.round(rec.Qm3s * CFM_PER_M3S);
+    $('segLength').value = state.unitSys === 'SI' ? rec.lengthM.toFixed(1) : (rec.lengthM * FT_PER_M).toFixed(1);
+    $('zetaSum').value = rec.zetaSum.toFixed(2);
+
+    setShape(rec.shape);
+    setCalcMode('check');
+    if (rec.shape === 'round') {
+      $('manualD').value = state.unitSys === 'SI' ? rec.dMm : (rec.dMm / 25.4).toFixed(1);
+    } else {
+      $('manualW').value = state.unitSys === 'SI' ? rec.wMm : (rec.wMm / 25.4).toFixed(1);
+      $('manualH').value = state.unitSys === 'SI' ? rec.hMm : (rec.hMm / 25.4).toFixed(1);
+    }
+    $('editBadge').hidden = false;
+    $('editCancelWrap').hidden = false;
+    $('btnSaveLabel').textContent = I18N[state.lang].btnUpdateSeg;
+    recalculate();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  window.cancelEditSegment = function() {
+    state.editingId = null;
+    $('editBadge').hidden = true;
+    $('editCancelWrap').hidden = true;
+    $('btnSaveLabel').textContent = I18N[state.lang].btnAddSeg;
+  };
+
+  window.deleteSegment = function(id) {
+    if (state.editingId === id) cancelEditSegment();
+    state.schedule = state.schedule.filter(x => x.id !== id);
+    renderSchedule();
+    persistState();
+  };
+
+  window.clearSchedule = function() {
+    state.schedule = [];
+    cancelEditSegment();
+    renderSchedule();
+    persistState();
+  };
+
+  window.loadSampleSchedule = function() {
+    const epsM = 0.00015;
+    const air = getAirProps(20, 0);
+    const defs = [
+      { name: 'SA-01 主幹管',   app: 'main',    cmh: 12000, shape: 'rect', wMm: 900, hMm: 500, dMm: 0, lengthM: 22, zetaSum: 0.90 },
+      { name: 'SA-02 支幹管',   app: 'submain', cmh: 5000,  shape: 'rect', wMm: 550, hMm: 400, dMm: 0, lengthM: 18, zetaSum: 1.15 },
+      { name: 'SA-03 末端支管', app: 'branch',  cmh: 1200,  shape: 'round', wMm: 0, hMm: 0, dMm: 315, lengthM: 12, zetaSum: 1.65 },
+      { name: 'RA-01 迴風總管', app: 'return',  cmh: 10800, shape: 'rect', wMm: 1000, hMm: 550, dMm: 0, lengthM: 24, zetaSum: 0.80 }
+    ];
+    state.schedule = defs.map((d, idx) => {
+      const Qm3s = d.cmh / 3600;
+      const m = calcDuctMetrics({
+        shape: d.shape, wMm: d.wMm, hMm: d.hMm, dMm: d.dMm,
+        Qm3s, epsM, air, lengthM: d.lengthM, zetaSum: d.zetaSum
+      });
+      return {
+        id: Date.now() + idx,
+        name: d.name,
+        app: d.app,
+        epsM,
+        matLabel: 'GI (0.15 mm)',
+        shape: d.shape,
+        wMm: d.wMm,
+        hMm: d.hMm,
+        dMm: d.shape === 'round' ? d.dMm : Math.round(m.DeMm),
+        DeMm: Math.round(m.DeMm),
+        Qm3s,
+        cmh: d.cmh,
+        V: m.V,
+        dpPerM: m.dpPerM,
+        lengthM: d.lengthM,
+        zetaSum: d.zetaSum,
+        dpTotal: m.dpTotal,
+        surfTotalM2: m.surfTotal,
+        maxSideMm: m.maxSideMm,
+        calcMode: 'friction'
+      };
+    });
+    renderSchedule();
+    persistState();
+    showToast(state.lang === 'zh' ? '已載入 4 段示範風管清冊' : 'Loaded 4-segment sample schedule');
+  };
+
+  function renderSchedule() {
+    const t = I18N[state.lang];
+    const si = state.unitSys === 'SI';
+    const list = state.schedule;
+
+    $('smCountVal').textContent = String(list.length);
+    const sumLenM = list.reduce((s, r) => s + r.lengthM, 0);
+    const sumDpPa = list.reduce((s, r) => s + r.dpTotal, 0);
+    const sumAreaM2 = list.reduce((s, r) => s + r.surfTotalM2, 0);
+
+    $('smLenVal').textContent = fmtLen(sumLenM);
+    $('smDpVal').textContent = `${fmtDp(sumDpPa)} ${si ? 'Pa' : 'in.wg'}`;
+    $('smAreaVal').textContent = `${fmtArea(sumAreaM2)} ${si ? 'm²' : 'ft²'}`;
+
+    const isEmpty = list.length === 0;
+    $('schedEmpty').hidden = !isEmpty;
+    $('schedTableWrap').hidden = isEmpty;
+    $('schedFooterActions').hidden = isEmpty;
+    if (isEmpty) return;
+
+    const tbody = $('schedBody');
+    tbody.innerHTML = '';
+    list.forEach(r => {
+      const appCfg = APPS[r.app] || APPS.main;
+      const appTxt = state.lang === 'zh' ? appCfg.labelZh : appCfg.labelEn;
+      const sizeStr = si
+        ? (r.shape === 'round' ? `Ø ${r.dMm} mm` : `${r.wMm} × ${r.hMm} mm`)
+        : (r.shape === 'round' ? `Ø ${(r.dMm / 25.4).toFixed(1)}"` : `${(r.wMm / 25.4).toFixed(1)}" × ${(r.hMm / 25.4).toFixed(1)}"`);
+      const flowStr = si
+        ? `${r.cmh.toLocaleString()} CMH`
+        : `${Math.round(r.Qm3s * CFM_PER_M3S).toLocaleString()} CFM`;
+      const gaugeShort = getSmacnaGauge(r.maxSideMm || Math.max(r.wMm, r.hMm, r.dMm), state.lang).split('(')[0].trim();
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>
+          <div style="font-weight:700;color:var(--ink);">${escHtml(r.name)}</div>
+          <div style="font-size:11px;color:var(--muted);">${escHtml(appTxt)}</div>
+        </td>
+        <td class="r mono">${flowStr}</td>
+        <td class="mono" style="font-weight:700;color:var(--accent);">${escHtml(sizeStr)}</td>
+        <td class="r mono">${fmtVel(r.V)} ${si ? 'm/s' : 'FPM'}</td>
+        <td class="r mono">${fmtFric(r.dpPerM)} ${si ? 'Pa/m' : ''}</td>
+        <td class="c mono">${si ? r.lengthM.toFixed(1) + 'm' : (r.lengthM * FT_PER_M).toFixed(1) + 'ft'} / ${r.zetaSum.toFixed(2)}</td>
+        <td class="r mono" style="font-weight:700;">${fmtDp(r.dpTotal)} ${si ? 'Pa' : 'in.wg'}</td>
+        <td class="r mono">${fmtArea(r.surfTotalM2)} ${si ? 'm²' : 'ft²'}</td>
+        <td class="mono" style="font-size:11.5px;">${escHtml(gaugeShort)}</td>
+        <td class="r">
+          <button type="button" class="btn sm" onclick="editSegment(${r.id})">${t.btnLoadRow}</button>
+          <button type="button" class="btn danger-outline sm" onclick="deleteSegment(${r.id})">${t.btnDelRow}</button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    $('ftLen').textContent = fmtLen(sumLenM);
+    $('ftDp').textContent = `${fmtDp(sumDpPa)} ${si ? 'Pa' : 'in.wg'}`;
+    $('ftArea').textContent = `${fmtArea(sumAreaM2)} ${si ? 'm²' : 'ft²'}`;
+    $('ftExtra').textContent = si
+      ? `SP×1.15 = ${(sumDpPa * 1.15).toFixed(0)} Pa · 鐵皮×1.10 = ${(sumAreaM2 * 1.10).toFixed(1)} m²`
+      : `SP×1.15 = ${((sumDpPa / PA_PER_INWG) * 1.15).toFixed(2)} in.wg · Area×1.10 = ${((sumAreaM2 * FT2_PER_M2) * 1.10).toFixed(1)} ft²`;
+  }
+
+  // ---- Copy Summary ----
+  window.copyCurrentSummary = function() {
+    if (!state.lastResult) return;
+    const r = state.lastResult;
+    const m = r.metric;
+    const proj = $('projName').value.trim();
+    const sec = $('secName').value.trim();
+    const si = state.unitSys === 'SI';
+    const text = [
+      `[${proj} · ${$('sysCode').value.trim()}] ${sec}`,
+      `風量: ${Math.round(r.Qm3s * 3600).toLocaleString()} CMH (${Math.round(r.Qm3s * CFM_PER_M3S).toLocaleString()} CFM)`,
+      `規格: ${fmtSizeStr(m)}${si ? ' mm' : ''} (De=${Math.round(m.DeMm)} mm)`,
+      `風速: ${m.V.toFixed(2)} m/s (${Math.round(m.V * FPM_PER_MS)} FPM) | Pv=${m.Pv.toFixed(1)} Pa`,
+      `壓損: ${m.dpPerM.toFixed(2)} Pa/m | 長 ${r.lenM.toFixed(1)}m + Σζ=${r.zetaSum.toFixed(2)} => 總壓損 ${m.dpTotal.toFixed(1)} Pa`,
+      `SMACNA: ${getSmacnaGauge(m.maxSideMm, state.lang)} | 鐵皮面積 ${m.surfTotal.toFixed(1)} m²`
+    ].join('\n');
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => showToast(state.lang === 'zh' ? '已複製計算摘要至剪貼簿' : 'Summary copied to clipboard'),
+        () => showToast(text.slice(0, 60))
+      );
+    } else {
+      showToast(state.lang === 'zh' ? '已完成摘要整理' : 'Summary ready');
+    }
+  };
+
+  // ---- Export Excel (.xlsx via ExcelJS) + CSV Fallback ----
+  window.exportCSV = function() {
+    const rows = state.schedule.length ? state.schedule : (state.lastResult ? [{
+      name: $('secName').value.trim() || 'SA-01',
+      app: state.app,
+      shape: state.lastResult.metric.shape,
+      wMm: Math.round(state.lastResult.metric.wMm),
+      hMm: Math.round(state.lastResult.metric.hMm),
+      dMm: Math.round(state.lastResult.metric.dMm),
+      DeMm: Math.round(state.lastResult.metric.DeMm),
+      cmh: Math.round(state.lastResult.Qm3s * 3600),
+      V: state.lastResult.metric.V,
+      dpPerM: state.lastResult.metric.dpPerM,
+      lengthM: state.lastResult.lenM,
+      zetaSum: state.lastResult.zetaSum,
+      dpTotal: state.lastResult.metric.dpTotal,
+      surfTotalM2: state.lastResult.metric.surfTotal,
+      maxSideMm: state.lastResult.metric.maxSideMm
+    }] : []);
+
+    if (!rows.length) return;
+    const header = ['段號', '用途', '形狀', '規格(mm)', '等效圓徑De(mm)', '風量(CMH)', '風速(m/s)', '單位壓損(Pa/m)', '直管長(m)', '局部Σζ', '本段總壓損(Pa)', '鐵皮面積(m²)', 'SMACNA板厚'];
+    const lines = [header.join(',')];
+    rows.forEach(r => {
+      const sz = r.shape === 'round' ? `Ø ${r.dMm}` : `${r.wMm}x${r.hMm}`;
+      const appTxt = (APPS[r.app] || APPS.main).labelZh;
+      const g = getSmacnaGauge(r.maxSideMm || Math.max(r.wMm, r.hMm, r.dMm), 'zh');
+      lines.push([
+        `"${r.name.replace(/"/g, '""')}"`,
+        `"${appTxt}"`,
+        r.shape,
+        `"${sz}"`,
+        r.DeMm,
+        r.cmh,
+        r.V.toFixed(2),
+        r.dpPerM.toFixed(2),
+        r.lengthM.toFixed(1),
+        r.zetaSum.toFixed(2),
+        r.dpTotal.toFixed(1),
+        r.surfTotalM2.toFixed(2),
+        `"${g}"`
+      ].join(','));
+    });
+
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    triggerDownload(blob, `${($('sysCode').value.trim() || 'Duct_Schedule')}.csv`);
+    showToast(state.lang === 'zh' ? '已匯出 CSV 清冊' : 'Exported CSV');
+  };
+
+  window.exportExcel = async function() {
+    if (typeof ExcelJS === 'undefined') {
+      showToast(state.lang === 'zh' ? 'ExcelJS 離線中，改為匯出 CSV' : 'ExcelJS unavailable, exporting CSV');
+      exportCSV();
+      return;
+    }
+
+    const rows = state.schedule.length ? state.schedule : (state.lastResult ? [{
+      name: $('secName').value.trim() || 'SA-01',
+      app: state.app,
+      shape: state.lastResult.metric.shape,
+      wMm: Math.round(state.lastResult.metric.wMm),
+      hMm: Math.round(state.lastResult.metric.hMm),
+      dMm: Math.round(state.lastResult.metric.dMm),
+      DeMm: Math.round(state.lastResult.metric.DeMm),
+      Qm3s: state.lastResult.Qm3s,
+      cmh: Math.round(state.lastResult.Qm3s * 3600),
+      V: state.lastResult.metric.V,
+      dpPerM: state.lastResult.dpPerM,
+      lengthM: state.lastResult.lenM,
+      zetaSum: state.lastResult.zetaSum,
+      dpTotal: state.lastResult.metric.dpTotal,
+      surfTotalM2: state.lastResult.metric.surfTotal,
+      maxSideMm: state.lastResult.metric.maxSideMm
+    }] : []);
+
+    if (!rows.length) return;
+
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'Duct Master Pro v3.0';
+    wb.created = new Date();
+
+    const ws = wb.addWorksheet('風管計算清冊 Schedule', {
+      views: [{ state: 'frozen', ySplit: 5 }]
+    });
+
+    const proj = $('projName').value.trim() || 'HVAC Duct Sizing';
+    const sys = $('sysCode').value.trim() || 'SA-SYS-01';
+
+    ws.mergeCells('A1:M1');
+    ws.getCell('A1').value = `${proj} — 風管規格選型與壓損計算書 (${sys})`;
+    ws.getCell('A1').font = { name: 'Microsoft JhengHei', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+    ws.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+    ws.getCell('A1').alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    ws.getRow(1).height = 30;
+
+    ws.mergeCells('A2:M2');
+    ws.getCell('A2').value = `計算方法: ASHRAE Darcy-Weisbach / Colebrook-White · Huebscher 等價圓徑 · SMACNA 500 Pa 板厚建議 · 產出時間: ${new Date().toLocaleString()}`;
+    ws.getCell('A2').font = { name: 'Microsoft JhengHei', size: 10, color: { argb: 'FF475569' } };
+    ws.getCell('A2').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+    ws.getCell('A2').alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    ws.getRow(2).height = 22;
+
+    ws.getRow(4).height = 10;
+
+    const headers = [
+      '段號 / 名稱', '系統用途', '斷面形狀', '規格尺寸 (mm)', '等效圓徑 De (mm)',
+      '設計風量 (CMH)', '實際風速 (m/s)', '單位壓損 (Pa/m)', '直管長 L (m)',
+      '局部係數 Σζ', '本段總壓損 (Pa)', '鐵皮面積 (m²)', 'SMACNA 建議板厚'
+    ];
+    const hdrRow = ws.getRow(5);
+    hdrRow.height = 26;
+    headers.forEach((h, i) => {
+      const cell = hdrRow.getCell(i + 1);
+      cell.value = h;
+      cell.font = { name: 'Microsoft JhengHei', size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+      cell.alignment = { vertical: 'middle', horizontal: i >= 4 && i <= 11 ? 'right' : 'left' };
+      cell.border = { bottom: { style: 'medium', color: { argb: 'FF0F172A' } } };
+    });
+
+    const startRow = 6;
+    rows.forEach((r, idx) => {
+      const rowNum = startRow + idx;
+      const row = ws.getRow(rowNum);
+      row.height = 22;
+      const appTxt = (APPS[r.app] || APPS.main).labelZh;
+      const sz = r.shape === 'round' ? `Ø ${r.dMm}` : `${r.wMm} × ${r.hMm}`;
+      const gauge = getSmacnaGauge(r.maxSideMm || Math.max(r.wMm, r.hMm, r.dMm), 'zh');
+      const vals = [
+        r.name, appTxt, r.shape === 'round' ? '圓形' : '矩形', sz,
+        Number(r.DeMm), Number(r.cmh), Number(r.V.toFixed(2)), Number(r.dpPerM.toFixed(2)),
+        Number(r.lengthM.toFixed(1)), Number(r.zetaSum.toFixed(2)), Number(r.dpTotal.toFixed(1)),
+        Number(r.surfTotalM2.toFixed(2)), gauge
+      ];
+      vals.forEach((v, colIdx) => {
+        const c = row.getCell(colIdx + 1);
+        c.value = v;
+        c.font = { name: colIdx >= 4 && colIdx <= 11 ? 'Consolas' : 'Microsoft JhengHei', size: 10, color: { argb: 'FF0F172A' } };
+        if (idx % 2 === 1) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+        c.border = { bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } } };
+        if (colIdx >= 4 && colIdx <= 11) {
+          c.alignment = { vertical: 'middle', horizontal: 'right' };
+          if (colIdx === 5) c.numFmt = '#,##0';
+          else if (colIdx === 6 || colIdx === 7 || colIdx === 9 || colIdx === 11) c.numFmt = '0.00';
+          else if (colIdx === 8 || colIdx === 10) c.numFmt = '0.0';
         } else {
-            document.getElementById('sectionName').value = "Section " + sectionCounter;
+          c.alignment = { vertical: 'middle', horizontal: 'left' };
         }
+      });
+    });
+
+    const endRow = startRow + rows.length - 1;
+    const totRowNum = endRow + 1;
+    const totRow = ws.getRow(totRowNum);
+    totRow.height = 24;
+    totRow.getCell(1).value = '系統累計合計 (Total)';
+    totRow.getCell(9).value = { formula: `SUM(I${startRow}:I${endRow})` };
+    totRow.getCell(11).value = { formula: `SUM(K${startRow}:K${endRow})` };
+    totRow.getCell(12).value = { formula: `SUM(L${startRow}:L${endRow})` };
+    totRow.getCell(13).value = '含安全係數見下方';
+    for (let c = 1; c <= 13; c++) {
+      const cell = totRow.getCell(c);
+      cell.font = { name: c >= 9 && c <= 12 ? 'Consolas' : 'Microsoft JhengHei', size: 10.5, bold: true, color: { argb: 'FF0F172A' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
+      cell.border = { top: { style: 'medium', color: { argb: 'FF2563EB' } }, bottom: { style: 'double', color: { argb: 'FF2563EB' } } };
+      if (c >= 9 && c <= 12) { cell.alignment = { horizontal: 'right', vertical: 'middle' }; cell.numFmt = '#,##0.0'; }
     }
 
-    function calcFrictionFactor(Re, D, epsilon) {
-        if (Re < 2300) return 64 / Re;
-        const term1 = epsilon / (3.7 * D);
-        const term2 = 5.74 / Math.pow(Re, 0.9);
-        return 0.25 / Math.pow(Math.log10(term1 + term2), 2);
-    }
+    const sfRow = ws.getRow(totRowNum + 1);
+    sfRow.height = 22;
+    sfRow.getCell(1).value = '採購與風機選型安全裕度建議';
+    sfRow.getCell(10).value = '風機靜壓 +15%:';
+    sfRow.getCell(11).value = { formula: `ROUND(K${totRowNum}*1.15, 1)` };
+    sfRow.getCell(12).value = { formula: `ROUND(L${totRowNum}*1.10, 1)` };
+    sfRow.getCell(13).value = '鐵皮展開面積含 +10% 法蘭損耗';
+    [1, 10, 11, 12, 13].forEach(c => {
+      const cell = sfRow.getCell(c);
+      cell.font = { name: c === 11 || c === 12 ? 'Consolas' : 'Microsoft JhengHei', size: 10, bold: true, color: { argb: 'FF1E40AF' } };
+      if (c === 11 || c === 12) { cell.alignment = { horizontal: 'right', vertical: 'middle' }; cell.numFmt = '#,##0.0'; }
+    });
 
-    function calcPressureLossCore(V, D_re, D_pf, epsilon) {
-        const Re = (RHO * V * D_re) / MU;
-        const f = calcFrictionFactor(Re, D_re, epsilon);
-        return f * (RHO * Math.pow(V, 2) / 2) * (1 / D_pf);
-    }
+    ws.columns = [
+      { width: 20 }, { width: 14 }, { width: 10 }, { width: 18 }, { width: 16 },
+      { width: 15 }, { width: 14 }, { width: 15 }, { width: 13 }, { width: 13 },
+      { width: 16 }, { width: 15 }, { width: 24 }
+    ];
 
-    function findEqualFrictionDiameter(Q, targetPf, epsilon) {
-        let bestD = 0.15;
-        let minDiff = Infinity;
-        const maxD = Q > 8 ? 3.0 : 2.5; 
-        
-        for (let d = 0.15; d <= maxD; d += 0.01) {
-            const V = Q / (Math.PI * Math.pow(d, 2) / 4);
-            const currentPf = calcPressureLossCore(V, d, d, epsilon);
-            const diff = Math.abs(currentPf - targetPf);
-            if (diff < minDiff) {
-                minDiff = diff;
-                bestD = d;
-            }
-        }
-        return bestD;
-    }
+    // Sheet 2: ASHRAE & SMACNA Reference
+    const wsRef = wb.addWorksheet('規範參考 ASHRAE-SMACNA');
+    wsRef.addRow(['系統類別', '推薦風速 (m/s)', 'ASHRAE 噪音級別', '設計單位壓損參考 (Pa/m)']).font = { bold: true };
+    Object.values(APPS).forEach(a => {
+      wsRef.addRow([a.labelZh, `${a.recMin} – ${a.recMax} (上限 ${a.vmax})`, a.ncZh, a.fric]);
+    });
+    wsRef.columns = [{ width: 18 }, { width: 24 }, { width: 22 }, { width: 24 }];
 
-    function updateApplicationDefaults() {
-        const app = document.getElementById('application').value;
-        const limits = APP_LIMITS[app];
-        const method = document.getElementById('method').value;
-        if (method === 'friction') document.getElementById('targetFriction').value = limits.f_max;
-        else document.getElementById('targetVelocity').value = limits.v_max;
-        calculate();
-    }
+    const buf = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    triggerDownload(blob, `${sys}_Duct_CalcBook.xlsx`);
+    showToast(state.lang === 'zh' ? '已匯出 Excel 計算書 (.xlsx)' : 'Exported Excel workbook');
+  };
 
-    function toggleMethodFields() {
-        const method = document.getElementById('method').value;
-        document.getElementById('frictionInputGroup').classList.toggle('hidden', method === 'velocity');
-        document.getElementById('velocityInputGroup').classList.toggle('hidden', method === 'friction');
-        updateApplicationDefaults();
-    }
+  function triggerDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
 
-    function setShape(shape) {
-        currentShape = shape;
-        document.getElementById('btn-round').className = `p-3 rounded-xl border-2 font-bold text-xs transition-all ${shape === 'round' ? 'border-sky-600 bg-sky-50 text-sky-700 shadow-inner' : 'border-slate-200 text-slate-400 bg-white'}`;
-        document.getElementById('btn-rect').className = `p-3 rounded-xl border-2 font-bold text-xs transition-all ${shape === 'rect' ? 'border-sky-600 bg-sky-50 text-sky-700 shadow-inner' : 'border-slate-200 text-slate-400 bg-white'}`;
-        document.getElementById('preferredHeightGroup').classList.toggle('hidden', shape !== 'rect');
-        document.getElementById('rectTableContainer').classList.toggle('hidden', shape !== 'rect');
-        calculate();
-    }
+  // ---- LocalStorage Persistence ----
+  function persistState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        lang: state.lang,
+        projName: $('projName').value,
+        sysCode: $('sysCode').value,
+        schedule: state.schedule
+      }));
+    } catch (_) {}
+  }
 
-    async function calculate() {
-        const airflowVal = parseFloat(document.getElementById('airflow').value) || 0;
-        if (airflowVal <= 0) return;
-        const airflowUnit = document.getElementById('airflowUnit').value;
-        const material    = document.getElementById('material').value;
-        const method      = document.getElementById('method').value;
-        const Q       = airflowUnit === 'CMH' ? airflowVal / 3600 : airflowVal * 0.0004719474;
-        const epsilon = parseFloat(material);
+  function restoreState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved.projName) $('projName').value = saved.projName;
+      if (saved.sysCode) $('sysCode').value = saved.sysCode;
+      if (Array.isArray(saved.schedule)) state.schedule = saved.schedule;
+      if (saved.lang === 'en' || saved.lang === 'zh') state.lang = saved.lang;
+    } catch (_) {}
+  }
 
-        // ── Rect duct: pure local calc, no API needed ──────────────────
-        if (currentShape === 'rect') {
-            let De_target;
-            if (method === 'friction') {
-                const tf = parseFloat(document.getElementById('targetFriction').value);
-                De_target = findEqualFrictionDiameter(Q, tf, epsilon);
-            } else {
-                const tv = parseFloat(document.getElementById('targetVelocity').value);
-                De_target = Math.sqrt((4 * Q) / (Math.PI * tv));
-            }
-            generateRectOptions(Q, De_target, epsilon);
-            return;
-        }
+  ['projName', 'sysCode'].forEach(id => {
+    $(id).addEventListener('input', persistState);
+  });
 
-        // ── Round duct: try API first, fall back to local calc ─────────
-        const payload = {
-            airflow: airflowVal, airflowUnit, material, method,
-            targetFriction: document.getElementById('targetFriction').value,
-            targetVelocity: document.getElementById('targetVelocity').value,
-            shape: currentShape,
-        };
-        try {
-            const resp = await fetch(`${API_BASE}/calculateDuctSizing`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-            });
-            const d = await resp.json();
-            if (d.error) throw new Error(d.error);
-            const sizeStr = `Ø ${d.diameter_mm}`;
-            document.getElementById('res-mainSize').innerText = sizeStr;
-            updateMainDisplay(sizeStr, d.velocity, d.pressureLoss_Pa_m);
-        } catch(e) {
-            // API unavailable — local round duct calc
-            console.warn('API unavailable, local round duct fallback');
-            let D_target;
-            if (method === 'friction') {
-                const tf = parseFloat(document.getElementById('targetFriction').value);
-                D_target = findEqualFrictionDiameter(Q, tf, epsilon);
-            } else {
-                const tv = parseFloat(document.getElementById('targetVelocity').value);
-                D_target = Math.sqrt((4 * Q) / (Math.PI * tv));
-            }
-            const D_mm = Math.ceil(D_target * 1000 / 25) * 25;
-            const D    = D_mm / 1000;
-            const V    = Q / (Math.PI * D * D / 4);
-            const Pf   = calcPressureLossCore(V, D, D, epsilon);
-            const sizeStr = `Ø ${D_mm}`;
-            document.getElementById('res-mainSize').innerText = sizeStr;
-            updateMainDisplay(sizeStr, V, Pf);
-        }
-    }
+  // ---- Init ----
+  restoreState();
+  const urlLang = new URLSearchParams(window.location.search).get('lang');
+  if (urlLang === 'en' || urlLang === 'zh') state.lang = urlLang;
 
-    function generateRectOptions(Q, De_target, epsilon) {
-        const preferredH_mm = parseFloat(document.getElementById('preferredHeight').value);
-        const hasFixedHeight = !isNaN(preferredH_mm) && preferredH_mm > 0;
-        const body = document.getElementById('rectOptionBody');
-        body.innerHTML = '';
-        candidates = [];
-
-        if (hasFixedHeight) {
-            const H = preferredH_mm / 1000;
-            let baseW = H; 
-            for(let w = 0.1; w <= 5.0; w += 0.01) {
-                let currentDe = 1.3 * Math.pow(w * H, 0.625) / Math.pow(w + H, 0.25);
-                if(currentDe >= De_target) {
-                    baseW = Math.ceil(w * 1000 / 25) * 25 / 1000;
-                    break;
-                }
-            }
-            const baseW_mm = Math.round(baseW * 1000);
-            [baseW_mm - 50, baseW_mm - 25, baseW_mm, baseW_mm + 25, baseW_mm + 50].forEach(w_mm => {
-                if (w_mm > 0) addCandidate(Q, w_mm / 1000, H, epsilon);
-            });
-            document.getElementById('listTitle').innerText = `${i18nData[lang].list_title_fixed}${preferredH_mm}mm)`;
-        } else {
-            const standardWidths = [300, 400, 500, 600, 750, 900, 1000, 1200, 1500, 1800, 2100, 2400];
-            standardWidths.forEach(w_mm => {
-                const W = w_mm / 1000;
-                let foundH = 0.15;
-                for(let h = 0.15; h <= 3.0; h += 0.01) {
-                    let currentDe = 1.3 * Math.pow(W * h, 0.625) / Math.pow(W + h, 0.25);
-                    if(currentDe >= De_target) {
-                        foundH = Math.ceil(h * 1000 / 25) * 25 / 1000;
-                        break;
-                    }
-                }
-                addCandidate(Q, W, foundH, epsilon);
-            });
-            document.getElementById('listTitle').innerText = i18nData[lang].list_title_auto;
-        }
-
-        const finalOptions = candidates.filter(c => c.AR <= 4.5).sort((a,b) => a.AR - b.AR).slice(0, 5);
-        finalOptions.forEach((opt, idx) => {
-            const isGood = opt.V <= APP_LIMITS[document.getElementById('application').value].v_max && opt.AR <= 3.5;
-            const row = document.createElement('tr');
-            row.className = `rect-option-row ${idx === 0 ? 'selected' : ''}`;
-            row.innerHTML = `
-                <td class="px-4 py-3 font-bold text-slate-700">${opt.w_mm} x ${opt.h_mm}</td>
-                <td class="px-4 py-3 text-center text-slate-500">${opt.AR.toFixed(1)} : 1</td>
-                <td class="px-4 py-3 text-center font-mono font-bold">${opt.V.toFixed(2)}</td>
-                <td class="px-4 py-3 text-center font-mono">${opt.Pf.toFixed(2)}</td>
-                <td class="px-4 py-3 text-right">
-                    <span class="text-[9px] font-black uppercase ${isGood ? 'text-emerald-500' : 'text-amber-500'}">
-                        ${isGood ? i18nData[lang].eval_good : i18nData[lang].eval_warn}
-                    </span>
-                </td>
-            `;
-            row.onclick = () => {
-                document.querySelectorAll('.rect-option-row').forEach(r => r.classList.remove('selected'));
-                row.classList.add('selected');
-                applyOption(opt);
-            };
-            body.appendChild(row);
-        });
-        if (finalOptions.length > 0) applyOption(finalOptions[0]);
-    }
-
-    function addCandidate(Q, W, H, epsilon) {
-        const A = W * H;
-        const V = Q / A;
-        const De = 1.3 * Math.pow(W * H, 0.625) / Math.pow(W + H, 0.25);
-        const Dh = (2 * W * H) / (W + H);
-        const Pf = calcPressureLossCore(V, De, Dh, epsilon);
-        const AR = Math.max(W / H, H / W);
-        candidates.push({
-            w_mm: Math.round(W * 1000),
-            h_mm: Math.round(H * 1000),
-            AR, V, Pf
-        });
-    }
-
-    function applyOption(opt) {
-        let sizeStr = `${opt.w_mm} x ${opt.h_mm}`;
-        document.getElementById('res-mainSize').innerText = sizeStr;
-        updateMainDisplay(sizeStr, opt.V, opt.Pf);
-    }
-
-    function updateMainDisplay(sizeStr, v, f) {
-        // 更新暫存狀態，供加入記錄時提取
-        currentResultState.size = sizeStr;
-        currentResultState.v = v;
-        currentResultState.f = f;
-
-        document.getElementById('res-velocity').innerText = v.toFixed(2);
-        document.getElementById('res-friction').innerText = f.toFixed(2);
-
-        const app = document.getElementById('application').value;
-        const limits = APP_LIMITS[app];
-        const v_eff = v - (limits.noise_offset || 0);
-        const noiseBadge = document.getElementById('noiseLevel');
-
-        if (v_eff < 6.5) { 
-            noiseBadge.innerText = i18nData[lang].noise_low; 
-            noiseBadge.className = "noise-badge bg-emerald-500 text-white"; 
-        } else if (v_eff <= 11.0) { 
-            noiseBadge.innerText = i18nData[lang].noise_mid; 
-            noiseBadge.className = "noise-badge bg-amber-500 text-white"; 
-        } else { 
-            noiseBadge.innerText = i18nData[lang].noise_high; 
-            noiseBadge.className = "noise-badge bg-red-600 text-white"; 
-        }
-
-        const adviseCard = document.getElementById('engAdviseCard');
-        const icon = document.getElementById('adviseIcon');
-        const title = document.getElementById('adviseTitle');
-        const content = document.getElementById('adviseContent');
-
-        if (v <= limits.v_max && f <= limits.f_max * 1.05) {
-            adviseCard.className = "p-6 rounded-3xl border-l-8 flex items-start gap-5 status-ok section-card transition-colors duration-300";
-            icon.innerText = "✅";
-            title.innerText = `${i18nData[lang].advise_ok_title} (${limits.name})`;
-            content.innerText = i18nData[lang].advise_ok_content;
-        } else {
-            adviseCard.className = "p-6 rounded-3xl border-l-8 flex items-start gap-5 status-crit section-card transition-colors duration-300";
-            icon.innerText = "🛑";
-            title.innerText = `${i18nData[lang].advise_fail_title} (${limits.name})`;
-            content.innerText = `${i18nData[lang].advise_fail_content} (${f.toFixed(2)} Pa/m)`;
-        }
-    }
-
-    // --- 新增：記錄功能系統 ---
-    function saveCurrentRecord() {
-        const secNameInput = document.getElementById('sectionName');
-        const secName = secNameInput.value.trim() || `段落 ${sectionCounter}`;
-        const airflowVal = document.getElementById('airflow').value;
-        const airflowUnit = document.getElementById('airflowUnit').value;
-
-        // 防呆：如果還沒有任何計算結果
-        if (currentResultState.v === 0) return;
-
-        // 加入陣列
-        designRecords.push({
-            id: Date.now(), // 唯一碼
-            name: secName,
-            flowStr: `${airflowVal} ${airflowUnit}`,
-            size: currentResultState.size,
-            v: currentResultState.v.toFixed(2),
-            f: currentResultState.f.toFixed(2)
-        });
-
-        // 更新介面
-        renderHistoryTable();
-
-        // 遞增段落名稱
-        sectionCounter++;
-        secNameInput.value = (lang === 'zh' ? '段落 ' : 'Section ') + sectionCounter;
-        
-        // 增加一個小動畫回饋 (閃爍按鈕)
-        const btn = event.currentTarget;
-        const originalBg = btn.className;
-        btn.classList.add('bg-emerald-500', 'scale-105');
-        setTimeout(() => {
-            btn.classList.remove('bg-emerald-500', 'scale-105');
-        }, 200);
-    }
-
-    function renderHistoryTable() {
-        const historySec = document.getElementById('historySection');
-        const tbody = document.getElementById('historyBody');
-        const countBadge = document.getElementById('recordCountBadge');
-        
-        if (designRecords.length === 0) {
-            historySec.classList.add('hidden');
-            return;
-        }
-
-        historySec.classList.remove('hidden');
-        countBadge.innerText = lang === 'zh' ? `${designRecords.length} 筆記錄` : `${designRecords.length} Records`;
-        
-        tbody.innerHTML = '';
-        designRecords.forEach(rec => {
-            const tr = document.createElement('tr');
-            tr.className = "hover:bg-slate-50 transition-colors";
-            tr.innerHTML = `
-                <td class="px-6 py-3 font-bold text-sky-700 whitespace-nowrap">${rec.name}</td>
-                <td class="px-4 py-3 text-slate-600 font-medium">${rec.flowStr}</td>
-                <td class="px-4 py-3 font-bold text-slate-800">${rec.size}</td>
-                <td class="px-4 py-3 text-center font-mono text-slate-600">${rec.v}</td>
-                <td class="px-4 py-3 text-center font-mono text-slate-600">${rec.f}</td>
-                <td class="px-6 py-3 text-right">
-                    <button onclick="deleteRecord(${rec.id})" class="text-[10px] text-red-500 hover:text-red-700 hover:bg-red-50 px-2 py-1 rounded transition-colors font-bold uppercase tracking-wider">
-                        ${i18nData[lang].del_text}
-                    </button>
-                </td>
-            `;
-            tbody.appendChild(tr);
-        });
-    }
-
-    function deleteRecord(id) {
-        designRecords = designRecords.filter(rec => rec.id !== id);
-        renderHistoryTable();
-    }
-
-    // Init
-    updateStaticText();
-    toggleMethodFields();
+  refreshUnitLabels();
+  setLanguage(state.lang);
+  updatePresetChipStates();
+  recalculate();
+  renderSchedule();
+})();
 </script>
-
 </body>
 </html>

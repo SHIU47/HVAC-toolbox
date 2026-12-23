@@ -32,6 +32,14 @@ const STATION_META = {
         cityZh: "大阪 (Osaka)",
         datacenters: "Equinix OS1~OS3, MC Digital Realty KIX1~KIX3, NTT Com Osaka 5, Colt Osaka Data Centre, AWS Osaka Region"
     },
+    "JPN_KM_Kumamoto.478190_TMYx.2011-2025": {
+        cityZh: "熊本 (Kumamoto)",
+        datacenters: "台積電 JASM 熊本廠 (TSMC Fab 23 一廠/二廠), 索尼半導體熊本科技中心 (Sony Semiconductor), 東京威力科創 (TEL九州), 熊本先進半導體運算與數據中心園區"
+    },
+    "JPN_KM_Kumamoto.AP.478560_TMYx.2011-2025": {
+        cityZh: "熊本機場 (Kumamoto Airport)",
+        datacenters: "台積電 JASM 熊本園區 (TSMC Fab 23 一廠/二廠), 熊本機場航太物流資訊樞紐, 菊陽町半導體聚落"
+    },
     "KOR_SO_Seoul.WS.471080_TMYx.2011-2025": {
         cityZh: "首爾 (Seoul)",
         datacenters: "LG Uplus Pyeongchon Mega DC, SK Broadband Ilsan DC, KT Mokdong IDC, Equinix SL1/SL2, Digital Realty ICN10, AWS Seoul Region"

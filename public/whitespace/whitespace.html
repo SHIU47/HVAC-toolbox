@@ -100,7 +100,7 @@
         </header>
 
         <!-- 左側 HUD -->
-        <div id="hud-left" class="hud-left glass-panel active">
+        <div id="hud-left" class="hud-left glass-panel">
             <div class="flex justify-between items-center mb-4 pb-2 border-b border-slate-700">
                 <h2 class="text-sm font-black text-white flex items-center gap-2">
                     <i class="ph-fill ph-activity text-nv-400 text-lg"></i> 總體營運指標 (Global Metrics)
@@ -120,6 +120,10 @@
                 <div class="metric-box flex justify-between items-end border-l-2 border-red-500">
                     <span class="text-xs text-slate-400 font-bold">冷卻水回流 (Return Temp)</span>
                     <div class="text-right"><span id="hud_val_return" class="data-value text-red-400 live-val" data-base="57.0" data-var="0.4">57.0</span><span class="text-[10px] text-red-400 ml-1">°C</span></div>
+                </div>
+                <div class="metric-box">
+                    <div class="flex justify-between text-[11px] mb-1.5"><span class="text-cyan-400 font-bold">液冷 <span id="hud_split_liq" class="font-mono">-</span></span><span class="text-amber-400 font-bold">氣冷 <span id="hud_split_air" class="font-mono">-</span></span></div>
+                    <div class="w-full h-1.5 rounded-full bg-amber-500 overflow-hidden"><div id="hud_split_bar" class="h-full bg-cyan-500" style="width:90%"></div></div>
                 </div>
                 <div class="flex gap-3">
                     <div class="metric-box flex-1 text-center">
@@ -231,13 +235,13 @@
 
         <!-- Bottom Toolbar -->
         <div class="hud-bottom glass-panel">
-            <button onclick="DTC.toggleLeftHud()" class="btn-tool active " id="btn_toggle_hud"><i class="ph ph-chart-bar"></i> 營運數據</button>
+            <button onclick="DTC.toggleLeftHud()" class="btn-tool" id="btn_toggle_hud"><i class="ph ph-chart-bar"></i> 營運數據</button>
             <div class="w-px h-6 bg-slate-700 mx-1 self-center hide-on-desktop flex-shrink-0"></div>
 
             <button onclick="DTC.setCamera('overview')" class="btn-tool" id="cam_overview"><i class="ph ph-cube"></i> 全景俯瞰</button>
             <button onclick="DTC.setCamera('aisle')" class="btn-tool" id="cam_aisle"><i class="ph ph-footprints"></i> 冷通道</button>
             <button onclick="DTC.setCamera('hot_aisle')" class="btn-tool" id="cam_hot_aisle"><i class="ph ph-thermometer-hot"></i> 熱通道</button>
-            <button onclick="DTC.setCamera('rack_close')" class="btn-tool" id="cam_rack_close"><i class="ph ph-server"></i> 機櫃特寫</button>
+            <button onclick="DTC.setCamera('rack_close')" class="btn-tool" id="cam_rack_close"><i class="ph ph-hard-drives"></i> 機櫃特寫</button>
             <button onclick="DTC.setCamera('cdu_close')" class="btn-tool" id="cam_cdu_close"><i class="ph ph-drop"></i> CDU 特寫</button>
             <button onclick="DTC.setCamera('piping')" class="btn-tool" id="cam_piping"><i class="ph ph-git-branch"></i> 頂部管路</button>
             <button onclick="DTC.setCamera('fanwall_close')" class="btn-tool" id="cam_fanwall_close"><i class="ph ph-wind"></i> 風牆特寫</button>
@@ -250,7 +254,7 @@
             <button onclick="DTC.toggleExplode()" class="btn-tool" id="btn_toggle_explode"><i class="ph ph-arrows-out"></i> 爆炸拆解</button>
             <div class="w-px h-6 bg-slate-700 mx-1 self-center flex-shrink-0"></div>
 
-            <button onclick="DTC.toggleLayer('racks')" class="btn-tool active" id="btn_layer_racks"><i class="ph ph-server"></i> 機櫃</button>
+            <button onclick="DTC.toggleLayer('racks')" class="btn-tool active" id="btn_layer_racks"><i class="ph ph-hard-drives"></i> 機櫃</button>
             <button onclick="DTC.toggleLayer('containment')" class="btn-tool active" id="btn_layer_containment"><i class="ph ph-square-half"></i> 熱通道封閉</button>
             <button onclick="DTC.toggleLayer('tcs')" class="btn-tool active" id="btn_layer_tcs"><i class="ph ph-git-branch"></i> TCS管路</button>
             <button onclick="DTC.toggleLayer('fiberTray')" class="btn-tool active" id="btn_layer_fiberTray"><i class="ph ph-flow-arrow"></i> 光纖槽道</button>
@@ -260,8 +264,17 @@
         </div>
     </div>
 
-    <script src="./app.js?v=20"></script>
+    <script src="./js/ws_engine.js"></script>
+    <script src="./app.js?v=21"></script>
     <script src="./fanwall.js"></script>
+    <script src="./js/ws_kit.js"></script>
+    <script src="./js/ws_room.js"></script>
+    <script src="./js/ws_cdu.js"></script>
+    <script src="./js/ws_piping.js"></script>
+    <script src="./js/ws_power.js"></script>
+    <script src="./js/ws_rack.js"></script>
+    <script src="./js/ws_ui.js"></script>
+    <script src="./js/ws_explode.js"></script>
 
     <!-- 授權驗證 Overlay -->
     <div id="license-overlay" class="fixed inset-0 z-[999999] flex items-center justify-center bg-slate-950/90 backdrop-blur-xl hidden">

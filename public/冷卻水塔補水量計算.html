@@ -396,40 +396,102 @@
           <div class="note" id="theoryEvapNote"></div>
         </div>
         <div id="modeBBox" hidden>
-          <div class="grid">
-          <div class="field">
-            <label for="inputEvapRate">每台蒸發量 <i class="req">*</i></label>
-            <div class="iw"><input type="number" step="any" id="inputEvapRate" placeholder="設計工況" oninput="calculate()"><span class="u">t/h/台</span></div>
-            <button type="button" class="mini-btn" onclick="quickFillEvap()">由設計散熱量估算</button>
-            <div class="input-error-msg" id="err-inputEvapRate"></div>
+          <input type="hidden" id="modeBUnitMode" value="pct">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <span style="font-size:12px;font-weight:700;color:var(--ink-2);">拆解基準</span>
+            <div class="seg" style="margin-bottom:0;">
+              <button type="button" id="segModeBPct" class="on" onclick="setModeBUnit('pct')">以 % 比例估算（推薦）</button>
+              <button type="button" id="segModeBTh" onclick="setModeBUnit('th')">直接輸入 t/h/台</button>
+            </div>
           </div>
 
-          <div class="field">
-            <label for="cocValue">濃縮倍率 (COC)</label>
-            <div class="iw"><input type="number" id="cocValue" step="any"   placeholder="一般 3～6" oninput="calculate()"><span class="u">倍</span></div>
-            <div class="hint">排污量 = 蒸發 ÷ (COC − 1)</div>
-            <div class="input-error-msg" id="err-cocValue"></div>
+          <div class="grid" style="margin-bottom:12px;">
+            <div class="field full">
+              <label for="cocValue">濃縮倍率 (COC)</label>
+              <div class="iw"><input type="number" id="cocValue" step="0.1" min="1.01" value="4" placeholder="一般 3～6" oninput="calculate()"><span class="u">倍</span></div>
+              <div class="preset-tags">
+                <span class="preset-tag" onclick="setFieldVal('cocValue', 3)">3 倍</span>
+                <span class="preset-tag" onclick="setFieldVal('cocValue', 4)">4 倍（標準）</span>
+                <span class="preset-tag" onclick="setFieldVal('cocValue', 5)">5 倍</span>
+                <span class="preset-tag" onclick="setFieldVal('cocValue', 6)">6 倍（節水）</span>
+              </div>
+              <div class="hint" id="liveCocOut">排污 = 蒸發 ÷ (COC − 1)</div>
+              <div class="input-error-msg" id="err-cocValue"></div>
+            </div>
           </div>
 
-          <div class="field">
-            <label for="inputBlowdownRate">直接指定排污量</label>
-            <div class="iw"><input type="number" id="inputBlowdownRate" step="any"   placeholder="選填，會取代 COC" oninput="calculate()"><span class="u">t/h/台</span></div>
-            
-            
-          </div>
-          <div class="field">
-            <label for="inputDriftRate">每台漂水量<span class="tag-est" id="driftEstimatedTag" style="display:none">估算值</span></label>
-            <div class="iw"><input type="number" step="any" id="inputDriftRate" placeholder="未填視為 0" oninput="onDriftManualEdit()"><span class="u">t/h/台</span></div>
-            <button type="button" class="mini-btn" onclick="quickFillDrift()">用噴淋水量 × 0.005% 估算</button>
+          <div id="modeBPctBox">
+            <div class="grid">
+              <div class="field">
+                <label for="inputEvapPct">蒸發率 (E%) <i class="req">*</i></label>
+                <div class="iw"><input type="number" step="0.01" min="0" id="inputEvapPct" value="0.8" placeholder="例如 0.8" oninput="calculate()"><span class="u">%</span></div>
+                <div class="preset-tags">
+                  <span class="preset-tag" onclick="quickFillEvapPct()">依 ΔT/散熱估算</span>
+                  <span class="preset-tag" onclick="setFieldVal('inputEvapPct', 0.8)">0.8%</span>
+                  <span class="preset-tag" onclick="setFieldVal('inputEvapPct', 1.0)">1.0%</span>
+                </div>
+                <div class="hint" id="liveEvapPctOut">佔循環水量之百分比</div>
+                <div class="input-error-msg" id="err-inputEvapPct"></div>
+              </div>
+
+              <div class="field">
+                <label for="inputBlowdownPct">直接指定排污率 (B%)</label>
+                <div class="iw"><input type="number" step="0.01" min="0" id="inputBlowdownPct" placeholder="選填，會取代 COC" oninput="calculate()"><span class="u">%</span></div>
+                <div class="hint" id="liveBlowPctOut">留空則由上方 COC 自動推算</div>
+                <div class="input-error-msg" id="err-inputBlowdownPct"></div>
+              </div>
+
+              <div class="field">
+                <label for="inputDriftPct">漂水率 (D%)</label>
+                <div class="iw"><input type="number" step="0.001" min="0" id="inputDriftPct" value="0.005" placeholder="例如 0.005" oninput="calculate()"><span class="u">%</span></div>
+                <div class="preset-tags">
+                  <span class="preset-tag" onclick="setFieldVal('inputDriftPct', 0.005)">高效 0.005%</span>
+                  <span class="preset-tag" onclick="setFieldVal('inputDriftPct', 0.01)">標準 0.01%</span>
+                  <span class="preset-tag" onclick="setFieldVal('inputDriftPct', 0.05)">一般 0.05%</span>
+                </div>
+                <div class="hint" id="liveDriftPctOut">依噴淋水或循環水量估算</div>
+                <div class="input-error-msg" id="err-inputDriftPct"></div>
+              </div>
+
+              <div class="field">
+                <label for="inputOtherPct">其他損失率 (O%)</label>
+                <div class="iw"><input type="number" step="0.01" min="0" id="inputOtherPct" value="0" placeholder="0" oninput="calculate()"><span class="u">%</span></div>
+                <div class="hint" id="liveOtherPctOut">佔循環水量百分比</div>
+                <div class="input-error-msg" id="err-inputOtherPct"></div>
+              </div>
+            </div>
           </div>
 
-          <div class="field">
-            <label for="inputOtherLoss">其他損失</label>
-            <div class="iw"><input type="number" id="inputOtherLoss" step="any"  value="0" placeholder="0" oninput="calculate()"><span class="u">t/h/台</span></div>
-            
-            
+          <div id="modeBThBox" hidden>
+            <div class="grid">
+              <div class="field">
+                <label for="inputEvapRate">每台蒸發量 <i class="req">*</i></label>
+                <div class="iw"><input type="number" step="any" min="0" id="inputEvapRate" placeholder="設計工況" oninput="calculate()"><span class="u">t/h/台</span></div>
+                <button type="button" class="mini-btn" onclick="quickFillEvap()">由設計散熱量估算</button>
+                <div class="input-error-msg" id="err-inputEvapRate"></div>
+              </div>
+
+              <div class="field">
+                <label for="inputBlowdownRate">直接指定排污量</label>
+                <div class="iw"><input type="number" id="inputBlowdownRate" step="any" min="0" placeholder="選填，會取代 COC" oninput="calculate()"><span class="u">t/h/台</span></div>
+                <div class="input-error-msg" id="err-inputBlowdownRate"></div>
+              </div>
+
+              <div class="field">
+                <label for="inputDriftRate">每台漂水量<span class="tag-est" id="driftEstimatedTag" style="display:none">估算值</span></label>
+                <div class="iw"><input type="number" step="any" min="0" id="inputDriftRate" placeholder="未填視為 0" oninput="onDriftManualEdit()"><span class="u">t/h/台</span></div>
+                <button type="button" class="mini-btn" onclick="quickFillDrift()">用噴淋水量 × 0.005% 估算</button>
+                <div class="input-error-msg" id="err-inputDriftRate"></div>
+              </div>
+
+              <div class="field">
+                <label for="inputOtherLoss">其他損失</label>
+                <div class="iw"><input type="number" id="inputOtherLoss" step="any" min="0" value="0" placeholder="0" oninput="calculate()"><span class="u">t/h/台</span></div>
+                <div class="input-error-msg" id="err-inputOtherLoss"></div>
+              </div>
+            </div>
           </div>
-          </div>
+
           <div class="note" id="modeBBlowdownNote"></div>
         </div>
       </div>
@@ -935,8 +997,16 @@
         const backupTanks = n(raw.backupTanks) === null ? 0 : n(raw.backupTanks);
         const coc = n(raw.coc);
         const wbMode = raw.wbMode === 'detailed' ? 'detailed' : 'vendor';
+        const modeBUnit = raw.modeBUnit === 'th' ? 'th' : (raw.modeBUnit === 'pct' ? 'pct' : (raw.evapRateUnit !== undefined ? 'th' : 'pct'));
         const vendorMakeupRate = n(raw.vendorMakeupRate);
         const evapRateUnit = n(raw.evapRateUnit);
+        const driftRateUnit = n(raw.driftRateUnit);
+        const blowdownUnitIn = n(raw.blowdownUnitIn);
+        const otherLossUnit = n(raw.otherLossUnit);
+        const evapPct = n(raw.evapPct);
+        const driftPct = n(raw.driftPct);
+        const blowdownPct = n(raw.blowdownPct);
+        const otherPct = n(raw.otherPct);
         const designHeat = n(raw.designHeat);
 
         if (raw.designHeat !== undefined && (designHeat === null || designHeat <= 0)) {
@@ -1018,10 +1088,39 @@
             errors.push('Mode A 原廠補給水率必須大於 0');
             fieldErrors.vendorMakeupRate = '原廠補給水率必須 > 0';
           }
+        } else if (modeBUnit === 'pct') {
+          if (evapPct === null || evapPct < 0) {
+            errors.push('蒸發率 (E%) 為必要輸入且不可為負數');
+            fieldErrors.inputEvapPct = '請填入有效蒸發率 (%)';
+          }
+          if (driftPct !== null && driftPct < 0) {
+            errors.push('漂水率 (%) 不可為負數');
+            fieldErrors.inputDriftPct = '漂水率不可為負數';
+          }
+          if (blowdownPct !== null && blowdownPct < 0) {
+            errors.push('排污率 (%) 不可為負數');
+            fieldErrors.inputBlowdownPct = '排污率不可為負數';
+          }
+          if (otherPct !== null && otherPct < 0) {
+            errors.push('其他損失率 (%) 不可為負數');
+            fieldErrors.inputOtherPct = '其他損失率不可為負數';
+          }
         } else {
           if (evapRateUnit === null || evapRateUnit < 0) {
-            errors.push('Mode B 蒸發水率為必要輸入');
-            fieldErrors.inputEvapRate = '蒸發水率為必要輸入';
+            errors.push('Mode B 蒸發水率為必要輸入且不可為負數');
+            fieldErrors.inputEvapRate = '蒸發水率為必要輸入 (≥ 0)';
+          }
+          if (driftRateUnit !== null && driftRateUnit < 0) {
+            errors.push('漂水量不可為負數');
+            fieldErrors.inputDriftRate = '漂水量不可為負數';
+          }
+          if (blowdownUnitIn !== null && blowdownUnitIn < 0) {
+            errors.push('排污量不可為負數');
+            fieldErrors.inputBlowdownRate = '排污量不可為負數';
+          }
+          if (otherLossUnit !== null && otherLossUnit < 0) {
+            errors.push('其他損失不可為負數');
+            fieldErrors.inputOtherLoss = '其他損失不可為負數';
           }
         }
 
@@ -1048,13 +1147,19 @@
         const sprayFlowUnit = n(raw.sprayFlowUnit);
 
         const wbMode = raw.wbMode === 'detailed' ? 'detailed' : 'vendor';
+        const modeBUnit = raw.modeBUnit === 'th' ? 'th' : (raw.modeBUnit === 'pct' ? 'pct' : (raw.evapRateUnit !== undefined ? 'th' : 'pct'));
         const vendorMakeupRate = n(raw.vendorMakeupRate);
 
-        const evapRateUnit = n(raw.evapRateUnit);
-        const driftRateUnit = n(raw.driftRateUnit);
+        const evapRateUnitIn = n(raw.evapRateUnit);
+        const driftRateUnitIn = n(raw.driftRateUnit);
         const coc = n(raw.coc);
         const blowdownUnitIn = n(raw.blowdownUnitIn);
-        const otherLossUnit = n(raw.otherLossUnit) === null ? 0 : n(raw.otherLossUnit);
+        const otherLossUnitIn = n(raw.otherLossUnit) === null ? 0 : n(raw.otherLossUnit);
+
+        const evapPct = n(raw.evapPct);
+        const driftPct = n(raw.driftPct) === null ? 0 : n(raw.driftPct);
+        const blowdownPctIn = n(raw.blowdownPct);
+        const otherPct = n(raw.otherPct) === null ? 0 : n(raw.otherPct);
 
         const storageDays = n(raw.storageDays);
         const tankUnitCap = n(raw.tankUnitCap);
@@ -1170,14 +1275,39 @@
         }
 
         // 6. Water Balance & Cross Verification
+        let evapRateUnit = evapRateUnitIn;
+        let driftRateUnit = driftRateUnitIn;
+        let otherLossUnit = otherLossUnitIn;
         let calcBlowdownUnit = null;
         let blowdownSource = 'unspecified';
-        if (blowdownUnitIn !== null && blowdownUnitIn >= 0) {
-          calcBlowdownUnit = blowdownUnitIn;
-          blowdownSource = 'direct';
-        } else if (evapRateUnit !== null && coc !== null && coc > 1) {
-          calcBlowdownUnit = evapRateUnit / (coc - 1);
-          blowdownSource = 'coc';
+        let calcBlowdownPct = null;
+        let totalMakeupPct = null;
+
+        if (modeBUnit === 'pct') {
+          if (blowdownPctIn !== null && blowdownPctIn >= 0) {
+            calcBlowdownPct = blowdownPctIn;
+            blowdownSource = 'direct';
+          } else if (evapPct !== null && coc !== null && coc > 1) {
+            calcBlowdownPct = evapPct / (coc - 1);
+            blowdownSource = 'coc';
+          }
+          if (evapPct !== null && evapPct >= 0) {
+            totalMakeupPct = evapPct + Math.max(0, driftPct) + (calcBlowdownPct || 0) + Math.max(0, otherPct);
+          }
+          const baseFlowUnit = processVolFlowM3hUnit;
+          const driftBaseUnit = sprayProvided ? sprayFlowUnit : processVolFlowM3hUnit;
+          evapRateUnit = (baseFlowUnit !== null && evapPct !== null && evapPct >= 0) ? baseFlowUnit * (evapPct / 100) : null;
+          calcBlowdownUnit = (baseFlowUnit !== null && calcBlowdownPct !== null) ? baseFlowUnit * (calcBlowdownPct / 100) : null;
+          driftRateUnit = (driftBaseUnit !== null && driftPct >= 0) ? driftBaseUnit * (driftPct / 100) : null;
+          otherLossUnit = (baseFlowUnit !== null && otherPct >= 0) ? baseFlowUnit * (otherPct / 100) : 0;
+        } else {
+          if (blowdownUnitIn !== null && blowdownUnitIn >= 0) {
+            calcBlowdownUnit = blowdownUnitIn;
+            blowdownSource = 'direct';
+          } else if (evapRateUnit !== null && coc !== null && coc > 1) {
+            calcBlowdownUnit = evapRateUnit / (coc - 1);
+            blowdownSource = 'coc';
+          }
         }
 
         const driftProvided = driftRateUnit !== null && driftRateUnit >= 0;
@@ -1185,7 +1315,7 @@
         if (evapRateUnit !== null && evapRateUnit >= 0) {
           const dVal = driftProvided ? driftRateUnit : 0;
           const bVal = calcBlowdownUnit !== null ? calcBlowdownUnit : 0;
-          modeBMakeupUnit = evapRateUnit + dVal + bVal + otherLossUnit;
+          modeBMakeupUnit = evapRateUnit + dVal + bVal + Math.max(0, otherLossUnit || 0);
         }
         const modeBTotal = (modeBMakeupUnit !== null && numOp !== null) ? modeBMakeupUnit * numOp : null;
         // Mode A：原廠補水率為「額定容量」下的值，依設計散熱量 / 運轉容量比例換算到設計工況
@@ -1300,7 +1430,7 @@
           step3: (Tin !== null && Tout !== null && Twb !== null && deltaT > 0 && approach >= 0) ? 'complete' : 'action',
           step4: (designHeatkW > 0 && loadFactor > 0 && loadFactor <= 100 && opHours > 0 && opHours <= 24 && Cp > 0 && rho > 0) ? 'complete' : 'action',
           step5: sprayProvided ? 'complete' : 'optional',
-          step6: (wbMode === 'vendor' ? (vendorMakeupRate > 0) : (evapRateUnit >= 0)) ? 'complete' : 'action',
+          step6: (wbMode === 'vendor' ? (vendorMakeupRate > 0) : (modeBUnit === 'pct' ? (evapPct !== null && evapPct >= 0) : (evapRateUnit >= 0))) ? 'complete' : 'action',
           step7: (storageDays > 0 && tankUnitCap > 0 && backupTanks >= 0) ? 'complete' : 'action'
         };
 
@@ -1346,10 +1476,21 @@
             mode: wbMode,
             modeA: { unit: vendorMakeupRate, total: modeATotal },
             modeB: {
+              unitMode: modeBUnit,
               evapUnit: evapRateUnit, driftUnit: driftRateUnit, driftProvided,
               blowdownUnit: calcBlowdownUnit, blowdownSource,
               otherLossUnit, cocUsed: coc,
-              totalUnit: modeBMakeupUnit, total: modeBTotal
+              totalUnit: modeBMakeupUnit, total: modeBTotal,
+              pct: {
+                evapPct,
+                driftPct,
+                blowdownPct: calcBlowdownPct,
+                otherPct,
+                totalPct: totalMakeupPct,
+                driftBasis: sprayProvided ? 'spray' : 'process',
+                baseFlowUnit: processVolFlowM3hUnit,
+                driftBaseUnit: sprayProvided ? sprayFlowUnit : processVolFlowM3hUnit
+              }
             },
             crossVerification: {
               diffPercent: crossVerifyDiffPercent,
@@ -1364,7 +1505,7 @@
               status: evapCheckStatus, text: evapCheckText,
               latentFraction: LATENT_FRACTION, hfg: H_FG_KJ_PER_KG
             },
-            blowdownMissing: wbMode === 'detailed' && calcBlowdownUnit === null
+            blowdownMissing: wbMode === 'detailed' && (modeBUnit === 'pct' ? calcBlowdownPct === null : calcBlowdownUnit === null)
           },
 
           demand: {
@@ -1443,6 +1584,40 @@
       if (tag) tag.style.display = 'inline';
       calculate();
       showToastMsg('✓ 已代入快速估算 Drift (0.005% × Spray Flow)');
+    }
+
+    function setModeBUnit(mode) {
+      const el = document.getElementById('modeBUnitMode');
+      if (el) el.value = mode === 'th' ? 'th' : 'pct';
+      calculate();
+    }
+
+    function setFieldVal(id, v) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.value = String(v);
+      calculate();
+    }
+
+    function quickFillEvapPct() {
+      const r = lastResult;
+      const thUnit = r?.waterBalance?.evapCheck?.theoryUnit;
+      const baseFlow = r?.flow?.processVolFlowM3hUnit;
+      let pct = null;
+      let basisMsg = '';
+      if (thUnit && baseFlow > 0) {
+        pct = (thUnit / baseFlow) * 100;
+        basisMsg = '已依設計散熱與循環水量換算 (' + pct.toFixed(2) + '%)';
+      } else if (r?.thermal?.deltaT > 0) {
+        pct = 0.153 * r.thermal.deltaT;
+        basisMsg = '已依 ΔT = ' + fmt(r.thermal.deltaT, 1) + '°C 估算 (' + pct.toFixed(2) + '%)';
+      } else {
+        pct = 0.80;
+        basisMsg = '已帶入業界標準蒸發率 0.80%';
+      }
+      document.getElementById('inputEvapPct').value = pct.toFixed(2);
+      calculate();
+      showToastMsg('✓ ' + basisMsg);
     }
 
     function quickFillEvap() {
@@ -1549,6 +1724,7 @@
         flowModel: val('flowModel'),
 
         wbMode: val('waterBalanceMode'),
+        modeBUnit: val('modeBUnitMode') || 'pct',
         vendorMakeupRate: val('vendorMakeupRate'),
 
         evapRateUnit: val('inputEvapRate'),
@@ -1557,6 +1733,11 @@
         coc: val('cocValue'),
         blowdownUnitIn: val('inputBlowdownRate'),
         otherLossUnit: val('inputOtherLoss'),
+
+        evapPct: val('inputEvapPct'),
+        driftPct: val('inputDriftPct'),
+        blowdownPct: val('inputBlowdownPct'),
+        otherPct: val('inputOtherPct'),
 
         storageDays: val('storageDays'),
         tankUnitCap: val('tankUnitCap'),
@@ -1567,7 +1748,8 @@
     const ALL_VALIDATABLE_FIELDS = [
       'designHeat', 'capUnit', 'numOperating', 'numStandby', 'loadFactor', 'operatingHours',
       'tempEntering', 'tempLeaving', 'fluidCp', 'fluidDensity',
-      'vendorMakeupRate', 'inputEvapRate', 'cocValue',
+      'vendorMakeupRate', 'inputEvapRate', 'inputDriftRate', 'inputBlowdownRate', 'inputOtherLoss',
+      'inputEvapPct', 'inputDriftPct', 'inputBlowdownPct', 'inputOtherPct', 'cocValue',
       'storageDays', 'tankUnitCap', 'backupTanks'
     ];
 
@@ -1722,6 +1904,9 @@
       steps.push({ title: '循環水量 = Q × 3600 ÷ (ρ × Cp × ΔT)', expr: fmt(basis, 0) + ' × 3600 ÷ (' + fmt(a.density, 0) + ' × ' + fmt(a.specificHeat, 3) + ' × ' + fmt(t.deltaT, 2) + ') = ' + fmt(f.processVolFlowM3hTotal, 1) + ' m³/h' + (f.flowModel === 'constant' ? '（以運轉容量計）' : '') });
       if (wb.mode === 'vendor') {
         steps.push({ title: '尖峰補水量 = 原廠補水率 × 台數 × (Q ÷ 運轉容量)', expr: fmt(wb.modeA.unit, 2) + ' × ' + fmt(tw.numOp, 0) + ' × (' + fmt(t.designHeatkW, 0) + ' ÷ ' + fmt(tw.operatingCapkW, 0) + ') = ' + fmt(d.peakMakeupTotal, 2) + ' t/h' });
+      } else if (wb.modeB.unitMode === 'pct' && wb.modeB.pct) {
+        const p = wb.modeB.pct;
+        steps.push({ title: '尖峰補水量 = 單台流量 × (E% + B% + D% + O%) × 台數', expr: fmt(p.baseFlowUnit, 1) + ' m³/h/台 × (' + fmt(p.evapPct, 2) + '% + ' + fmt(p.blowdownPct || 0, 3) + '% + ' + fmt(p.driftPct || 0, 3) + '% + ' + fmt(p.otherPct || 0, 2) + '%) × ' + fmt(tw.numOp, 0) + ' = ' + fmt(d.peakMakeupTotal, 2) + ' t/h' });
       } else {
         steps.push({ title: '尖峰補水量 = (蒸發 + 漂水 + 排污 + 其他) × 台數', expr: '(' + fmt(wb.modeB.evapUnit, 3) + ' + ' + fmt(wb.modeB.driftUnit || 0, 4) + ' + ' + fmt(wb.modeB.blowdownUnit || 0, 3) + ' + ' + fmt(wb.modeB.otherLossUnit, 3) + ') × ' + fmt(tw.numOp, 0) + ' = ' + fmt(d.peakMakeupTotal, 2) + ' t/h' });
       }
@@ -1789,10 +1974,15 @@
 
       // 補水模式切換
       const isVendor = wb.mode === 'vendor';
+      const isPctMode = wb.modeB?.unitMode !== 'th';
       document.getElementById('modeABox').hidden = !isVendor;
       document.getElementById('modeBBox').hidden = isVendor;
       document.getElementById('segVendor').classList.toggle('on', isVendor);
       document.getElementById('segDetailed').classList.toggle('on', !isVendor);
+      if (document.getElementById('modeBPctBox')) document.getElementById('modeBPctBox').hidden = !isPctMode;
+      if (document.getElementById('modeBThBox')) document.getElementById('modeBThBox').hidden = isPctMode;
+      if (document.getElementById('segModeBPct')) document.getElementById('segModeBPct').classList.toggle('on', isPctMode);
+      if (document.getElementById('segModeBTh')) document.getElementById('segModeBTh').classList.toggle('on', !isPctMode);
 
       // ---- 結論 ----
       const checks = buildChecks(result);
@@ -1860,11 +2050,46 @@
       }
       const bdNote = document.getElementById('modeBBlowdownNote');
       if (!isVendor) {
+        const numOp = tw.numOp || 0;
+        const p = wb.modeB.pct || {};
+        const hasFlow = p.baseFlowUnit !== null && p.baseFlowUnit > 0;
+        if (isPctMode) {
+          setText('liveEvapPctOut', hasFlow && wb.modeB.evapUnit !== null
+            ? ('→ ' + fmt(wb.modeB.evapUnit, 3) + ' t/h/台（全場 ' + fmt(wb.modeB.evapUnit * numOp, 2) + ' t/h）')
+            : '待填入散熱量 Q 後換算 t/h');
+          setText('liveCocOut', p.blowdownPct !== null
+            ? ('對應排污率 B% = ' + fmt(p.blowdownPct, 3) + '%' + (wb.modeB.blowdownSource === 'direct' ? '（已被下方直接指定覆寫）' : '（= E% ÷ (COC − 1)）'))
+            : '排污 = 蒸發 ÷ (COC − 1)');
+          setText('liveBlowPctOut', wb.modeB.blowdownSource === 'direct'
+            ? (hasFlow ? ('→ ' + fmt(wb.modeB.blowdownUnit, 3) + ' t/h/台（全場 ' + fmt((wb.modeB.blowdownUnit || 0) * numOp, 2) + ' t/h）') : ('指定排污率 ' + fmt(p.blowdownPct, 3) + '%'))
+            : (p.blowdownPct !== null ? ('依 COC 推算約 ' + fmt(p.blowdownPct, 3) + '%' + (hasFlow ? (' · ' + fmt(wb.modeB.blowdownUnit, 3) + ' t/h/台') : '')) : '留空則由 COC 推算'));
+          setText('liveDriftPctOut', hasFlow && wb.modeB.driftUnit !== null
+            ? ('依' + (p.driftBasis === 'spray' ? '噴淋水量' : '循環水量') + ' → ' + fmt(wb.modeB.driftUnit, 4) + ' t/h/台')
+            : '未填噴淋水時以循環水量估算');
+          setText('liveOtherPctOut', hasFlow
+            ? ('→ ' + fmt(wb.modeB.otherLossUnit || 0, 3) + ' t/h/台')
+            : '佔循環水量百分比');
+        } else {
+          setText('liveCocOut', wb.modeB.blowdownSource === 'coc' && wb.modeB.blowdownUnit !== null
+            ? ('對應排污量 = ' + fmt(wb.modeB.blowdownUnit, 3) + ' t/h/台')
+            : '排污量 = 蒸發 ÷ (COC − 1)');
+        }
+
         if (wb.blowdownMissing) {
           bdNote.className = 'note warn'; bdNote.textContent = '尚未提供排污量：請填濃縮倍率或直接指定排污量，否則補水量會被低估。';
+        } else if (isPctMode) {
+          bdNote.className = 'note';
+          if (p.totalPct !== null) {
+            const pctStr = '蒸發 ' + fmt(p.evapPct, 2) + '% + 排污 ' + fmt(p.blowdownPct, 3) + '% + 漂水 ' + fmt(p.driftPct, 3) + '% + 其他 ' + fmt(p.otherPct, 2) + '% = <b>總補水率 ' + fmt(p.totalPct, 3) + '%</b>';
+            bdNote.innerHTML = hasFlow
+              ? pctStr + '<br>依單台流量 ' + fmt(p.baseFlowUnit, 1) + ' m³/h 換算：每台補水 <b>' + fmt(wb.modeB.totalUnit, 3) + '</b> t/h（全場 ' + fmt(numOp, 0) + ' 台共 <b>' + fmt(wb.modeB.total, 2) + '</b> t/h）'
+              : pctStr + '<br>尚未完整計算 Q／流量：目前先以 <b>% 比例</b> 估算，填入散熱量 Q 後即自動換算實際 t/h。';
+          } else {
+            bdNote.textContent = '請填入蒸發率 (E%) 以估算補水比例與流量。';
+          }
         } else {
           bdNote.className = 'note';
-          bdNote.innerHTML = '排污量 <b>' + fmt(wb.modeB.blowdownUnit, 3) + '</b> t/h' + (wb.modeB.blowdownSource === 'coc' ? '（蒸發 ÷ (濃縮倍率 − 1)）' : '（直接指定）') + '，每台補水合計 <b>' + fmt(wb.modeB.totalUnit, 3) + '</b> t/h';
+          bdNote.innerHTML = '排污量 <b>' + fmt(wb.modeB.blowdownUnit, 3) + '</b> t/h' + (wb.modeB.blowdownSource === 'coc' ? '（蒸發 ÷ (濃縮倍率 − 1)）' : '（直接指定）') + '，每台補水合計 <b>' + fmt(wb.modeB.totalUnit, 3) + '</b> t/h（全場 ' + fmt(wb.modeB.total, 2) + ' t/h）';
         }
       }
       setText('fluidSummary', document.querySelector('input[name="fluidType"]:checked').value === 'custom'
@@ -1874,8 +2099,8 @@
 
     const AUTOSAVE_KEY = 'ccct_calc_v10_inputs';
     const SAVED_FIELDS = ['conditionName', 'dataSource', 'designHeat', 'capUnit', 'numOperating', 'numStandby', 'loadFactor', 'operatingHours',
-      'tempEntering', 'tempLeaving', 'tempWetBulb', 'fluidCp', 'fluidDensity', 'flowModel', 'vendorSprayFlow', 'waterBalanceMode',
-      'vendorMakeupRate', 'inputEvapRate', 'inputDriftRate', 'cocValue', 'inputBlowdownRate', 'inputOtherLoss', 'storageDays', 'tankUnitCap', 'backupTanks'];
+      'tempEntering', 'tempLeaving', 'tempWetBulb', 'fluidCp', 'fluidDensity', 'flowModel', 'vendorSprayFlow', 'waterBalanceMode', 'modeBUnitMode',
+      'vendorMakeupRate', 'inputEvapPct', 'inputDriftPct', 'inputBlowdownPct', 'inputOtherPct', 'inputEvapRate', 'inputDriftRate', 'cocValue', 'inputBlowdownRate', 'inputOtherLoss', 'storageDays', 'tankUnitCap', 'backupTanks'];
     let restoring = false;
 
     function saveInputs() {
@@ -1941,13 +2166,19 @@
       document.getElementById('fluidDensity').value = '1000';
 
       document.getElementById('waterBalanceMode').value = 'vendor';
+      document.getElementById('modeBUnitMode').value = 'pct';
       document.getElementById('vendorMakeupRate').value = '2.2';
+
+      document.getElementById('inputEvapPct').value = '0.8';
+      document.getElementById('inputDriftPct').value = '0.005';
+      document.getElementById('inputBlowdownPct').value = '';
+      document.getElementById('inputOtherPct').value = '0';
 
       document.getElementById('inputEvapRate').value = '';
       document.getElementById('inputDriftRate').value = '';
       driftIsEstimated = false;
       document.getElementById('driftEstimatedTag').style.display = 'none';
-      document.getElementById('cocValue').value = '';
+      document.getElementById('cocValue').value = '4';
       document.getElementById('inputBlowdownRate').value = '';
       document.getElementById('inputOtherLoss').value = '0';
 
@@ -1982,12 +2213,17 @@
       document.getElementById('fluidDensity').value = '1000';
 
       document.getElementById('waterBalanceMode').value = 'vendor';
+      document.getElementById('modeBUnitMode').value = 'pct';
       document.getElementById('vendorMakeupRate').value = '';
+      document.getElementById('inputEvapPct').value = '0.8';
+      document.getElementById('inputDriftPct').value = '0.005';
+      document.getElementById('inputBlowdownPct').value = '';
+      document.getElementById('inputOtherPct').value = '0';
       document.getElementById('inputEvapRate').value = '';
       document.getElementById('inputDriftRate').value = '';
       driftIsEstimated = false;
       document.getElementById('driftEstimatedTag').style.display = 'none';
-      document.getElementById('cocValue').value = '';
+      document.getElementById('cocValue').value = '4';
       document.getElementById('inputBlowdownRate').value = '';
       document.getElementById('inputOtherLoss').value = '0';
 
@@ -2051,7 +2287,7 @@
         ['Evaporation Rate (Ton/hr/tower) [Mode B]', wb.modeB.evapUnit, 'INPUT'],
         ['Drift Rate (Ton/hr/tower) [Mode B]', wb.modeB.driftUnit, 'INPUT'],
         ['COC - Cycles of Concentration [Mode B]', wb.modeB.cocUsed, 'INPUT'],
-        ['Blowdown Direct Input (Ton/hr/tower) [Mode B]', raw.blowdownUnitIn === '' ? null : Number(raw.blowdownUnitIn), 'INPUT'],
+        ['Blowdown Direct Input (Ton/hr/tower) [Mode B]', wb.modeB.blowdownSource === 'direct' ? wb.modeB.blowdownUnit : null, 'INPUT'],
         ['Other Loss (Ton/hr/tower) [Mode B]', wb.modeB.otherLossUnit, 'INPUT'],
         ['Vendor Spray Flow (m3/hr/tower)', f.sprayFlowUnit, 'INPUT'],
         ['Storage Days (days)', Number(raw.storageDays), 'INPUT'],
