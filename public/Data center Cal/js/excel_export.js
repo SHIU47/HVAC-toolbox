@@ -185,6 +185,10 @@
             const pods = (state.corePods || []).filter(p => p.enabled !== false);
             const plants = (state.coolingPlants || []).filter(p => !p.isEmpty && Array.isArray(p.memberIds) && p.memberIds.length > 0);
             const lossPct = Number(state.facilityElectricalLossPct ?? 0);
+            // V9 Phase 2：熱進入氣冷區的損耗比例、固定輔助負載
+            const lossTot = (typeof appStore.facilityLossTotals === 'function') ? appStore.facilityLossTotals() : { totalPct: lossPct, heatPct: lossPct, auxKw: 0 };
+            const lossHeatPct = Number(lossTot.heatPct ?? lossPct);
+            const auxKwTot = Number(lossTot.auxKw || 0);
             const itKwTotal = Number(overall.totalItKw || 0);
             const designCond = (typeof appStore.designConditions === 'function') ? (appStore.designConditions() || {}) : {};
             const Areg = (typeof window !== 'undefined' && typeof window.A === 'function') ? window.A : (typeof A === 'function' ? A : null);
@@ -213,7 +217,7 @@
                 const crah = Number(h.crahFanKw || 0);
                 const hr = Number(h.heatRejKw || 0);
                 const ch = Number(h.chillerKw || 0);
-                const loss = it * lossPct / 100;
+                const loss = it * lossPct / 100 + auxKwTot;
                 const cool = cdu + crah + hr + ch;
                 const tot = it + loss + cool;
                 return {
@@ -388,7 +392,8 @@
                 verify: L('9.驗證檢核', '9.Verification Checks'),
                 hottest: L('10.附錄-最熱日24h明細', '10.Appx-Hottest Day 24h'),
                 hourly: L('11.附錄-8760逐時資料', '11.Appx-8760h Hourly Data'),
-                scen: L('12.方案比較', '12.Scenario Comparison')
+                scen: L('12.方案比較', '12.Scenario Comparison'),
+                equip: L('13.設備規格表', '13.Equipment Schedule')
             };
             const qn = (name) => `'${name.replace(/'/g, "''")}'`;
             const X = (key, addr) => `${qn(SN[key])}!${addr}`;
@@ -463,7 +468,16 @@
                 };
                 const pk = designCond.peakDb || {};
                 REF.loss = X('basis', abs(3, kv(L('配電損耗率', 'Electrical loss ratio'), lossPct, 'input', '%',
-                    L('變壓器、UPS、PDU 與輔助負載損耗；以「IT 功率 × 此比例」計入全廠用電，其熱量計入氣冷系統負載。', 'Transformer, UPS, PDU and auxiliary losses; counted as IT power × this ratio, with the heat added to the air-side cooling load.'), FMT.d2)));
+                    L('變壓器、UPS、PDU 等電力轉換與配電損耗；以「IT 功率 × 此比例」計入全廠用電，其熱量計入氣冷系統負載（照明等輔助負載另列）。', 'Transformer, UPS, PDU and distribution losses; counted as IT power × this ratio, with the heat added to the air-side cooling load (lighting and other auxiliary loads are listed separately).'), FMT.d2)));
+                REF.aux = X('basis', abs(3, kv(L('固定輔助負載', 'Fixed auxiliary load'), auxKwTot, 'input', 'kW',
+                    L('照明、辦公／支援空調、MAU／除濕、其他輔助用電合計；全年定值，計入配電損耗類別，熱量不計入資料中心冷卻負載。', 'Lighting, office/support HVAC, MAU/dehumidification and other auxiliary loads; constant all year, booked under losses; heat not added to the data hall cooling load.'), FMT.d1)));
+                REF.lossHeat = X('basis', abs(3, kv(L('熱進入氣冷區的損耗率', 'Loss ratio with heat to air side'), lossHeatPct, 'input', '%',
+                    L('配電損耗分項中，勾選「熱進入氣冷區」的比例合計。', 'Sum of loss items flagged as heat entering the air-cooled space.'), FMT.d2)));
+                // V9 Phase 4：合格判定（容量不足、熱平衡、選型檢核）
+                const compX = overall.compliance || { status: 'pass', sizingFailures: [], deficitHours: 0 };
+                kv(L('合格判定', 'Compliance'), compX.status === 'fail' ? L('不合格', 'NOT COMPLIANT') : (compX.status === 'warn' ? L('選型檢核未通過', 'Sizing checks failed') : L('合格', 'Compliant')), 'input', '-',
+                    L(`容量不足 ${compX.deficitHours || 0} h；熱平衡${compX.thermalBalanced === false ? '未閉合' : '閉合'}；選型不合格 ${(compX.sizingFailures || []).length} 項。不合格時 PUE 可能被低估。`,
+                      `Capacity deficit ${compX.deficitHours || 0} h; thermal balance ${compX.thermalBalanced === false ? 'open' : 'closed'}; ${(compX.sizingFailures || []).length} sizing item(s) failed. PUE may be underestimated if not compliant.`));
                 kv(L('IT 負載率', 'IT load factor'), 1, 'input', '-', L('全年 8,760 小時以設計滿載定值計算（未套用負載變動曲線）。', 'Constant design full load for all 8,760 hours (no load profile applied).'), FMT.pct1);
                 REF.hours = X('basis', abs(3, kv(L('模擬時數', 'Simulated hours'), F(`COUNT(${hR('A')})`, 8760), 'link', 'h', L('= 逐時資料筆數', '= number of hourly records'), FMT.int)));
                 kv(L('氣象資料', 'Weather data'), site.stationId || site.stationName || stationLabel, 'input', '-',
@@ -471,8 +485,8 @@
                 REF.designDb = X('basis', abs(3, kv(L('設計乾球溫度', 'Design dry-bulb'), Number(designCond.designDb ?? 0), 'input', '°C', enText(designCond.designBasis || ''), FMT.temp)));
                 REF.designWb = X('basis', abs(3, kv(L('設計濕球溫度', 'Design wet-bulb'), Number(designCond.designWb ?? 0), 'input', '°C', enText(designCond.designBasis || ''), FMT.temp)));
                 REF.peakDb = X('basis', abs(3, kv(L('極端尖峰乾球', 'Extreme peak dry-bulb'), Number(pk.value ?? designCond.maxDb ?? 0), 'input', '°C', enText(pk.basis || ''), FMT.temp)));
-                REF.cpWater = X('basis', abs(3, kv(L('水比熱', 'Water specific heat'), 4.186, 'input', 'kJ/(kg·K)', L('水力計算用；密度取 1 kg/L', 'Used in hydraulic calculations; density taken as 1 kg/L'), FMT.d4)));
-                REF.cpGlycol = X('basis', abs(3, kv(L('排熱迴路溶液比熱', 'Rejection loop fluid specific heat'), Aval('glycol_cp_kj_kgk', 3.9), 'input', 'kJ/(kg·K)', L('乾冷器 / 閉式塔排熱迴路', 'Dry cooler / closed-tower rejection loops'), FMT.d4)));
+                REF.cpWater = X('basis', abs(3, kv(L('水比熱', 'Water specific heat'), 4.186, 'input', 'kJ/(kg·K)', L('水力計算用。泵電功率只與質量流量有關，與密度無關；體積流量與管內流速以 998 kg/m³ 換算', 'Used in hydraulic calculations. Pump power depends on mass flow only; volume flow and pipe velocity use 998 kg/m³'), FMT.d4)));
+                REF.cpGlycol = X('basis', abs(3, kv(L('乙二醇溶液比熱（備用）', 'Glycol solution specific heat (if selected)'), Aval('glycol_cp_kj_kgk', 3.9), 'input', 'kJ/(kg·K)', ((state.siteCooling?.liquid?.outdoorFluid || 'water') === 'glycol') ? L('室外排熱迴路選「乙二醇」：使用中', 'Outdoor loop fluid = glycol: in use') : L('本案室外排熱迴路為水，未使用', 'Outdoor loop is water in this project: not used'), FMT.d4)));
                 REF.g = X('basis', abs(3, kv(L('重力加速度', 'Gravitational acceleration'), 9.80665, 'input', 'm/s²', '', FMT.d4)));
 
                 r++;
@@ -494,7 +508,9 @@
                 r = header(ws, r, [L('參數代碼', 'Key'), L('說明', 'Description'), L('目前值', 'Current'), L('單位', 'Unit'), L('預設值', 'Default'), L('狀態', 'Status'), L('依據 / 參考', 'Basis / Reference')]);
                 const defaultAssump = (typeof ASSUMPTIONS !== 'undefined') ? ASSUMPTIONS : ((typeof window !== 'undefined' && window.ASSUMPTIONS) ? window.ASSUMPTIONS : {});
                 const overrides = state.assumptions_override || {};
-                Object.keys(defaultAssump).forEach((k, idx) => {
+                // V12.1 E4：與網頁計算書附錄 A 一致，只列本次計算用到的假設（專案覆寫值一律列出）
+                const usedSet = (typeof A === 'function' && A._used && A._used.size) ? A._used : null;
+                Object.keys(defaultAssump).filter(k => !usedSet || usedSet.has(k) || overrides[k] != null).forEach((k, idx) => {
                     const def = defaultAssump[k] || {};
                     const isOv = overrides[k] !== undefined && overrides[k] !== null;
                     const label = (EN && def.label_en) ? def.label_en : (def.label || k);
@@ -542,7 +558,7 @@
                     const r = HR0 + i;
                     ws.getRow(r).values = [
                         i + 1, x.m, x.d, x.hh, x.db, x.wb, x.lm, x.am, x.it, x.cdu, x.crah, x.hr, x.ch,
-                        F(`I${r}*${lossRef}/100`, x.loss),
+                        F(`I${r}*${lossRef}/100+${REF.aux}`, x.loss),
                         F(`SUM(J${r}:M${r})`, x.cool),
                         F(`I${r}+N${r}+O${r}`, x.tot),
                         F(`IF(I${r}>0,P${r}/I${r},0)`, x.pue),
@@ -648,8 +664,8 @@
                 REF.liqKw = X('it', abs(10, sumRow(L('液冷熱負載', 'Liquid heat load'), L('= Σ IT × 液冷 %', '= Σ IT × liquid %'), F(`K${totRow}`, totLiq), FMT.d1, 'kW')));
                 sumRow(L('氣冷熱負載（IT）', 'Air heat load (IT)'), L('= Σ IT × 氣冷 %', '= Σ IT × air %'), F(`L${totRow}`, totIt - totLiq), FMT.d1, 'kW');
                 sumRow(L('液冷比例', 'Liquid share'), L('= 液冷熱 ÷ IT', '= liquid ÷ IT'), F(`IF(J${totRow}>0,K${totRow}/J${totRow},0)`, totIt > 0 ? totLiq / totIt : 0), FMT.pct1, '-');
-                const lossRow = sumRow(L('配電損耗（熱量計入氣冷負載）', 'Electrical loss (heat added to air load)'), L('= IT × 配電損耗率', '= IT × loss ratio'), F(`J${totRow}*${REF.loss}/100`, totIt * lossPct / 100), FMT.d1, 'kW');
-                sumRow(L('需排除總熱量', 'Total heat to remove'), L('= IT + 配電損耗', '= IT + loss'), F(`J${totRow}+J${lossRow}`, totIt * (1 + lossPct / 100)), FMT.d1, 'kW');
+                const lossRow = sumRow(L('配電損耗（熱量計入氣冷負載）', 'Electrical loss (heat added to air load)'), L('= IT × 熱進入氣冷區的損耗率', '= IT × loss ratio (heat to air)'), F(`J${totRow}*${REF.lossHeat}/100`, totIt * lossHeatPct / 100), FMT.d1, 'kW');
+                sumRow(L('需排除總熱量', 'Total heat to remove'), L('= IT + 配電損耗（熱進入氣冷區）', '= IT + loss (heat to air)'), F(`J${totRow}+J${lossRow}`, totIt * (1 + lossHeatPct / 100)), FMT.d1, 'kW');
                 r = note(ws, r + 1, 12, L('「列別」欄：1 = 設備列、0 = 小計列；全廠合計以 SUMIF 只加總設備列，避免小計重複計入。',
                     '"Row" column: 1 = equipment row, 0 = subtotal row; the facility total uses SUMIF over equipment rows only to avoid double counting subtotals.'));
                 ws.views = [{ state: 'frozen', ySplit: 6, showGridLines: false }];
@@ -732,8 +748,8 @@
                 const ppueIncl = (ANN.it + ANN.cool) / ANN.it;
                 const ppueExcl = (ANN.it + ANN.crah + ANN.hr + ANN.ch) / ANN.it;
                 kpi('pue', L('年度 PUE', 'Annual PUE'), F(`IF(${B('it')}>0,${B('tot')}/${B('it')},0)`, pue), FMT.pue, '-', L('= 全廠合計 ÷ IT', '= facility total ÷ IT'), overall.annualPue);
-                kpi('ppueIncl', L('冷卻 pPUE（含泵）', 'Cooling pPUE (incl. pumps)'), F(`IF(${B('it')}>0,(${B('it')}+${B('cool')})/${B('it')},0)`, ppueIncl), FMT.pue, '-', L('= (IT + 冷卻小計) ÷ IT', '= (IT + cooling) ÷ IT'), null);
-                kpi('ppueExcl', L('冷卻 pPUE（不含泵，儀表板定義）', 'Cooling pPUE (excl. pumps, dashboard)'), F(`IF(${B('it')}>0,(${B('it')}+${B('crah')}+${B('hr')}+${B('ch')})/${B('it')},0)`, ppueExcl), FMT.pue, '-', L('= (IT + CRAH + 排熱 + 冰機) ÷ IT', '= (IT + CRAH + heat rej. + chillers) ÷ IT'), overall.annualP_Pue);
+                kpi('ppueIncl', L('冷卻 pPUE（含泵）', 'Cooling pPUE (incl. pumps)'), F(`IF(${B('it')}>0,(${B('it')}+${B('cool')})/${B('it')},0)`, ppueIncl), FMT.pue, '-', L('= (IT + 冷卻小計) ÷ IT', '= (IT + cooling) ÷ IT'), (typeof overall.annualCoolingPpue === 'number') ? overall.annualCoolingPpue : null);   // V12.1 E5
+                kpi('ppueExcl', L('冷卻 pPUE（不含泵，僅供對照）', 'Cooling pPUE (excl. pumps, reference only)'), F(`IF(${B('it')}>0,(${B('it')}+${B('crah')}+${B('hr')}+${B('ch')})/${B('it')},0)`, ppueExcl), FMT.pue, '-', L('= (IT + CRAH + 排熱 + 冰機) ÷ IT', '= (IT + CRAH + heat rej. + chillers) ÷ IT'), overall.annualP_Pue);
                 kpi('clf', L('冷卻負載係數 CLF', 'Cooling load factor CLF'), F(`IF(${B('it')}>0,${B('cool')}/${B('it')},0)`, ANN.cool / ANN.it), FMT.d4, '-', L('= 冷卻小計 ÷ IT', '= cooling ÷ IT'), null);
                 kpi('elf', L('配電損耗係數 ELF', 'Electrical loss factor ELF'), F(`IF(${B('it')}>0,${B('loss')}/${B('it')},0)`, ANN.loss / ANN.it), FMT.d4, '-', L('= 配電損耗 ÷ IT', '= loss ÷ IT'), null);
                 kpi('water', L('年耗水量', 'Annual water use'), F(`SUM(${hR('R')})`, ANN.water), FMT.int, 'm³', L('= Σ 逐時 R 欄', '= Σ hourly column R'), Number(overall.annualWaterM3 ?? 0), FMT.signed);
@@ -1114,8 +1130,9 @@
                         const factor = p.q_kw / load;
                         const isGly = Math.abs(p.cp - cpG) < 1e-9;
                         const dn = parseInt(String(p.pipe_dn || '').replace(/\D/g, ''), 10) || 0;
-                        const flow = p.q_kw * 60 / (p.cp * p.dt_c);
-                        const vel = dn > 0 ? flow / 60000 / (Math.PI * (dn / 1000) ** 2 / 4) : 0;
+                        const flow = p.q_kw * 60 / (p.cp * p.dt_c);   // 以 ρ = 1 kg/L 表示的流量（功率公式用；與密度無關）
+                        const nPar = Math.max(1, p.pipe_parallel || 1);
+                        const vel = dn > 0 ? flow / 60000 / nPar / (Math.PI * (dn / 1000) ** 2 / 4) : 0;
                         const kw = flow * p.head_m * g / (60000 * p.eta_pump * p.eta_motor);
                         const item = (s.sys.sizing || []).find(it => it.key === p.key);
                         const cat = item ? (item.catalog || []).find(c => c.model === item.selectedModel) : null;
@@ -1134,7 +1151,7 @@
                         put(ws, r, 6, sameDt ? F(`MAX(1,H${info.row})`, loopDt) : p.dt_c, sameDt ? 'formula' : 'input', FMT.temp);
                         put(ws, r, 7, F(`IF(E${r}*F${r}>0,C${r}*D${r}*60/(E${r}*F${r}),0)`, flow), 'formula', FMT.int);
                         put(ws, r, 8, dn, 'input', '0');
-                        put(ws, r, 9, F(`IF(H${r}>0,G${r}/60000/(PI()*(H${r}/1000)^2/4),0)`, vel), 'formula', FMT.d2);
+                        put(ws, r, 9, F(`IF(H${r}>0,G${r}/60000/${nPar}/(PI()*(H${r}/1000)^2/4),0)`, vel), 'formula', FMT.d2);
                         put(ws, r, 10, p.head_m, 'input', FMT.d1);
                         put(ws, r, 11, p.eta_pump, 'input', FMT.pue);
                         put(ws, r, 12, p.eta_motor, 'input', FMT.pue);
@@ -1160,8 +1177,8 @@
                     })();
                 }
                 REF._sizingFails += pumpSelFails;
-                r = note(ws, r, NC, L('流量 = 迴路熱負載 × 負載係數 × 60 ÷ (比熱 × ΔT)（密度 1 kg/L）；負載係數：排熱側泵含冰機壓縮機熱、冷卻水泵 = 1 + 1/COP、Trim 冰水泵 = 尖峰冰機負擔比例。泵電功率 = 流量 × 揚程 × g ÷ (60000 × 泵效率 × 馬達效率)。選型判定：運轉台數 × 型錄流量 ≥ 需求流量，且型錄揚程 ≥ 需求揚程（型錄無流量 / 揚程資料者不判定）。共用機房成員單元的泵由機房統一計算，不重複列出。',
-                    'Flow = loop heat × load factor × 60 ÷ (cp × ΔT) (density 1 kg/L). Load factor: heat-rejection pump includes chiller compressor heat; condenser pump = 1 + 1/COP; trim CHW pump = peak chiller share. Pump power = flow × head × g ÷ (60000 × pump η × motor η). Selection: running units × catalog flow ≥ required flow and catalog head ≥ required head (not judged when catalog flow / head data are missing). Pumps of shared-plant members are calculated once at the plant.'));
+                r = note(ws, r, NC, L('流量 = 迴路熱負載 × 負載係數 × 60 ÷ (比熱 × ΔT)（以 1 kg/L 表示，泵電功率與密度無關）；負載係數：氣冷迴路冰水泵含 CRAH 風扇熱、排熱側泵含冰機壓縮機熱、冷卻水泵 = 1 + 1/COP、Trim 冰水泵 = 尖峰冰機負擔比例。泵電功率 = 流量 × 揚程 × g ÷ (60000 × 泵效率 × 馬達效率)。選型判定：運轉台數 × 型錄流量 ≥ 需求流量，且型錄揚程 ≥ 需求揚程（型錄無流量 / 揚程資料者不判定）。共用機房成員單元的泵由機房統一計算，不重複列出。',
+                    'Flow = loop heat × load factor × 60 ÷ (cp × ΔT) (density 1 kg/L). Load factor: air-loop CHW pumps include CRAH fan heat; heat-rejection pump includes chiller compressor heat; condenser pump = 1 + 1/COP; trim CHW pump = peak chiller share. Pump power = flow × head × g ÷ (60000 × pump η × motor η). Selection: running units × catalog flow ≥ required flow and catalog head ≥ required head (not judged when catalog flow / head data are missing). Pumps of shared-plant members are calculated once at the plant.'));
                 ws.views = [{ showGridLines: false }];
             }
 
@@ -1359,7 +1376,7 @@
                     F(REF.deficitHours, Number(overall.capacityDeficitHours || 0)), Number(overall.capacityDeficitHours || 0), 0, FMT.int);
                 const tl = overall.thermalLedger || {};
                 const imb = Math.abs(Number(tl.imbalance_kwh || 0)) / 1000;
-                design(L('熱量平衡差', 'Heat balance gap'), L('|Σ(IT + 損耗) − Σ 已排除熱量|，容量不足時不為 0', '|Σ(IT + loss) − Σ heat removed|; non-zero when capacity is short'),
+                design(L('熱量平衡差', 'Heat balance gap'), L('|Σ(IT + 損耗 + CRAH 風扇熱) − Σ 已排除熱量|，容量不足時不為 0', '|Σ(IT + loss + CRAH fan heat) − Σ heat removed|; non-zero when capacity is short'),
                     imb, imb, Math.max(0.001, Math.abs(Number(tl.total_heat_generated_kwh || 0)) / 1000 * 1e-6), FMT.d1);
                 design(L('冰機超出運轉範圍時數', 'Chiller out-of-envelope hours'), L('冷凝進水溫超過冰機型錄上限的小時數', 'Hours with condenser inlet above the chiller limit'),
                     F(REF.envelopeHours, Number(overall.chillerEnvelopeHours || 0)), Number(overall.chillerEnvelopeHours || 0), 0, FMT.int);
@@ -1521,7 +1538,8 @@
                     ['peak', L('尖峰 PUE 時刻、尖峰需量、容量檢核', 'Peak-PUE hour, peak demand, capacity check')],
                     ['verify', L('Excel 重算 vs 計算引擎的逐項比對', 'Item-by-item Excel vs engine comparison')],
                     ['hottest', L('最熱日 24 小時明細', 'Hottest day, hour by hour')],
-                    ['hourly', L('8,760 小時原始逐時資料（所有彙總的來源）', '8,760-hour source data for every total')]
+                    ['hourly', L('8,760 小時原始逐時資料（所有彙總的來源）', '8,760-hour source data for every total')],
+                    ['equip', L('設備規格與數量統整、冷卻設備電力需求', 'Equipment schedule, quantities and cooling electrical demand')]
                 ];
                 contents.forEach(([k, desc]) => {
                     for (let c = 2; c <= NC; c++) put(ws, r, c, null);
@@ -1553,8 +1571,8 @@
                 r = section(ws, r, NC, L('模型假設與限制', 'Modelling Assumptions and Limitations'));
                 const limits = [
                     L('IT 負載全年以設計滿載定值計算，未套用負載變動曲線；部分負載運轉時實際 PUE 通常較高。', 'IT load is held at design full load all year; no load profile is applied. Real PUE at part load is usually higher.'),
-                    L('CRAH / 風牆風扇與 CDU 泵的發熱未回加到冷卻負載。', 'Heat from CRAH / fanwall fans and CDU pumps is not added back to the cooling load.'),
-                    L(`CDU 容量依型錄標稱值計算（目前降額率 ${Aval('cdu_derate_pct_per_c', 0)} %/°C）；乾冷器容量不隨外氣溫度降額。`, `CDU capacity uses the catalog rating (current derate ${Aval('cdu_derate_pct_per_c', 0)} %/°C); dry cooler capacity is not derated with ambient temperature.`),
+                    L('CRAH／風牆風扇的發熱已計入冰水負載（逐時模擬與冰機選型皆同）；CDU 與水泵的泵熱未計入。', 'CRAH / fan-wall fan heat is included in the chilled-water load (both hourly simulation and chiller sizing); pump heat from CDUs and pumps is not included.'),
+                    L(`CDU 容量依型錄標稱值計算（目前降額率 ${Aval('cdu_derate_pct_per_c', 0)} %/°C）。`, `CDU capacity uses the catalog rating (current derate ${Aval('cdu_derate_pct_per_c', 0)} %/°C).`),
                     L('冰機、冷卻塔等設備性能採 AHRI 通用曲線或型錄單點值，非廠商逐點認證數據。', 'Chiller and tower performance uses generic AHRI curves or single catalog points, not certified vendor performance maps.'),
                     L('本計算書供設計階段能效評估，非 PUE 實測或認證文件。', 'This report is a design-stage energy assessment, not a measured or certified PUE.')
                 ];
@@ -1585,7 +1603,7 @@
                 const ws = mk('scen', 'FF4F46E5', [22, 12, 30, 11, 11, 11, 11, 11, 14, 13, 12, 12, 12, 12, 12, 10, 10, 10, 12, 26]);
                 let r = titleBlock(ws, 20, L('冷卻設計方案比較', 'Cooling Design Scenario Comparison'));
                 r = header(ws, r, [_t('scen.thName', {}, '方案名稱'), L('狀態', 'Status'), _t('scen.thCoolingConfig', {}, '冷卻架構與分組'), _t('scen.thAnnualPue', {}, '年 PUE'), 'Δ PUE',
-                    'pPUE', _t('scen.thPeakPue', {}, '尖峰 PUE'), 'WUE', _t('scen.thTotalPower', {}, '年總耗電 (MWh)'), 'Δ MWh',
+                    L('冷卻 pPUE（含泵）', 'Cooling pPUE (incl. pumps)'), _t('scen.thPeakPue', {}, '尖峰 PUE'), 'WUE', _t('scen.thTotalPower', {}, '年總耗電 (MWh)'), 'Δ MWh',
                     _t('scen.thChillerMwh', {}, '冰機 (MWh)'), _t('scen.thHeatRejMwh', {}, '排熱 (MWh)'), _t('scen.thPumpMwh', {}, '泵+CDU (MWh)'), _t('scen.thCrahMwh', {}, 'CRAH (MWh)'), _t('scen.thLossMwh', {}, '電損 (MWh)'),
                     L('冰機台數', 'Chillers'), L('排熱台數', 'Heat rej. units'), L('水泵台數', 'Pumps'), _t('scen.thDeficitHours', {}, '容量不足 (h)'), _t('scen.scenarioNote', {}, '備註說明')]);
                 const base = r;
@@ -1595,7 +1613,8 @@
                     const b = summ?.breakdownMwh || {};
                     const isActive = scen.id === state.activeScenarioId;
                     const cfg = (typeof appStore.getCoolingConfigSummary === 'function') ? appStore.getCoolingConfigSummary(scen) : (summ?.coolingConfigSummary || '');
-                    const vals = [summ?.annualPue ?? 0, summ?.annualP_Pue ?? 0, summ?.peakPue ?? 0, summ?.annualWue ?? 0, summ?.annualTotalMwh ?? 0];
+                    // V12 E7：方案比較改用含泵的冷卻 pPUE（與儀表板一致）
+                    const vals = [summ?.annualPue ?? 0, summ?.annualCoolingPpue ?? summ?.annualP_Pue ?? 0, summ?.peakPue ?? 0, summ?.annualWue ?? 0, summ?.annualTotalMwh ?? 0];
                     put(ws, r, 1, scen.name || '', 'bold');
                     put(ws, r, 2, isActive ? _t('scen.activeBadge', {}, '當前方案') : (idx === 0 ? _t('scen.baseline', {}, '基準') : ''), 'muted', undefined, { align: 'center' });
                     put(ws, r, 3, enText(cfg), 'text', undefined, { wrap: true });
@@ -1615,6 +1634,112 @@
                 note(ws, r + 1, 20, L('方案數值為儲存方案時的計算結果快照；「容量不足」大於 0 的方案，其 PUE 偏低，不宜直接比較。',
                     'Scenario values are snapshots taken when each scenario was saved; scenarios with capacity-deficit hours have an understated PUE and should not be compared directly.'));
                 ws.views = [{ state: 'frozen', ySplit: 4, xSplit: 1, showGridLines: false }];
+            }
+
+            // ═════════════════════════════════════════════════════════
+            // 13. 設備規格表（V10 Phase 6）
+            // ═════════════════════════════════════════════════════════
+            const ESmod = (typeof window !== 'undefined' && window.EquipmentSchedule) ? window.EquipmentSchedule
+                : (typeof EquipmentSchedule !== 'undefined' ? EquipmentSchedule : null);
+            if (ESmod) {
+                const eq = ESmod.build(state);
+                const NCE = 12;
+                const ws = mk('equip', 'FF0E7490', [30, 34, 16, 12, 12, 9, 9, 9, 14, 14, 40, 22]);
+                let r = titleBlock(ws, NCE, L('設備規格與數量統整', 'Equipment Schedule and Quantities'));
+                const srcTxt = (x) => x.verified === true ? L('已驗證', 'Verified')
+                    : (x.source ? L('⚠ 有出處，未驗證', '⚠ Source, unverified') : L('⚠ 無出處', '⚠ No source'));
+                const basisTxt = (x) => x.unitPowerBasis === 'cap/cop' ? L('容量÷COP', 'cap ÷ COP') : x.unitPowerBasis === 'catalog+spray' ? L('型錄（風扇＋噴淋泵）', 'catalogue (fan + spray pump)') : (x.unitPowerBasis === 'motor' ? L('馬達額定', 'motor rated') : (x.unitPowerBasis ? L('型錄', 'catalogue') : '—'));
+                const firstRows = {};
+                const block = (cat, title) => {
+                    const list = eq.rows.filter(x => x.category === cat);
+                    r = section(ws, r, NCE, title);
+                    r = header(ws, r, [L('設備', 'Equipment'), L('型號', 'Model'), L('廠商', 'Vendor'), L('單機容量 kW', 'Unit cap. kW'), L('單機耗電 kW', 'Unit power kW'),
+                        L('總台數', 'Total qty'), L('運轉', 'Running'), L('備用', 'Standby'), L('總裝置容量 kW', 'Installed cap. kW'), L('連接負載 kW', 'Connected kW'), L('使用位置', 'Location'), L('出處／耗電依據', 'Source / power basis')]);
+                    const r0 = r;
+                    list.forEach(x => {
+                        put(ws, r, 1, enText(x.label), 'text', undefined, { wrap: true });
+                        put(ws, r, 2, enText(x.model), 'bold', undefined, { wrap: true });
+                        put(ws, r, 3, enText(x.vendor || '—'));
+                        put(ws, r, 4, Number(x.unitCapKw || 0), 'input', FMT.d1);
+                        put(ws, r, 5, x.unitPowerKw != null ? Number(x.unitPowerKw) : NA_TXT, x.unitPowerKw != null ? 'input' : 'muted', FMT.d1);
+                        put(ws, r, 6, x.qtyTotal, 'input', FMT.int);
+                        put(ws, r, 7, x.qtyRunning, 'input', FMT.int);
+                        put(ws, r, 8, F(`F${r}-G${r}`, x.qtyStandby), 'formula', FMT.int);
+                        put(ws, r, 9, F(`D${r}*F${r}`, x.installedCapKw), 'formula', FMT.int);
+                        put(ws, r, 10, x.unitPowerKw != null ? F(`E${r}*F${r}`, x.connectedKw) : NA_TXT, x.unitPowerKw != null ? 'formula' : 'muted', FMT.int);
+                        put(ws, r, 11, enText(x.locations.map(l => `${l.name} ×${l.qty}`).join('; ')), 'text', undefined, { wrap: true });
+                        put(ws, r, 12, `${srcTxt(x)} / ${basisTxt(x)}`, 'muted', undefined, { wrap: true });
+                        ws.getRow(r).height = Math.max(30, Math.ceil(x.locations.length / 2) * 15);
+                        r++;
+                    });
+                    if (list.length) {
+                        put(ws, r, 1, L('小計', 'Subtotal'), 'bold');
+                        for (let c = 2; c <= NCE; c++) put(ws, r, c, null);
+                        put(ws, r, 6, F(`SUM(F${r0}:F${r - 1})`, list.reduce((a, x) => a + x.qtyTotal, 0)), 'formula', FMT.int);
+                        // 總裝置容量不加總：冰機（冷卻 kW）、排熱（排熱 kW）、泵（馬達 kW）單位意義不同
+                        put(ws, r, 10, F(`SUM(J${r0}:J${r - 1})`, list.reduce((a, x) => a + (x.connectedKw || 0), 0)), 'formula', FMT.int);
+                        boldRow(ws, r, 1, NCE);
+                        r++;
+                    }
+                    firstRows[cat] = [r0, r - 2];
+                    r++;
+                };
+                block('plant', L('A. 主機房設備', 'A. Central plant equipment'));
+                block('terminal', L('B. 終端設備（CDU、CRAH／風牆、背板）', 'B. Terminal equipment (CDU, CRAH / fan wall, RDHX)'));
+                r = note(ws, r, NCE, L('全案相同「設備＋型號」合併為一列；共用機房的成員單元只計終端設備。單機耗電：泵為馬達額定功率（非軸功率）；冰機型錄無輸入功率時以容量÷COP 估算。',
+                    'Identical equipment + model merged project-wide; shared-plant members contribute terminal units only. Unit power: pumps = rated motor power (not shaft); chillers without input power estimated as capacity ÷ COP.'));
+                r++;
+
+                // C. 規格明細
+                r = section(ws, r, NCE, L('C. 設備規格明細（取自設備型錄，空白表示型錄沒有該欄位）', 'C. Specifications (from device catalogue; blank = not in catalogue)'));
+                r = header(ws, r, [L('型號', 'Model'), L('設備', 'Equipment'), L('容量 kW', 'Cap. kW'), 'COP', L('冷媒', 'Refrig.'), L('流量 m³/h', 'Flow m³/h'), L('揚程 m', 'Head m'), L('風量 m³/h', 'Air m³/h'), L('水溫 °C', 'Water °C'), L('風扇 kW 乾式/自然冷卻', 'Fan kW dry/FC'), L('尺寸 W×D×H mm', 'W×D×H mm'), L('重量 kg／馬達等級', 'Weight kg / motor class')]);
+                const seen = new Set();
+                eq.rows.forEach(x => {
+                    if (seen.has(x.model)) return;
+                    seen.add(x.model);
+                    const sp = x.spec;
+                    const v = (n) => (n == null ? null : Number(n));
+                    put(ws, r, 1, enText(x.model), 'bold', undefined, { wrap: true });
+                    put(ws, r, 2, enText(x.label), 'text', undefined, { wrap: true });
+                    put(ws, r, 3, v(sp.capKw), 'input', FMT.d1);
+                    put(ws, r, 4, v(sp.cop), 'input', FMT.d2);
+                    put(ws, r, 5, sp.refrigerant || null);
+                    put(ws, r, 6, v(sp.flowM3h), 'input', FMT.d1);
+                    put(ws, r, 7, v(sp.headM), 'input', FMT.d1);
+                    put(ws, r, 8, v(sp.airflowM3h), 'input', FMT.int);
+                    put(ws, r, 9, v(sp.tChwsC), 'input', FMT.temp);
+                    put(ws, r, 10, (sp.fanKwDx != null || sp.fanKwFc != null) ? `${sp.fanKwDx ?? '—'} / ${sp.fanKwFc ?? '—'}` : null);
+                    put(ws, r, 11, (sp.widthMm || sp.depthMm || sp.heightMm) ? `${sp.widthMm ?? '—'}×${sp.depthMm ?? '—'}×${sp.heightMm ?? '—'}` : null);
+                    put(ws, r, 12, [sp.weightKg != null ? `${sp.weightKg} kg` : null, sp.motorClass].filter(Boolean).join(' / ') || null);
+                    ws.getRow(r).height = 30;
+                    r++;
+                });
+                r++;
+
+                // D. 電力需求彙總
+                r = section(ws, r, NCE, L('D. 冷卻設備電力需求彙總（額定值）', 'D. Cooling equipment electrical demand (rated)'));
+                r = header(ws, r, [L('分組', 'Group'), L('台數', 'Qty'), L('裝置容量 kW', 'Installed cap. kW'), L('連接負載 kW', 'Connected kW'), L('運轉負載 kW（不含備用）', 'Running kW (excl. standby)')]);
+                const GN = { chiller: L('冰水主機', 'Chillers'), heatRejection: L('排熱設備', 'Heat rejection'), pump: L('水泵', 'Pumps'), cdu: 'CDU', crah: L('CRAH／風牆／背板', 'CRAH / fan wall / RDHX'), other: L('其他', 'Other') };
+                const d0 = r;
+                Object.keys(GN).forEach(g => {
+                    const x = eq.totals.byGroup[g];
+                    if (!x || !x.qty) return;
+                    put(ws, r, 1, GN[g]);
+                    put(ws, r, 2, x.qty, 'input', FMT.int);
+                    put(ws, r, 3, x.installedCapKw, 'input', FMT.int);
+                    put(ws, r, 4, x.connectedKw, 'input', FMT.int);
+                    put(ws, r, 5, x.runningKw, 'input', FMT.int);
+                    r++;
+                });
+                put(ws, r, 1, L('合計', 'Total'), 'bold');
+                put(ws, r, 2, F(`SUM(B${d0}:B${r - 1})`, eq.rows.reduce((a, x) => a + x.qtyTotal, 0)), 'formula', FMT.int);
+                put(ws, r, 3, null);
+                put(ws, r, 4, F(`SUM(D${d0}:D${r - 1})`, eq.totals.connectedKw), 'formula', FMT.int);
+                put(ws, r, 5, F(`SUM(E${d0}:E${r - 1})`, eq.totals.runningKw), 'formula', FMT.int);
+                boldRow(ws, r, 1, 5);
+                r += 2;
+                note(ws, r, NCE, L('電氣容量（變壓器、配電盤、緊急電源）檢討請相關專業另行審查。', 'Electrical capacity (transformers, switchboards, standby power) to be reviewed by the electrical discipline.'));
+                ws.views = [{ state: 'frozen', ySplit: 3, showGridLines: false }];
             }
 
             return wb;

@@ -94,7 +94,7 @@
 
         // ─────────────────────────────────────────────────────────
         // R8: 泵組水力設計 — 每個迴路依冷卻架構列出完整泵組，逐組以「流量 × 揚程」計算電功率
-        //   流量 LPM = Q × 60 ÷ (cp × ΔT)（密度 1 kg/L）；電功率 = 流量 × 揚程 × g ÷ (60000 × η泵 × η馬達)
+        //   V12 E2：質量流量 m = Q ÷ (cp × ΔT)；體積流量 = m ÷ ρ；電功率 = m × g × 揚程 ÷ (η泵 × η馬達)（與密度無關）
         //   operation: 'always' = 迴路有負載即運轉；'mechanical' = 僅冰機運轉時（Trim 冰水泵）
         // ─────────────────────────────────────────────────────────
         designPumps(archDesc, sys, loop, qKw, opts = {}) {
@@ -102,19 +102,21 @@
             const H = root.CoolingArchHelpers || {};
             const id = archDesc?.id || sys?.architecture;
             const flags = archDesc?.flags || {};
-            const cpW = 4.186;
+            const cpW = Af('water_cp_kj_kgk', 4.186);
             const cpG = Af('glycol_cp_kj_kgk', 3.90);
+            const rhoW = Af('water_density_kg_m3', 998);   // ⚠ 乙二醇密度暫以水計
             const g = 9.80665;
             const etaOf = opts.etaOf || (() => [Af('pump_eta_default', 0.75), Af('motor_eta_default', 0.92)]);
             const pumps = [];
             const add = (key, labelKey, q, cp, dt, head, operation = 'always') => {
                 if (!(q > 0) || !(head > 0)) return;
                 const dtE = Math.max(1, dt);
-                const flow = q * 60 / (cp * dtE);
+                const massKgS = q / (cp * dtE);
+                const flow = massKgS / rhoW * 60000;
                 const [ep, em] = etaOf(key);
                 pumps.push({
-                    key, labelKey, q_kw: q, cp, dt_c: dtE, flow_lpm: flow, head_m: head,
-                    eta_pump: ep, eta_motor: em, power_kw: flow * head * g / (60000 * ep * em), operation
+                    key, labelKey, q_kw: q, cp, rho: rhoW, dt_c: dtE, flow_lpm: flow, head_m: head,
+                    eta_pump: ep, eta_motor: em, power_kw: massKgS * g * head / (1000 * ep * em), operation
                 });
             };
             const outdoorArchs = ['dry_cooler_hx', 'dry_cooler_pure', 'dry_cooler_trim', 'adiabatic_tower', 'cooling_tower_hx'];
@@ -125,15 +127,18 @@
                 const ps = hasChiller && (H.usesPrimarySecondary ? H.usesPrimarySecondary(sys) : true);
                 const hasPhe = H.archHasPhe ? H.archHasPhe(archDesc, sys) : !!sys?.hasPhe;
                 const dt = (sys?.fwsReturnC ?? 55) - (sys?.fwsSupplyC ?? 40);
-                // 無 PHE 時 FWS 直接進入室外排熱設備，迴路為防凍水溶液；有 PHE 則 FWS 為純水
-                const cpFws = (!hasPhe && outdoorArchs.includes(id)) ? cpG : cpW;
+                // V12 E2：無 PHE 時 FWS 直接進入室外排熱設備（＝室外迴路），流體依「室外迴路流體」設定（預設清水）；
+                //   有 PHE 時 FWS 為清水，PHE 二次側才是室外迴路。原本無 PHE 一律當乙二醇（cp 3.9）。
+                const glycolOut = ((sys?.outdoorFluid ?? root.AppStore?.state?.siteCooling?.liquid?.outdoorFluid) === 'glycol');
+                const cpOut = glycolOut ? cpG : cpW;
+                const cpFws = (!hasPhe && outdoorArchs.includes(id)) ? cpOut : cpW;
                 const mainHead = (sys?.pumpHeadM ?? Af('cdu_pump_head_default_m', 28))
                     + (hasPhe ? Af('phe_primary_side_drop_m', 6) : 0)
                     + ((hasChiller && !ps) ? primHead : 0);
                 add('cdu_pump', hasChiller ? (ps ? 'pump.chwSecondaryFws' : 'pump.chwVpfFws') : 'pump.fwsPrimary', qKw, cpFws, dt, mainHead);
                 if (hasPhe && outdoorArchs.includes(id)) {
                     const qRej = qKw * (1 + (flags.isTrim ? (opts.trimPeakFrac || 0) / Math.max(1, opts.trimCop || 6.2) : 0));
-                    add('rej_pump', 'pump.heatRejGlycol', qRej, cpG, dt, sys?.rejPumpHeadM ?? Af('phe_secondary_loop_head_m', 16));
+                    add('rej_pump', glycolOut ? 'pump.heatRejGlycol' : 'pump.heatRejWater', qRej, cpOut, dt, sys?.rejPumpHeadM ?? Af('phe_secondary_loop_head_m', 16));
                 }
                 if (flags.isTrim) {
                     add('chw_pump', 'pump.trimChw', qKw * (opts.trimPeakFrac || 0), cpW,
@@ -169,6 +174,204 @@
             if (r === 'N+2') return baseN + 2;
             if (r === '2N') return 2 * baseN;
             return baseN + 1;
+        },
+
+        // V9 Phase 3：非泵設備自動選型。只在新建立的選型項目或使用者按「自動選型」時執行（autoSelectRequested）。
+        //   排序鍵（依序比較）：運轉台數 > 8 排後 → 超量比 > 2 排後 → 上次選型優先 → 常用設備優先 → 運轉台數最少 → 超量比最小
+        //   （上次選型／常用設備只有在台數與超量比都合理時才會被優先採用）
+        //   運轉台數 N = ceil(需求 ÷ (單機容量 × 降額))；超量比 = N × 單機有效容量 ÷ 需求
+        // V11 Phase 3：已核對型號（device_catalog/verified，來自原廠選型報告）各有自己的額定工況。
+        //   與專案設計工況比對，回傳不相符的項目（空陣列＝相符）。資料缺漏的條件不判定。
+        //   舊型錄（未核對、無額定工況欄位）不檢查，回傳 []。
+        isVerifiedModel(c) { return !!(c && c._extracted_from); },
+        ratingIssues(c, key, sys, designCond, liquid) {
+            // V12 E4：舊型錄（未核對）冰機若有額定冰水溫 t_chws_c，也比對冰水出水溫（只產生警告；自動選型不看舊型錄的工況）
+            //   型錄沒填 t_chws_c 時，比照計算引擎（store.resolveChillerFromSizing）以 7°C 當額定冰水溫
+            const legacyChiller = !this.isVerifiedModel(c) && /chiller/.test(String(key || '')) && !!c;
+            if (!this.isVerifiedModel(c) && !legacyChiller) return [];
+            const A = (k, fb) => (typeof root.A === 'function' ? (Number(root.A(k)) || fb) : fb);
+            const tolT = A('verified_rating_temp_tol_k', 3.0), tolAmb = A('verified_rating_ambient_tol_k', 2.0);
+            const sy = sys || {}, dc = designCond || {};
+            const num = (v) => (typeof v === 'number' && isFinite(v)) ? v : null;
+            const out = [];
+            const f1 = (v) => Number(v).toFixed(1).replace(/\.0$/, '');
+            const waterCheck = (rated, design, label) => {
+                if (num(rated) == null || num(design) == null) return;
+                if (Math.abs(rated - design) > tolT) out.push(t('sizing.ratingWater', { what: label, r: f1(rated), d: f1(design) }, `${label} 額定 ${f1(rated)}°C／設計 ${f1(design)}°C`));
+            };
+            const ambCheck = (rated, design, label) => {
+                if (num(rated) == null || num(design) == null) return;
+                if (rated < design - tolAmb) out.push(t('sizing.ratingAmbient', { what: label, r: f1(rated), d: f1(design) }, `額定 ${label} ${f1(rated)}°C 低於設計 ${f1(design)}°C`));
+            };
+            // V12 E2：乙二醇比對改跟「設備所在迴路的流體」比（室外排熱設備、以及無 PHE 時的 FWS 側設備 = 室外迴路流體；其他 = 清水）
+            const loopFluid = () => {
+                const outdoor = ((sy.outdoorFluid ?? root.AppStore?.state?.siteCooling?.liquid?.outdoorFluid) === 'glycol') ? 'glycol' : 'water';
+                if (['dry_cooler', 'cooling_tower', 'adiabatic_tower'].includes(key)) return outdoor;
+                if (liquid === false) return 'water';
+                const reg = root.CoolingArchRegistry, H = root.CoolingArchHelpers || {};
+                const ad = reg && sy.architecture ? reg.get(sy.architecture) : null;
+                const hasPhe = H.archHasPhe ? H.archHasPhe(ad, sy) : !!sy.hasPhe;
+                return hasPhe ? 'water' : outdoor;
+            };
+            const glycolCheck = () => {
+                const g = num(c.glycol_pct);
+                if (g == null) return;
+                const fl = loopFluid();
+                if (g > 0 && fl === 'water') out.push(t('sizing.ratingGlycol', { g }, `額定含乙二醇 ${g}%（本迴路為清水）`));
+                else if (g === 0 && fl === 'glycol') out.push(t('sizing.ratingWaterVsGlycol', null, '額定為清水（本迴路為乙二醇）'));
+            };
+            const isLiquid = (typeof liquid === 'boolean') ? liquid : (num(sy.fwsSupplyC) != null);
+            switch (key) {
+                case 'cdu_unit':
+                    if (num(c.approach_c) != null && num(sy.cduApproachC) != null && c.approach_c > sy.cduApproachC + 0.5)
+                        out.push(t('sizing.ratingApproach', { r: f1(c.approach_c), d: f1(sy.cduApproachC) }, `額定 approach ${f1(c.approach_c)} K 大於設計 ${f1(sy.cduApproachC)} K`));
+                    waterCheck(c.secondary_supply_c, sy.secSupplyC, t('sizing.ratingSecSup', null, '二次側供水'));
+                    waterCheck(c.primary_supply_c, sy.fwsSupplyC, t('sizing.ratingPriSup', null, '一次側供水'));
+                    glycolCheck();
+                    break;
+                case 'cooling_tower':
+                case 'adiabatic_tower':
+                    if (isLiquid) waterCheck(c.fluid_temp_out_c, sy.fwsSupplyC, t('sizing.ratingOutlet', null, '出水溫'));
+                    ambCheck(c.wet_bulb_design_c, dc.designWb, 'WB');
+                    glycolCheck();
+                    break;
+                case 'dry_cooler':
+                    waterCheck(c.fluid_temp_out_c, sy.fwsSupplyC, t('sizing.ratingOutlet', null, '出水溫'));
+                    ambCheck(c.design_db_c, dc.designDb, 'DB');
+                    glycolCheck();
+                    break;
+                case 'trim_chiller':
+                case 'water_cooled_chiller':
+                case 'air_cooled_chiller':
+                    if (legacyChiller && num(c.t_chws_c) == null) {
+                        waterCheck(7.0, isLiquid ? sy.fwsSupplyC : sy.chwSupplyC, t('sizing.ratingChwsAssumed', null, '冰水出水溫（型錄未載明，以 7°C 計）'));
+                    } else {
+                        waterCheck(c.t_chws_c, isLiquid ? sy.fwsSupplyC : sy.chwSupplyC, t('sizing.ratingChws', null, '冰水出水溫'));
+                    }
+                    if (legacyChiller) break;   // 舊型錄只比對冰水出水溫（其他額定欄位多半沒有）
+                    if (c.chiller_type === 'air_cooled') ambCheck(c.t_cewt_design_c, dc.designDb, 'DB');
+                    else if (num(c.t_cewt_design_c) == null) out.push(t('sizing.ratingNoCond', null, '額定冷卻水溫未載明'));
+                    glycolCheck();
+                    break;
+                case 'crah_unit':
+                    waterCheck(c.chwInletTempC, sy.chwSupplyC, t('sizing.ratingChwIn', null, '冰水進水溫'));
+                    break;
+                case 'rdhx_unit':
+                    waterCheck(c.chw_supply_temp_c, sy.chwSupplyC, t('sizing.ratingChwIn', null, '冰水進水溫'));
+                    break;
+                default: break;
+            }
+            return out;
+        },
+
+        // V12 E1：主管管徑檢核文字（相容舊呼叫：傳入數字時視為流速）
+        _pipeCheckText(hyd, key) {
+            const h = (typeof hyd === 'number') ? { velocity_mps: hyd } : (hyd || {});
+            const limit = (typeof root.A === 'function') ? (Number(root.A('pipe_friction_max_pa_m')) || 400) : 400;
+            const fr = Number(h.friction_pa_m);
+            const vMax = (typeof root.A === 'function') ? (Number(root.A('pipe_velocity_max_mps')) || 3.0) : 3.0;
+            const ok = !(fr > limit) && !(Number(h.velocity_mps) > vMax);
+            const dn = (h.pipe_dn || '—') + ((h.pipe_parallel || 1) > 1 ? ' × ' + h.pipe_parallel : '');
+            return t('sizing.' + key.split('.').pop(), { mark: ok ? '✓' : '⚠', dn, pa: Number.isFinite(fr) ? fr : '—', vel: h.velocity_mps ?? '—', limit, vmax: vMax }, `${ok ? '✓' : '⚠'} 主管 ${dn}，摩擦損失 ${Number.isFinite(fr) ? fr : '—'} Pa/m（ASHRAE ≤ ${limit}），流速 ${h.velocity_mps ?? '—'} m/s（≤ ${vMax}）`);
+        },
+
+        _maybeAutoSelect(s, derateOf, rctx) {
+            if (!s || !s.autoSelectRequested || this.isPumpItem(s)) return;
+            const req = Number(s.requiredKw || 0);
+            // V11 Phase 3：自動選型優先從「已核對且額定工況相符」的型號選；沒有相符者才用舊型錄（未核對）。
+            //   工況不符的已核對型號不參與自動選型（仍可手動選）。
+            const all = (s.catalog || []).filter(c => Number(c.capKw) > 0);
+            const r = rctx || {};
+            //   已核對型號還須「尺寸合理」（運轉台數 ≤ 8、超量比 ≤ 2，與下方排序鍵同一門檻），
+            //   否則（例如只有一款 2.9 倍大的相符機型）改用舊型錄，避免為了「已核對」選到過大設備。
+            const fitOk = (c) => {
+                let d = 1.0;
+                try { d = Number(derateOf(c)) || 1.0; } catch (_) { d = 1.0; }
+                const eff = c.capKw * d;
+                if (!(eff > 0) || !(req > 0)) return false;
+                const n = Math.max(1, Math.ceil(req / eff));
+                return n <= 8 && (n * eff / req) <= 2;
+            };
+            const verifiedOk = all.filter(c => this.isVerifiedModel(c) && this.ratingIssues(c, s.key, r.sys, r.designCond, r.liquid).length === 0 && fitOk(c));
+            const legacy = all.filter(c => !this.isVerifiedModel(c));
+            const cands = verifiedOk.length ? verifiedOk : (legacy.length ? legacy : all);
+            if (!(req > 0) || !cands.length) return;
+            s.autoSelectRequested = false;
+            let best = null, bestKey = null;
+            const lexLess = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i]; return false; };
+            const store = root.AppStore;
+            const lastModel = (store && store.getLastModel) ? store.getLastModel(s.key) : null;
+            const isFav = (m) => !!(store && store.isFavoriteModel && store.isFavoriteModel(s.key, m));
+            cands.forEach(c => {
+                let d = 1.0;
+                try { d = Number(derateOf(c)) || 1.0; } catch (_) { d = 1.0; }
+                const eff = c.capKw * d;
+                const n = Math.max(1, Math.ceil(req / eff));
+                const over = n * eff / req;
+                const key = [n > 8 ? 1 : 0, over > 2 ? 1 : 0, c.model === lastModel ? 0 : 1, isFav(c.model) ? 0 : 1, n, over];
+                if (!bestKey || lexLess(key, bestKey)) { best = c; bestKey = key; }
+            });
+            if (!best) return;
+            s.fromLastModel = (best.model === lastModel);
+            s.selectedModel = best.model;
+            s.unitCapKw = best.capKw;
+            s.selectedQty = 0;          // 由評估流程補到需求台數
+            s.userEdited = false;
+            s.autoSelected = true;
+        },
+
+        // V10-A2：依架構定義篩選型錄；已存的型號不在篩選後的型錄內（例如密閉式架構選到開放式水塔）時，
+        //   改為自動選型並記錄被替換的型號，畫面顯示提示
+        _applyArchCatalogFilter(sys, s) {
+            const reg = root.CoolingArchRegistry;
+            const arch = reg && sys ? reg.get(sys.architecture) : null;
+            const eqDef = arch && Array.isArray(arch.equipment) ? arch.equipment.find(e => e.key === s.key) : null;
+            if (!eqDef || typeof eqDef.catalogFilter !== 'function' || !Array.isArray(s.catalog)) return;
+            const filtered = s.catalog.filter(eqDef.catalogFilter);
+            if (!filtered.length) return;
+            s.catalog = filtered;
+            if (s.selectedModel && !filtered.some(c => c.model === s.selectedModel)) {
+                s.replacedModel = s.selectedModel;
+                s.autoSelectRequested = true;
+                s.userEdited = false;
+                s.selectedQty = 0;
+            }
+        },
+
+        // V10 Phase 8：型號下拉預覽。每個型錄型號在目前需求下「需要幾台、有效容量、餘裕」，
+        //   與評估流程用同一個降額函式與冗餘規則；畫面只讀 s.optionPreview，不自行計算。
+        _buildPreview(s, derateOf, rctx) {
+            const req = Number(s.requiredKw || 0);
+            const red = s.redundancy || 'N+1';
+            const r = rctx || {};
+            s.optionPreview = (s.catalog || []).filter(c => Number(c.capKw) > 0).map(c => {
+                let d = 1.0;
+                try { d = Number(derateOf(c)) || 1.0; } catch (_) { d = 1.0; }
+                const verified = this.isVerifiedModel(c);
+                const issues = this.ratingIssues(c, s.key, r.sys, r.designCond, r.liquid);
+                if (!(req > 0)) return { model: c.model, capKw: c.capKw, derate: d, units: 0, effCapKw: 0, marginPct: null, feasible: true, verified, issues };
+                const units = this.requiredQty(req, c.capKw, d, red);
+                const run = Math.max(0, units - this.standbyUnits(units, red));
+                const eff = run * c.capKw * d;
+                return { model: c.model, capKw: c.capKw, derate: d, units, effCapKw: eff, marginPct: (eff / req - 1) * 100, feasible: eff >= req, verified, issues };
+            });
+            const sel = (s.catalog || []).find(c => c.model === s.selectedModel);
+            s.ratingIssues = sel ? this.ratingIssues(sel, s.key, r.sys, r.designCond, r.liquid) : [];
+        },
+
+        _buildPumpPreview(s, red) {
+            const fl = (c) => Number(c.designFlowM3h || c.design_flow_m3h || 0);
+            const hd = (c) => Number(c.designHeadM || c.design_head_m || 0);
+            s.optionPreview = (s.catalog || []).filter(c => Number(c.capKw) > 0).map(c => {
+                if (!(s.requiredKw > 0)) return { model: c.model, capKw: c.capKw, units: 0, marginPct: null, feasible: true, headOk: true };
+                const baseKw = Math.ceil(s.requiredKw / c.capKw);
+                const baseFlow = fl(c) > 0 ? Math.ceil((s.requiredFlowM3h || 0) / fl(c)) : 0;
+                const units = this._withRedundancy(Math.max(1, baseKw, baseFlow), red);
+                const run = Math.max(0, units - this.standbyUnits(units, red));
+                const headOk = !(hd(c) > 0) || hd(c) >= (s.requiredHeadM || 0) - 1e-9;
+                return { model: c.model, capKw: c.capKw, units, flowM3h: fl(c), headM: hd(c), headOk,
+                    marginPct: ((run * c.capKw) / s.requiredKw - 1) * 100, feasible: headOk };
+            });
         },
 
         // 未經使用者指定型號時，自型錄中挑選「揚程足夠、運轉台數 ≤ 6、總馬達功率最小」的泵
@@ -217,6 +420,7 @@
             const baseFlow = catFlow > 0 ? Math.ceil(s.requiredFlowM3h / catFlow) : 0;
             s.requiredUnits = this._withRedundancy(Math.max(1, baseKw, baseFlow), red);
             s.requiredUnitsN1 = s.requiredUnits;
+            this._buildPumpPreview(s, red);
             if (s.autoSelected || (!s.userEdited && (s.selectedQty || 0) < s.requiredUnits)) s.selectedQty = s.requiredUnits;
             const standby = this.standbyUnits(s.selectedQty, red);
             const active = Math.max(0, (s.selectedQty || 0) - standby);
@@ -237,7 +441,9 @@
         },
 
         _createSizingItem(eq, ctx) {
-            const cat = getCatalog(eq.catalog);
+            const catAll = getCatalog(eq.catalog);
+            const catF = (typeof eq.catalogFilter === 'function') ? catAll.filter(eq.catalogFilter) : catAll;
+            const cat = catF.length ? catF : catAll;
             const reqKw = (typeof eq.requiredKw === 'function') ? eq.requiredKw(ctx) : ctx.reqKw;
 
             let selectedModel = '';
@@ -279,6 +485,8 @@
                 requiredKw: reqKw,
                 requiredUnitsN1: n1,
                 userEdited: false,
+                // V9 Phase 3：新建立的非泵設備在第一次評估時自動選型；有「沿用上次選型」紀錄時直接套用
+                autoSelectRequested: !this.isPumpItem({ role: eq.role, key: eq.key }),
                 redundancy: ctx?.defaultRedundancy || 'N+1',
                 runMode: 'standby'
             };
@@ -293,6 +501,7 @@
             if (typeof eq.extraProps === 'function') {
                 Object.assign(item, eq.extraProps(ctx, cat, reqKw));
             }
+
 
             return item;
         },
@@ -337,6 +546,7 @@
 
         evaluateCduSizing(cduSys, reqCduKw, designCond, helpers = {}) {
             cduSys.sizing.forEach(s => {
+                SizingEngine._applyArchCatalogFilter(cduSys, s);
                 s.requiredKw = reqCduKw;
                 if (s.key === 'cooling_tower') s.requiredKw = reqCduKw * getTowerRejectionFactor(cduSys);
 
@@ -360,11 +570,8 @@
                     s.requiredKw = Math.round(reqCduKw + trimDesignPowerKw);
                 }
 
-                const curItem = (s.catalog && Array.isArray(s.catalog))
-                    ? (s.catalog.find(c => c.model === s.selectedModel) || s.catalog[0] || { capKw: s.unitCapKw || 100 })
-                    : { capKw: s.unitCapKw || 100 };
-                s.unitCapKw = curItem.capKw;
-
+                // V9 Phase 3：降額計算包成函式，供自動選型逐一比較型號
+                const derateOf = (curItem) => {
                 let derateFactor = 1.0;
                 if (s.key === 'cdu_unit' && typeof root.CDUEngine !== 'undefined') {
                     const d = root.CDUEngine.deratedCapacityKW(curItem.capKw, cduSys.fwsSupplyC);
@@ -397,11 +604,19 @@
                     const d = root.ChillerEngine.deratedCapacityKW(spec, cduSys.fwsSupplyC || 40.0, T_cewt, designCond.designDb);
                     derateFactor = d.derate_factor;
                 } else if ((s.key === 'cooling_tower' || s.key === 'closed_tower' || s.key === 'adiabatic_tower') && typeof root.CoolingTowerEngine !== 'undefined') {
-                    const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw };
+                    const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw, rated_wb_c: curItem.wet_bulb_design_c };
                     const d = root.CoolingTowerEngine.deratedCapacityKW(spec, designCond.designWb);
                     derateFactor = d.derate_factor;
                 }
-                s.derateFactor = Math.round(derateFactor * 1000) / 1000;
+                return derateFactor;
+                };
+                SizingEngine._maybeAutoSelect(s, derateOf, { sys: cduSys, designCond, liquid: true });
+                const curItem = (s.catalog && Array.isArray(s.catalog))
+                    ? (s.catalog.find(c => c.model === s.selectedModel) || s.catalog[0] || { capKw: s.unitCapKw || 100 })
+                    : { capKw: s.unitCapKw || 100 };
+                s.unitCapKw = curItem.capKw;
+                s.derateFactor = Math.round(derateOf(curItem) * 1000) / 1000;
+                SizingEngine._buildPreview(s, derateOf, { sys: cduSys, designCond, liquid: true });
                 const red = s.redundancy || 'N+1';
                 s.redundancy = red;
                 if (!s.runMode) s.runMode = 'standby';
@@ -432,16 +647,16 @@
             });
         },
 
-        evaluateFwSizing(fwSys, reqAirKw, designCond) {
+        // V12.1 E2：plantExtraKw = 機房內 CRAH／RDHx 風扇熱。冰機、排熱設備、冰水泵要一併帶走；
+        // 終端設備（CRAH）仍以機房熱負載選型（型錄容量為淨顯熱容量）
+        evaluateFwSizing(fwSys, reqAirKw, designCond, plantExtraKw = 0) {
             fwSys.sizing.forEach(s => {
-                s.requiredKw = reqAirKw;
-                if (s.key === 'cooling_tower') s.requiredKw = reqAirKw * getTowerRejectionFactor(fwSys);
+                SizingEngine._applyArchCatalogFilter(fwSys, s);
+                s.requiredKw = reqAirKw + (s.role !== 'terminal' ? (plantExtraKw || 0) : 0);
+                if (s.key === 'cooling_tower') s.requiredKw = (reqAirKw + (plantExtraKw || 0)) * getTowerRejectionFactor(fwSys);
 
-                const curItem = (s.catalog && Array.isArray(s.catalog))
-                    ? (s.catalog.find(c => c.model === s.selectedModel) || s.catalog[0] || { capKw: s.unitCapKw || 100 })
-                    : { capKw: s.unitCapKw || 100 };
-                s.unitCapKw = curItem.capKw;
-
+                // V9 Phase 3：降額計算包成函式，供自動選型逐一比較型號
+                const derateOf = (curItem) => {
                 let derateFactor = 1.0;
                 if (s.key === 'air_cooled_chiller' && typeof root.ChillerEngine !== 'undefined') {
                     const spec = {
@@ -467,11 +682,19 @@
                     const d = root.ChillerEngine.deratedCapacityKW(spec, fwSys.chwSupplyC || 12.0, T_cewt, designCond.designDb);
                     derateFactor = d.derate_factor;
                 } else if (s.key === 'cooling_tower' && typeof root.CoolingTowerEngine !== 'undefined') {
-                    const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw };
+                    const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw, rated_wb_c: curItem.wet_bulb_design_c };
                     const d = root.CoolingTowerEngine.deratedCapacityKW(spec, designCond.designWb);
                     derateFactor = d.derate_factor;
                 }
-                s.derateFactor = Math.round(derateFactor * 1000) / 1000;
+                return derateFactor;
+                };
+                SizingEngine._maybeAutoSelect(s, derateOf, { sys: fwSys, designCond, liquid: false });
+                const curItem = (s.catalog && Array.isArray(s.catalog))
+                    ? (s.catalog.find(c => c.model === s.selectedModel) || s.catalog[0] || { capKw: s.unitCapKw || 100 })
+                    : { capKw: s.unitCapKw || 100 };
+                s.unitCapKw = curItem.capKw;
+                s.derateFactor = Math.round(derateOf(curItem) * 1000) / 1000;
+                SizingEngine._buildPreview(s, derateOf, { sys: fwSys, designCond, liquid: false });
                 const red = s.redundancy || 'N+1';
                 s.redundancy = red;
                 if (!s.runMode) s.runMode = 'standby';
@@ -491,8 +714,8 @@
             });
         },
 
-        validateCdu(cduSys, pipeCduVelocityMps, designCond, archDesc) {
-            const cduVelOk = pipeCduVelocityMps >= 1.0 && pipeCduVelocityMps <= 3.0;
+        validateCdu(cduSys, hyd, designCond, archDesc) {
+            const pipeTxt = SizingEngine._pipeCheckText(hyd, 'sizing.checkCduPipe');
             const cduArchDesc = archDesc || ((typeof root.CoolingArchRegistry !== 'undefined') ? root.CoolingArchRegistry.get(cduSys?.architecture) : null);
             const dCond = designCond || ((typeof root.AppStore !== 'undefined' && root.AppStore.designConditions) ? root.AppStore.designConditions() : { designDb: 35.0, designWb: 28.0 });
             const designWb = dCond?.designWb ?? 28.0;
@@ -525,11 +748,7 @@
                 });
             }
             checks.push(
-                t('sizing.checkCduVelocity', {
-                    mark: cduVelOk ? '✓' : '⚠',
-                    vel: pipeCduVelocityMps,
-                    advice: cduVelOk ? '' : t('sizing.adjustPipeDia')
-                }),
+                pipeTxt,
                 trimChillerForCheck ? t('sizing.checkTrimMode3', {
                     mark: trimChillerForCheck.maxMechanicalPassed ? '✓' : '⚠',
                     req: trimChillerForCheck.maxMechanicalKw,
@@ -595,8 +814,8 @@
             };
         },
 
-        validateFw(fwSys, pipeFwVelocityMps, archDesc) {
-            const fwVelOk = pipeFwVelocityMps >= 1.0 && pipeFwVelocityMps <= 3.0;
+        validateFw(fwSys, hyd, archDesc) {
+            const pipeTxt = SizingEngine._pipeCheckText(hyd, 'sizing.checkFwPipe');
             const fwArchDesc = archDesc || ((typeof root.CoolingArchRegistry !== 'undefined') ? root.CoolingArchRegistry.get(fwSys?.architecture) : null);
             const sizing = fwSys?.sizing || [];
             const checks = [
@@ -618,11 +837,7 @@
                     cap: sizing[2].effectiveCapKw,
                     status: sizing[2].passed ? t('sizing.statusOk') : t('sizing.statusFail')
                 }) : '',
-                t('sizing.checkFwVelocity', {
-                    mark: fwVelOk ? '✓' : '⚠',
-                    vel: pipeFwVelocityMps,
-                    advice: fwVelOk ? '' : t('sizing.adjustPipeDia')
-                })
+                pipeTxt
             ];
             if (fwArchDesc?.flags?.isRdhx) {
                 const roomDb = fwSys?.roomDbC;

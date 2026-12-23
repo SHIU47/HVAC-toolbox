@@ -177,7 +177,7 @@
                     + '<div>'
                     + '<div class="flex items-center gap-2">'
                     + '<span class="w-8 h-8 rounded-xl bg-purple-100 text-purple-800 flex items-center justify-center shrink-0"><i data-lucide="building-2" class="w-4 h-4"></i></span>'
-                    + '<input type="text" id="du_name_' + currentHall.id + '_' + du.id + '" value="' + window.UIKit.escapeHTML(du.name) + '" onclick="event.stopPropagation()" onchange="ViewHallSU.renameDU(\'' + currentHall.id + '\', \'' + du.id + '\', this.value)" class="text-base font-black text-purple-950 border rounded-xl px-3 py-1 bg-white border-purple-300">'
+                    + '<input type="text" id="du_name_' + currentHall.id + '_' + du.id + '" value="' + window.UIKit.escapeHTML(du.name) + '" onclick="event.stopPropagation()" onchange="ViewHallSU.renameDU(\'' + currentHall.id + '\', \'' + du.id + '\', this.value)" class="text-base font-black text-purple-950 border rounded-xl px-3 py-1 bg-white border-purple-300 w-[26rem] max-w-full">'
                     + '</div>'
                     + '<div class="text-xs text-purple-800 font-bold mt-1">'
                     + t('du.summaryHtml', { it: duSumm.totalItKw.toFixed(1), liq: duSumm.liquidHeatKw.toFixed(1), dlc: duSumm.dlcPct.toFixed(1), n: du.sus.length })

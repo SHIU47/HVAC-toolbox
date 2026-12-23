@@ -142,12 +142,15 @@
             if (filtered.length === 0) {
                 return '<div class="p-6 text-center text-xs text-slate-400">' + t('weather.noStations', null, '無符合條件之氣象測站') + '</div>';
             }
-            const toShow = filtered.slice(0, 50);
+            // V12 U3：目前專案選用的測站固定排第一並標「目前選用」（原本只列前 50 站，選用的站常常看不到）
+            const isSel = (s) => (site.stationId && s.id === site.stationId) ||
+                (s.builtinKey && site.selectedCity === s.builtinKey) ||
+                (site.selectedCity === s.cityZh) ||
+                (site.selectedCity === s.id);
+            const selected = filtered.filter(isSel);
+            const toShow = selected.concat(filtered.filter(s => !isSel(s))).slice(0, 50);
             return toShow.map(s => {
-                const isSelected = (site.stationId && s.id === site.stationId) ||
-                    (s.builtinKey && site.selectedCity === s.builtinKey) ||
-                    (site.selectedCity === s.cityZh) ||
-                    (site.selectedCity === s.id);
+                const isSelected = isSel(s);
                 const activeCls = isSelected
                     ? 'border-emerald-500 bg-emerald-50/90 shadow-md ring-2 ring-emerald-400'
                     : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/70';
@@ -167,6 +170,7 @@
                                 <span class="text-[10px] text-slate-400 truncate">(${countryDisplay})</span>
                             </div>
                             <div class="flex items-center gap-1.5 shrink-0">
+                                ${isSelected ? '<span class="text-[10px] bg-emerald-600 text-white px-1.5 py-0.5 rounded font-bold">' + t('weather.currentStation', null, '目前選用') + '</span>' : ''}
                                 ${s.source === 'builtin' ? '<span class="text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.5 rounded font-bold">' + t('weather.offlineBadge', null, '內建・離線可用') + '</span>' : ''}
                                 ${hasWarn ? '<span title="' + t('weather.warnDiff', null, '本站 ASHRAE 20年極值與 TMY 最高溫相差 > 5°C') + '" class="text-xs cursor-help text-amber-500 inline-flex items-center"><i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i></span>' : ''}
                             </div>
@@ -192,7 +196,13 @@
         render(container) {
             const state = window.AppStore.state;
             const site = state.site;
-            const stats = site.stats || { avgDB: 22.8, maxDB: 36.4, minDB: 8.5, avgWB: 19.5, avgDP: 17.2, avgRH: 76.5 };
+            // V12 U3：沒有真實 8,760 h 逐時資料時（例如雙擊開啟讀不到測站資料庫），計算用的是合成氣候。
+            //   整頁統計、自然冷卻時數、圖表一律用同一份合成資料（與計算一致），並在最上方顯示紅色警告。
+            const isSynthetic = !(site.hourly && site.hourly.length >= 8760);
+            const synthHourly = isSynthetic && window.AppStore.generateFallbackWeather ? window.AppStore.generateFallbackWeather() : null;
+            const stats = isSynthetic && synthHourly
+                ? window.AppStore.computeGlobalStats(synthHourly)
+                : (site.stats || { avgDB: 22.8, maxDB: 36.4, minDB: 8.5, avgWB: 19.5, avgDP: 17.2, avgRH: 76.5 });
 
             const domThresh = window.AppStore ? window.AppStore.dominantCduThresholds() : null;
             const archName = domThresh?.archName || t('weather.dominantArch', null, '主要液冷架構');
@@ -202,7 +212,7 @@
             const mode2Max = thresholds.mech;
 
             // 計算 8,760h 自由冷卻時數與佔比
-            const hourly = site.hourly || [];
+            const hourly = isSynthetic ? (synthHourly || []) : site.hourly;
             let climateFreeCount = 0, climateTrimCount = 0, climateMechCount = 0;
 
             if (hourly.length >= 8760) {
@@ -246,8 +256,20 @@
                 </div>
             ` : '';
 
+            const stationLabel = site.stationName || site.selectedCity || site.stationId || '—';
+            const syntheticBanner = isSynthetic ? `
+                <div class="p-4 bg-red-50 border-2 border-red-400 rounded-2xl text-sm text-red-900 flex items-start gap-3" id="weatherSyntheticBanner">
+                    <i data-lucide="alert-octagon" class="w-6 h-6 text-red-600 shrink-0 mt-0.5"></i>
+                    <div class="space-y-1">
+                        <div class="font-bold">${t('weather.synthTitle', { station: stationLabel }, `沒有讀到案場「${stationLabel}」的逐時氣象，本頁圖表與全部 PUE 結果是用合成氣候算的，不代表案場，不可當正式結果。`)}</div>
+                        <div class="text-xs text-red-800">${t('weather.synthWhy', null, '原因：專案檔只記錄測站代號，不含 8,760 小時資料；雙擊開啟 index.html 時，瀏覽器不允許讀取資料夾內的測站檔。')}</div>
+                        <div class="text-xs text-red-800">${t('weather.synthFix', null, '處理方式：在右側「上傳自定義 EPW 檔案」重新上傳本案的 EPW（每次開啟專案都要重新上傳），或在可讀取測站資料庫的環境（例如網站版）開啟。')}</div>
+                    </div>
+                </div>` : '';
+
             container.innerHTML = `
                 <div class="space-y-6">
+                    ${syntheticBanner}
                     <!-- 標題與聲明 -->
                     <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
                         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -259,9 +281,11 @@
                                     ${t('weather.stepDescHtml', null, '完整載入 EnergyPlus EPW 逐時數據。<strong>本頁為先天環境氣候分析（Bin Analysis / FC可用時數 / 雙軸趨勢），不依賴後續設備配置</strong>。')}
                                 </p>
                             </div>
-                            <span class="px-3.5 py-1.5 bg-emerald-100 text-emerald-900 text-xs font-bold rounded-xl border border-emerald-300 shadow-2xs">
+                            ${isSynthetic ? `<span class="px-3.5 py-1.5 bg-red-100 text-red-900 text-xs font-bold rounded-xl border border-red-300 shadow-2xs">
+                                ${t('weather.badgeSynthetic', null, '⚠ 合成氣候（非案場資料）')}
+                            </span>` : `<span class="px-3.5 py-1.5 bg-emerald-100 text-emerald-900 text-xs font-bold rounded-xl border border-emerald-300 shadow-2xs">
                                 ${t('weather.badgeEpw', null, '8,760h EPW 完整解析')}
-                            </span>
+                            </span>`}
                         </div>
 
                         <!-- 測站與城市選擇 -->

@@ -117,7 +117,7 @@
                 + '<th class="py-2 px-3">' + t('eqd.thModel', null, '設備型號名稱') + '</th>'
                 + '<th class="py-2 px-3 text-center">' + t('eqd.thQty', null, '台數') + '</th>'
                 + '<th class="py-2 px-3 text-right">' + t('eqd.thUnitKw', null, '單台功耗') + '</th>'
-                + '<th class="py-2 px-3 text-center">' + t('eqd.thLiquidPct', null, '液冷比') + '</th>'
+                + '<th class="py-2 px-3 text-center cursor-help" title="' + t('eqd.thLiquidPctTip', null, '這台設備的發熱中，由液冷（冷板）帶走的比例；其餘由機房空調帶走。') + '">' + t('eqd.thLiquidPct', null, '液冷比') + ' ⓘ</th>'
                 + '<th class="py-2 px-3 text-right">' + t('eqd.thSubtotal', null, '小計 IT (液冷)') + '</th>'
                 + '<th class="py-2 px-3 text-center">' + t('eqd.thAction', null, '操作') + '</th>'
                 + '</tr></thead>'

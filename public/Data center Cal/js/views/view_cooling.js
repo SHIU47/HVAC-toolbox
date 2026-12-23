@@ -283,8 +283,17 @@
                         </div>
                     </div>${sharedPlantNoticesHtml ? `\n\n                    ${sharedPlantNoticesHtml}` : ''}
 
-                    <!-- 冷卻系統分組面板 (Plant Grouping Panel) -->
-                    ${this.renderPlantGroupingPanel(targets)}
+                    <!-- V10：① 全廠設計條件 -->
+                    ${this.sectionHeader(1, _t('cooling.sec1Title', null, '全廠設計條件'), _t('cooling.sec1Desc', null, '設定整場共用的水溫。白框是輸入值，灰框是自動算出的值。'), this.secStatus(true, _t('cooling.secLinked', null, '已設定')))}
+                    ${this.renderSitePanel()}
+
+                    <!-- V10：② 冷卻系統分組 -->
+                    ${this.sectionHeader(2, _t('cooling.sec2Title', null, '冷卻系統分組'), _t('cooling.sec2Desc', null, '決定哪些單元共用同一套主機房（冰機、乾冷器、水泵）。一般 AI 機房選「整場共用」。'), this.secStatus(true, _t('cooling.sec2Status', { n: (state.coolingPlants || []).filter(p => (p.memberIds || []).length).length }, `${(state.coolingPlants || []).filter(p => (p.memberIds || []).length).length} 組共用機房`)))}
+                    ${this.collapsible('grouping', _t('cooling.groupingSummary', { n: (state.coolingPlants || []).filter(p => (p.memberIds || []).length).length }, `冷卻系統分組（目前 ${(state.coolingPlants || []).filter(p => (p.memberIds || []).length).length} 組共用機房，點擊展開調整）`), this.renderPlantGroupingPanel(targets))}
+
+                    <!-- V10：③ 主機房設備選型 -->
+                    ${this.sectionHeader(3, _t('cooling.sec3Title', null, '主機房設備選型'), _t('cooling.sec3Desc', null, '選冰機、排熱設備、水泵的型號與台數。不知道選哪台就按「自動」，型號下拉會顯示選這台需要幾台、餘裕多少。'), this.plantsStatus(state))}
+                    ${(state.coolingPlants || []).filter(p => (p.memberIds || []).length).length ? '' : `<div class="text-xs text-slate-500 px-1">${_t('cooling.sec3NoPlant', null, '目前沒有共用機房，各單元的主機房設備在 ⑤ 各單元細節裡設定。')}</div>`}
 
                     <!-- 共用冷卻系統設備配置 (Shared Cooling Plants) -->
                     ${plantsListHtml ? `
@@ -298,7 +307,12 @@
                         </div>
                     </div>` : ''}
 
-                    <!-- 全廠冷卻配置狀態導覽條 (Plant Overview Bar) -->
+                    <!-- V10：④ 終端設備 -->
+                    ${this.sectionHeader(4, _t('cooling.sec4Title', null, '終端設備（CDU、CRAH）'), _t('cooling.sec4Desc', null, '每個單元機房內的 CDU 與 CRAH／風牆。相同的 DU 可以選一個設好，再按「套用到所有 DU」。'), this.terminalStatus(targets))}
+                    ${this.renderTerminalTable(targets)}
+
+                    <!-- 全廠冷卻配置狀態導覽條 (Plant Overview Bar)：V10 Phase 8 起由終端設備總表取代，預設收合 -->
+                    ${this.collapsible('overviewBar', _t('cooling.overviewCompleted', { done: targets.length - attentionCount, total: targets.length }, `已完成: ${targets.length - attentionCount} / ${targets.length}`), `
                     <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
                         <div class="flex justify-between items-center text-xs font-bold text-slate-600 border-b pb-2">
                             <span>${_t('cooling.overviewBar', null, '全廠冷卻單元即時狀態總覽 (點擊可快速展開並定位至該單元)')}</span>
@@ -307,7 +321,10 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             ${overviewPillsHtml}
                         </div>
-                    </div>
+                    </div>`)}
+
+                    <!-- V10：⑤ 各單元細節 -->
+                    ${this.sectionHeader(5, _t('cooling.sec5Title', null, '各單元細節'), _t('cooling.sec5Desc', null, '只有例外才需要展開：某個單元要獨立設定水溫、或沒有加入共用機房時的設備選型。'), this.secStatus(attentionCount === 0, attentionCount === 0 ? _t('cooling.secAllOk', null, '全部合格') : _t('cooling.secNeedFix', { n: attentionCount }, `${attentionCount} 個單元需調整`)))}
 
                     <!-- 逐單元智慧折疊列表 -->
                     <div class="space-y-6">
@@ -322,9 +339,9 @@
                             <span>←</span> ${_t('cooling.prevStep', null, '上一步: CorePOD 設計')}
                         </button>
                         
-                        <button ${proceedStatus.ok ? 'onclick="window.App.nextStep()"' : 'disabled'} 
-                            class="px-6 py-3 ${proceedStatus.ok ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shadow-md' : 'bg-slate-300 text-slate-500 cursor-not-allowed'} font-black text-sm rounded-xl transition flex items-center gap-2">
-                            ${proceedStatus.ok ? `<span class="inline-flex items-center gap-1.5"><i data-lucide="bar-chart-2" class="w-4 h-4"></i><span>${_t('cooling.nextStepOk', null, '計算並檢視 8,760h PUE / WUE 成果儀表板')}</span></span>` : `<span class="inline-flex items-center gap-1.5"><i data-lucide="lock" class="w-4 h-4"></i><span>${_t('cooling.nextStepLocked', null, '設備選型未達 N+1 (已鎖定)')}</span></span>`}
+                        <button onclick="window.App.nextStep()"
+                            class="px-6 py-3 ${proceedStatus.ok ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-amber-500 hover:bg-amber-600 text-white'} cursor-pointer shadow-md font-black text-sm rounded-xl transition flex items-center gap-2">
+                            ${proceedStatus.ok ? `<span class="inline-flex items-center gap-1.5"><i data-lucide="bar-chart-2" class="w-4 h-4"></i><span>${_t('cooling.nextStepOk', null, '計算並檢視 8,760h PUE / WUE 成果儀表板')}</span></span>` : `<span class="inline-flex items-center gap-1.5"><i data-lucide="alert-triangle" class="w-4 h-4"></i><span>${_t('cooling.nextStepWarn', null, '選型有不合格項目，仍可檢視儀表板（結果會標示不合格）')}</span></span>`}
                         </button>
                     </div>
                 </div>
@@ -473,9 +490,9 @@ ${inputsHtml}
             const deficitHours = unitRes?.deficitHours;
 
             // P1-10: 唯讀存取，預設值已在 store.js / defaultCduSystem 補齊，不在此改寫 state
-            const secSupplyC = cduSys.secSupplyC ?? 45.0;
-            const secReturnC = cduSys.secReturnC ?? 57.0;
-            const cduApproachC = cduSys.cduApproachC ?? 3.0;
+            const secSupplyC = cduSys.secSupplyC ?? ((typeof A === 'function') ? A('design_tcs_supply_c') : 45);
+            const secReturnC = cduSys.secReturnC ?? ((typeof A === 'function') ? A('design_tcs_return_c') : 55);
+            const cduApproachC = cduSys.cduApproachC ?? ((typeof A === 'function') ? A('design_cdu_approach_c') : 4);
 
             const cduArchDesc = window.CoolingArchRegistry ? window.CoolingArchRegistry.get(arch) : null;
             const dcApproach = cduSys.dryCoolerApproachC ?? 5.0;
@@ -502,7 +519,7 @@ ${inputsHtml}
                 let modelOptions = '';
                 item.catalog.forEach(cat => {
                     const vendorPrefix = cat.vendor ? '[' + cat.vendor + '] ' : '';
-                    modelOptions += '<option value="' + cat.model + '" ' + (cat.model === item.selectedModel ? 'selected' : '') + '>' + vendorPrefix + cat.model + ' (' + cat.capKw + ' kW)</option>';
+                    modelOptions += '<option value="' + cat.model + '" ' + (cat.model === item.selectedModel ? 'selected' : '') + '>' + ViewCooling.favMark(item.key, cat.model) + vendorPrefix + cat.model + ' (' + cat.capKw + ' kW)</option>';
                 });
 
                 const effCap = item.effectiveCapKw !== undefined ? item.effectiveCapKw : (item.selectedQty * item.unitCapKw);
@@ -561,9 +578,10 @@ ${inputsHtml}
                             </div>
                             <div>
                                 <label class="block text-[9px] text-slate-400 font-bold mb-0.5">${_t('cooling.selectedQty', null, '選定台數 (含備用)')}</label>
-                                <input type="number" min="1" max="50" id="qty_cdu_${targetId}_${item.key}" value="${item.selectedQty}" onchange="ViewCooling.changeQty('${targetId}', 'cdu', '${item.key}', this.value)" class="w-full text-xs font-black border rounded-lg p-1.5 bg-white text-purple-950 text-center">
+                                <input type="number" min="1" max="999" id="qty_cdu_${targetId}_${item.key}" value="${item.selectedQty}" onchange="ViewCooling.changeQty('${targetId}', 'cdu', '${item.key}', this.value)" class="w-full text-xs font-black border rounded-lg p-1.5 bg-white text-purple-950 text-center">
                             </div>
                         </div>
+                        ${ViewCooling.equipToolsHtml(targetId, 'cdu', item)}
                         <div class="text-[10px] flex justify-between text-slate-400 pt-0.5 border-t border-slate-200">
                             <span>${_t('cooling.totalCap', null, '總容量:')} ${(item.selectedQty * item.unitCapKw).toFixed(1)} kW</span>
                             <span>${effCapLabel} <strong class="${item.passed ? 'text-emerald-700 font-bold' : 'text-red-600 font-bold'}">${effCap.toFixed(1)} kW</strong></span>
@@ -595,7 +613,7 @@ ${inputsHtml}
                 let modelOptions = '';
                 item.catalog.forEach(cat => {
                     const vendorPrefix = cat.vendor ? '[' + cat.vendor + '] ' : '';
-                    modelOptions += '<option value="' + cat.model + '" ' + (cat.model === item.selectedModel ? 'selected' : '') + '>' + vendorPrefix + cat.model + ' (' + cat.capKw + ' kW)</option>';
+                    modelOptions += '<option value="' + cat.model + '" ' + (cat.model === item.selectedModel ? 'selected' : '') + '>' + ViewCooling.favMark(item.key, cat.model) + vendorPrefix + cat.model + ' (' + cat.capKw + ' kW)</option>';
                 });
 
                 const effCap = item.effectiveCapKw !== undefined ? item.effectiveCapKw : (item.selectedQty * item.unitCapKw);
@@ -655,9 +673,10 @@ ${inputsHtml}
 
                             <div>
                                 <label class="block text-[9px] text-slate-400 font-bold mb-0.5">${_t('cooling.selectedQty', null, '選定台數 (含備用)')}</label>
-                                <input type="number" min="1" max="50" id="qty_fw_${targetId}_${item.key}" value="${item.selectedQty}" onchange="ViewCooling.changeQty('${targetId}', 'fanwall', '${item.key}', this.value)" class="w-full text-xs font-black border rounded-lg p-1.5 bg-white text-indigo-950 text-center">
+                                <input type="number" min="1" max="999" id="qty_fw_${targetId}_${item.key}" value="${item.selectedQty}" onchange="ViewCooling.changeQty('${targetId}', 'fanwall', '${item.key}', this.value)" class="w-full text-xs font-black border rounded-lg p-1.5 bg-white text-indigo-950 text-center">
                             </div>
                         </div>
+                        ${ViewCooling.equipToolsHtml(targetId, 'fanwall', item)}
                         <div class="text-[10px] flex justify-between text-slate-400 pt-0.5 border-t border-slate-200">
                             <span>${_t('cooling.totalCap', null, '總容量:')} ${(item.selectedQty * item.unitCapKw).toFixed(1)} kW</span>
                             <span>${effCapLabel} <strong class="${item.passed ? 'text-emerald-700 font-bold' : 'text-red-600 font-bold'}">${effCap.toFixed(1)} kW</strong></span>
@@ -771,7 +790,7 @@ ${inputsHtml}
                             </div>
 
                             <!-- 全寬拓樸圖 SVG (獲得完整呼吸空間與極致視覺) -->
-                            ${cduTopoDiagram}
+                            ${ViewCooling.collapsible('schem_cdu_' + targetId, _t('cooling.showSchematic', null, '系統示意圖'), cduTopoDiagram)}
                             `}
 
                             <!-- 下方 2 欄子面板: 水溫設定 (左) + 設備選型清單 (右) -->
@@ -860,7 +879,7 @@ ${inputsHtml}
                                         <div>
                                             <span class="font-bold text-[11px]">${_t('cooling.fcThreshFormula', null, 'Free Cooling 門檻 (以本頁水溫與 Approach 物理動態推算):')}</span>
                                             <div class="text-[10px] text-emerald-700">
-                                                T_fc = ${cduSys.fwsSupplyC}°C (FWS) − ${dcApproach}°C (${_t('cooling.dryCoolerAbbr', null, '乾冷器')}) ${pheApproach > 0 ? ('− ' + pheApproach + '°C (' + _t('cooling.pheAbbr', null, '板換') + ')') : ''} = <strong class="text-xs font-black text-emerald-900">${cduFcThresh}°C DB</strong>
+                                                ${ViewCooling.fcThreshHtml(cduSys)}
                                             </div>
                                         </div>
                                         <span class="px-1.5 py-0.5 bg-white text-emerald-900 border border-emerald-300 rounded font-black text-[9px]">${_t('cooling.physicsLinked', null, '物理連動')}</span>
@@ -882,7 +901,7 @@ ${inputsHtml}
                                         <i data-lucide="settings-2" class="w-3.5 h-3.5 text-slate-500"></i> ${_t('cooling.cduEquipSizingTitle', null, 'CDU 設備自選與 N+1 檢核 (專屬架構型錄庫)')}
                                     </span>
                                     <div class="space-y-2">
-                                        ${cduSizingHtml}
+                                        ${ViewCooling.renderEquipTable(targetId, 'cdu', cduSizingList, 'qty_cdu_' + targetId + '_')}
                                     </div>
                                 </div>
                             </div>
@@ -927,7 +946,7 @@ ${inputsHtml}
                             </div>
 
                             <!-- 全寬氣冷拓樸圖 SVG (系統 2 專屬拓樸圖) -->
-                            ${fwTopoDiagram}
+                            ${ViewCooling.collapsible('schem_fw_' + targetId, _t('cooling.showSchematic', null, '系統示意圖'), fwTopoDiagram)}
                             `}
 
                             <!-- 下方 2 欄子面板: 水溫設定 (左) + 設備選型清單 (右) -->
@@ -980,7 +999,7 @@ ${inputsHtml}
                                         <span>${isRdhx ? _t('cooling.rdhxEquipSizing', null, 'RDHX 設備自選與 N+1 檢核') : _t('cooling.fwEquipSizing', null, 'Fanwall 設備自選與 N+1 檢核')}</span>
                                     </span>
                                     <div class="space-y-2">
-                                        ${fwSizingHtml}
+                                        ${ViewCooling.renderEquipTable(targetId, 'fanwall', fwSizingList, 'qty_fw_' + targetId + '_')}
                                     </div>
                                 </div>
                             </div>
@@ -1159,8 +1178,9 @@ ${inputsHtml}
             const schematic = (archDesc && archDesc.schematic) ? archDesc.schematic : (isLiquid ? 'series_trim' : 'air_plant');
 
             const state = window.AppStore?.state || {};
-            const plantRes = (state.results?.byPlant || []).find(r => r.plantId === plant.id);
-            const modeHours = isLiquid ? plantRes?.cduModeHours : plantRes?.fwModeHours;
+            // V12 U6：模擬結果的欄位是 id／modeHours（原本找 plantId／cduModeHours，永遠找不到，示意圖顯示 0 h）
+            const plantRes = (state.results?.byPlant || []).find(r => (r.id ?? r.plantId) === plant.id);
+            const modeHours = plantRes?.modeHours ?? (isLiquid ? plantRes?.cduModeHours : plantRes?.fwModeHours);
             const deficitHours = plantRes?.deficitHours;
 
             const safeName = window.UIKit ? window.UIKit.escapeHTML(plant.name) : plant.name;
@@ -1210,7 +1230,7 @@ ${inputsHtml}
                 let modelOptions = '';
                 (item.catalog || []).forEach(cat => {
                     const vendorPrefix = cat.vendor ? '[' + cat.vendor + '] ' : '';
-                    modelOptions += '<option value="' + cat.model + '" ' + (cat.model === item.selectedModel ? 'selected' : '') + '>' + vendorPrefix + cat.model + ' (' + cat.capKw + ' kW)</option>';
+                    modelOptions += '<option value="' + cat.model + '" ' + (cat.model === item.selectedModel ? 'selected' : '') + '>' + ViewCooling.favMark(item.key, cat.model) + vendorPrefix + cat.model + ' (' + cat.capKw + ' kW)</option>';
                 });
 
                 const effCap = item.effectiveCapKw !== undefined ? item.effectiveCapKw : (item.selectedQty * item.unitCapKw);
@@ -1268,9 +1288,10 @@ ${inputsHtml}
                             </div>
                             <div>
                                 <label class="block text-[9px] text-slate-400 font-bold mb-0.5">${_t('cooling.selectedQty', null, '選定台數')}</label>
-                                <input type="number" id="qty_plant_${plant.id}_${plant.loop}_${item.key}" min="1" max="50" value="${item.selectedQty}" onchange="ViewCooling.changeQty('${plant.id}', '${plant.loop}', '${item.key}', this.value)" onkeydown="if(event.key==='Enter')this.blur()" class="w-full text-xs font-black border rounded-lg p-1.5 bg-white text-slate-900 text-center">
+                                <input type="number" id="qty_plant_${plant.id}_${plant.loop}_${item.key}" min="1" max="999" value="${item.selectedQty}" onchange="ViewCooling.changeQty('${plant.id}', '${plant.loop}', '${item.key}', this.value)" onkeydown="if(event.key==='Enter')this.blur()" class="w-full text-xs font-black border rounded-lg p-1.5 bg-white text-slate-900 text-center">
                             </div>
                         </div>
+                        ${ViewCooling.equipToolsHtml(plant.id, plant.loop, item)}
                         <div class="text-[10px] flex justify-between text-slate-400 pt-0.5 border-t border-slate-200">
                             <span>${_t('cooling.totalCap', null, '總容量:')} ${(item.selectedQty * item.unitCapKw).toFixed(1)} kW</span>
                             <span>${_t('cooling.effectiveCapRedundancy', { label: standbyLbl }, `有效容量 (${standbyLbl}):`)} <strong class="${item.passed ? 'text-emerald-700 font-bold' : 'text-red-600 font-bold'}">${effCap.toFixed(1)} kW</strong></span>
@@ -1282,7 +1303,8 @@ ${inputsHtml}
             // 參數面板
             let paramsPanelHtml = '';
             if (isLiquid) {
-                const dcApproach = sys.dryCoolerApproachC ?? 5.0;
+                // V10-A3：排熱端 approach 依架構對應欄位（密閉式水塔＝ctApproachC，其他＝dryCoolerApproachC）
+                const dcApproach = sys[ViewCooling.rejApproachKey(sys)] ?? (ViewCooling.rejApproachKey(sys) === 'ctApproachC' ? 6.0 : 5.0);
                 const pheApproach = sys.pheApproachC ?? 2.0;
                 const fwsSupplyC = sys.fwsSupplyC ?? 42.0;
                 const cduFcThresh = (fwsSupplyC - dcApproach - pheApproach).toFixed(1);
@@ -1312,7 +1334,7 @@ ${inputsHtml}
                         <div class="p-2.5 bg-emerald-50 rounded-lg border border-emerald-200 text-xs text-emerald-950 flex justify-between items-center">
                             <div>
                                 <span class="font-bold text-[11px]">${_t('cooling.fcThreshFormula', null, 'Free Cooling 門檻:')}</span>
-                                <div class="text-[10px] text-emerald-700">T_fc = ${fwsSupplyC}°C − ${dcApproach}°C − ${pheApproach}°C = <strong class="text-xs font-black text-emerald-900">${cduFcThresh}°C DB</strong></div>
+                                <div class="text-[10px] text-emerald-700">${ViewCooling.fcThreshHtml(sys)}</div>
                             </div>
                             <span class="px-1.5 py-0.5 bg-white text-emerald-900 border border-emerald-300 rounded font-black text-[9px]">${_t('cooling.physicsLinked', null, '物理連動')}</span>
                         </div>
@@ -1375,13 +1397,11 @@ ${inputsHtml}
                         </div>
                     </div>
 
-                    <!-- 成員單元小標籤列 -->
-                    <div class="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-1.5">
-                        <div class="text-[11px] font-bold text-slate-600">${_t('cooling.membersCount', { n: members.length }, `${members.length} 成員`)}:</div>
-                        <div class="flex flex-wrap gap-1.5">
-                            ${memberPillsHtml || `<span class="text-xs text-slate-400">${_t('cooling.emptyPlant', null, '尚未加入任何成員單元')}</span>`}
-                        </div>
-                    </div>
+                    <!-- 成員單元：V10 收成一行，點開才看完整清單 -->
+                    ${ViewCooling.collapsible('members_' + plant.id, _t('cooling.membersLine', { n: members.length, names: ViewCooling.memberNames(members) }, `${members.length} 個成員：${ViewCooling.memberNames(members)}`), `
+                    <div class="flex flex-wrap gap-1.5">
+                        ${memberPillsHtml || `<span class="text-xs text-slate-400">${_t('cooling.emptyPlant', null, '尚未加入任何成員單元')}</span>`}
+                    </div>`)}
 
                     <!-- 架構選擇器 -->
                     <div class="max-w-2xl">
@@ -1394,21 +1414,28 @@ ${inputsHtml}
                         </select>
                     </div>
 
-                    <!-- 全寬拓樸圖 SVG -->
-                    ${topoDiagram}
 
-                    <!-- 下方 2 欄子面板: 水溫設定 (左) + 主機房設備選型清單 (右) -->
-                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-1">
-                        ${paramsPanelHtml}
-                        <div class="space-y-2.5">
-                            <span class="text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
-                                <i data-lucide="settings-2" class="w-3.5 h-3.5 text-slate-500"></i> ${_t('cooling.plantOverview', null, '共用主機房設備選型')}
-                            </span>
-                            <div class="space-y-2">
-                                ${sizingHtml || `<div class="p-4 text-center bg-slate-50 rounded-xl border text-xs text-slate-400">${_t('cooling.emptyPlant', null, '尚未產生選型資料')}</div>`}
-                            </div>
-                        </div>
+                    <!-- 全寬拓樸圖 SVG（預設收合） -->
+                    ${ViewCooling.collapsible('schem_plant_' + plant.id, _t('cooling.showSchematic', null, '系統示意圖'), topoDiagram)}
+
+                    <!-- V10 Phase 8：主機房設備表佔整列寬；水溫連動時參數面板改成一行摘要（水溫由全廠設計條件決定） -->
+                    <div class="space-y-2.5 pt-1">
+                        <span class="text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
+                            <i data-lucide="settings-2" class="w-3.5 h-3.5 text-slate-500"></i> ${_t('cooling.plantOverview', null, '共用主機房設備選型')}
+                        </span>
+                        ${sizingList.length ? ViewCooling.renderEquipTable(plant.id, plant.loop, sizingList, 'qty_plant_' + plant.id + '_' + plant.loop + '_') : `<div class="p-4 text-center bg-slate-50 rounded-xl border text-xs text-slate-400">${_t('cooling.emptyPlant', null, '尚未產生選型資料')}</div>`}
                     </div>
+                    ${(window.AppStore.getSiteCooling && window.AppStore.getSiteCooling().linkTemps) ? `
+                    <div class="flex flex-wrap items-center gap-3 text-xs text-slate-600 px-1">
+                        <span>${isLiquid
+                            ? _t('cooling.plantLinkedLiq', { s: sys.fwsSupplyC, r: sys.fwsReturnC }, `水溫依全廠設計條件：FWS ${sys.fwsSupplyC} / ${sys.fwsReturnC} °C`)
+                            : _t('cooling.plantLinkedAir', { s: sys.chwSupplyC, r: sys.chwReturnC }, `水溫依全廠設計條件：冰水 ${sys.chwSupplyC} / ${sys.chwReturnC} °C`)}</span>
+                        <span class="text-slate-400">|</span>
+                        <label class="flex items-center gap-1">${_t('cooling.plantHead', null, '本系統泵揚程 m')}
+                            <input type="number" id="plantHeadIn_${plant.id}" value="${sys.pumpHeadM ?? (isLiquid ? 28 : 22)}" step="1" onchange="ViewCooling.updatePlantParams('${plant.id}')" onkeydown="if(event.key==='Enter')this.blur()" class="w-16 text-xs font-bold text-center border border-slate-300 rounded-md py-0.5 bg-white">
+                        </label>
+                    </div>` : `
+                    <div>${paramsPanelHtml}</div>`}
                 </div>
             `;
         },
@@ -1566,10 +1593,41 @@ ${inputsHtml}
             const plant = window.AppStore.getCoolingPlant(plantId);
             if (!plant || !plant.system) return;
             const sys = plant.system;
+            // V10 Phase 7：全廠水溫連動時，機房的水溫改為修改全廠設定
+            const S = window.AppStore;
+            const linked = S.getSiteCooling && S.getSiteCooling().linkTemps;
+            if (linked) {
+                if (plant.loop === 'liquid') {
+                    const fwsS = num('plantFwsSupplyIn_' + plantId, sys.fwsSupplyC);
+                    const fwsR = num('plantFwsReturnIn_' + plantId, sys.fwsReturnC);
+                    if (Math.abs(fwsS - sys.fwsSupplyC) > 1e-9) S.setSiteCoolingTemp('liquid', 'fwsSupplyC', fwsS);
+                    else if (Math.abs(fwsR - sys.fwsReturnC) > 1e-9) S.setSiteCoolingTemp('liquid', 'fwsReturnC', fwsR);
+                    const dc = num('plantDcAppIn_' + plantId, sys.dryCoolerApproachC);
+                    if (Math.abs(dc - (sys.dryCoolerApproachC ?? dc)) > 1e-9) S.setSiteCoolingTemp('liquid', 'dryCoolerApproachC', dc);
+                    if (document.getElementById('plantPheAppIn_' + plantId)) {
+                        const ph = num('plantPheAppIn_' + plantId, sys.pheApproachC);
+                        if (Math.abs(ph - (sys.pheApproachC ?? ph)) > 1e-9) S.setSiteCoolingTemp('liquid', 'pheApproachC', ph);
+                    }
+                } else {
+                    const cs = num('plantChwSupplyIn_' + plantId, sys.chwSupplyC);
+                    const cr = num('plantChwReturnIn_' + plantId, sys.chwReturnC);
+                    if (Math.abs(cs - sys.chwSupplyC) > 1e-9) S.setSiteCoolingTemp('air', 'chwSupplyC', cs);
+                    else if (Math.abs(cr - sys.chwReturnC) > 1e-9) S.setSiteCoolingTemp('air', 'chwReturnC', cr);
+                }
+                const headEl0 = document.getElementById('plantHeadIn_' + plantId);
+                if (headEl0) {
+                    const v = parseFloat(headEl0.value);
+                    if (Number.isFinite(v)) sys.pumpHeadM = v;
+                }
+                S.syncAllUnitsFromPlants();
+                S.notify();
+                this.scheduleRender();
+                return;
+            }
             if (plant.loop === 'liquid') {
                 sys.fwsSupplyC = num('plantFwsSupplyIn_' + plantId, 42.0);
                 sys.fwsReturnC = num('plantFwsReturnIn_' + plantId, 54.0);
-                sys.dryCoolerApproachC = num('plantDcAppIn_' + plantId, 5.0);
+                sys[this.rejApproachKey(sys)] = num('plantDcAppIn_' + plantId, sys[this.rejApproachKey(sys)] ?? 5.0);
                 const pheEl = document.getElementById('plantPheAppIn_' + plantId);
                 if (pheEl) sys.pheApproachC = num('plantPheAppIn_' + plantId, 2.0);
                 const headEl = document.getElementById('plantHeadIn_' + plantId);
@@ -1641,6 +1699,500 @@ ${inputsHtml}
             this.render(document.getElementById('stepContent'));
         },
 
+        // ===== V10-A3：自然冷卻門檻依架構（乾球 DB／濕球 WB／等效乾球）=====
+        // 門檻值取自架構的 operatingPoint().thresholds（與計算引擎同一套公式），畫面不自行推算
+        rejApproachKey(sys) {
+            return (sys && sys.architecture === 'cooling_tower_hx') ? 'ctApproachC' : 'dryCoolerApproachC';
+        },
+        fcThreshInfo(sys) {
+            const reg = window.CoolingArchRegistry;
+            const arch = reg && sys ? reg.get(sys.architecture) : null;
+            if (!arch || typeof arch.operatingPoint !== 'function') return null;
+            let op = null;
+            try { op = arch.operatingPoint(sys, { db: 0, wb: 0 }, {}); } catch (_) { op = null; }
+            const th = op && op.thresholds;
+            if (!th || th.basis === 'none' || !Number.isFinite(Number(th.full))) return { basis: 'none' };
+            const fws = Number(sys.fwsSupplyC);
+            const appKey = this.rejApproachKey(sys);
+            const app = Number(sys[appKey] ?? (appKey === 'ctApproachC' ? 6.0 : 5.0));
+            const phe = Math.max(0, Number((fws - app - Number(th.full)).toFixed(2)));
+            const unit = th.basis === 'wb' ? 'WB' : (th.basis === 'db_eff' ? _t('cooling.dbEff', null, '等效 DB') : 'DB');
+            const appLabel = appKey === 'ctApproachC' ? _t('cooling.towerAbbr', null, '水塔') : _t('cooling.dryCoolerAbbr', null, '乾冷器');
+            const formula = `T_fc = ${fws}°C (FWS) − ${app}°C (${appLabel})${phe > 0.01 ? ' − ' + phe + '°C (' + _t('cooling.pheAbbr', null, '板換') + ')' : ''} = `;
+            return { basis: th.basis, full: Number(th.full), unit, formula, appKey, app, phe };
+        },
+        fcThreshHtml(sys) {
+            const fi = this.fcThreshInfo(sys);
+            if (!fi || fi.basis === 'none') return `<span class="text-slate-500">${_t('cooling.fcNone', null, '本架構全年以冰機製冷，沒有自然冷卻門檻')}</span>`;
+            const note = fi.basis === 'wb' ? _t('cooling.fcWbNote', null, '（蒸發式排熱，以濕球溫度判斷）') : (fi.basis === 'db_eff' ? _t('cooling.fcDbEffNote', null, '（絕熱預冷後的等效乾球）') : _t('cooling.fcDbNote', null, '（乾式排熱，以乾球溫度判斷）'));
+            return `${fi.formula}<strong class="text-xs font-black text-emerald-900">${fi.full.toFixed(1)}°C ${fi.unit}</strong> <span class="text-emerald-700">${note}</span>`;
+        },
+
+        // ===== V10 Phase 8：Step 4 改版 =====
+        sectionHeader(no, title, desc, statusHtml) {
+            return `<div class="flex items-start justify-between gap-3 pt-2 px-1" id="step4sec${no}">
+                <div class="flex items-start gap-2.5">
+                    <span class="w-7 h-7 shrink-0 rounded-full bg-sky-600 text-white text-sm font-black flex items-center justify-center">${no}</span>
+                    <div>
+                        <div class="text-sm font-black text-slate-900">${title}</div>
+                        <div class="text-[11px] text-slate-500">${desc}</div>
+                    </div>
+                </div>
+                <div class="shrink-0">${statusHtml || ''}</div>
+            </div>`;
+        },
+        secStatus(ok, text) {
+            return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold ${ok ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}">${ok ? '✓' : '✗'} ${text}</span>`;
+        },
+        plantsStatus(state) {
+            const plants = (state.coolingPlants || []).filter(p => (p.memberIds || []).length);
+            if (!plants.length) return '';
+            const fails = plants.reduce((n, p) => n + (p.system?.sizing || []).filter(x => x.requiredKw > 0 && x.passed === false).length, 0);
+            return this.secStatus(fails === 0, fails === 0 ? _t('cooling.secAllOk', null, '全部合格') : _t('cooling.secFailN', { n: fails }, `${fails} 項不合格`));
+        },
+        terminalStatus(targets) {
+            let fails = 0;
+            targets.forEach(t => ['cduSystem', 'fanwallSystem'].forEach(k => (t.obj.plantDesign[k]?.sizing || []).forEach(x => {
+                if (['cdu_unit', 'crah_unit', 'rdhx_unit'].includes(x.key) && x.requiredKw > 0 && x.passed === false) fails++;
+            })));
+            return this.secStatus(fails === 0, fails === 0 ? _t('cooling.secAllOk', null, '全部合格') : _t('cooling.secFailN', { n: fails }, `${fails} 項不合格`));
+        },
+        memberNames(members) {
+            return (members || []).map(m => {
+                const n = String(m.shortName || m.name || '').split(/\s*\(/)[0];
+                return window.UIKit ? window.UIKit.escapeHTML(n) : n;
+            }).join('、');
+        },
+
+        _num(v, d = 1) {
+            return (v === null || v === undefined || !Number.isFinite(Number(v))) ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+        },
+
+        // A. 全廠設計條件
+        renderSitePanel() {
+            const S = window.AppStore;
+            if (!S || typeof S.getSiteCooling !== 'function') return '';
+            const sc = S.getSiteCooling();
+            const L = sc.liquid, Ai = sc.air, fws = S.siteFws();
+            const units = S._allCoolingUnits();
+            const plants = (S.state.coolingPlants || []);
+            // V10-A4：依實際使用的液冷架構（共用機房＋非成員單元）決定要顯示哪些 approach 與門檻（DB／WB），門檻取自架構本身的計算
+            const liqSystems = [...plants.filter(p => p.loop === 'liquid' && (p.memberIds || []).length).map(p => p.system),
+                ...units.map(u => u.plantDesign?.cduSystem).filter(c => c && !c.plantId)].filter(Boolean);
+            const archSeen = new Map();
+            liqSystems.forEach(sys => { if (!archSeen.has(sys.architecture)) archSeen.set(sys.architecture, sys); });
+            const thInfos = [...archSeen.values()].map(sys => ({ sys, fi: this.fcThreshInfo(sys) }));
+            const usesDc = thInfos.some(x => x.fi && x.fi.basis !== 'none' && x.fi.appKey === 'dryCoolerApproachC');
+            const usesCt = thInfos.some(x => x.fi && x.fi.appKey === 'ctApproachC');
+            const anyPhe = thInfos.some(x => x.fi && x.fi.phe > 0.01);
+            const archName = (id) => { const a = window.CoolingArchRegistry ? window.CoolingArchRegistry.get(id) : null; return (a && (a.cardLabel || a.dashboardLabel)) || id; };
+            const threshChips = thInfos.map(x => {
+                if (!x.fi || x.fi.basis === 'none') return `<span class="px-2 py-1 rounded-md bg-slate-50 border border-slate-200 text-[11px] text-slate-600">${archName(x.sys.architecture)}：${_t('cooling.fcNoneShort', null, '全年冰機')}</span>`;
+                return `<span class="px-2 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-black text-emerald-800" title="${archName(x.sys.architecture)}">${x.fi.unit} ≤ ${this._num(x.fi.full, 1)} °C</span>`;
+            }).join(' ');
+            const inp = (id, loop, key, val, step = 0.5) => `<input type="number" id="${id}" value="${val}" step="${step}" onchange="ViewCooling.setSiteTemp('${loop}', '${key}', this.value)" onkeydown="if(event.key==='Enter')this.blur()" class="w-16 text-xs font-bold text-center border border-slate-400 rounded-md py-1 bg-white">`;
+            // 算出來的值（仍可修改）：灰底
+            const der = (id, loop, key, val, step = 0.5) => `<input type="number" id="${id}" value="${val}" step="${step}" title="${_t('cooling.derivedTip', null, '自動算出的值；修改時會反推上游數值')}" onchange="ViewCooling.setSiteTemp('${loop}', '${key}', this.value)" onkeydown="if(event.key==='Enter')this.blur()" class="w-16 text-xs font-bold text-center border border-slate-200 rounded-md py-1 bg-slate-100 text-slate-600">`;
+            const node = (title, body, cls) => `<div class="flex flex-col items-center gap-1 px-2.5 py-2 rounded-xl border ${cls}"><span class="text-[10px] font-bold">${title}</span><div class="flex items-center gap-1">${body}</div></div>`;
+            const link = (label, body) => `<div class="flex flex-col items-center gap-0.5 text-slate-400"><span class="text-[10px]">${label}</span><div class="flex items-center gap-1">${body}<span class="text-lg leading-none">→</span></div></div>`;
+            const lbl = (t) => `<span class="text-[11px] text-slate-500">${t}</span>`;
+            const btn = 'px-2 py-0.5 rounded-md border text-[10px] font-bold bg-white hover:bg-slate-100 text-slate-700 border-slate-300';
+            const headOf = (loop) => {
+                const p = plants.find(x => x.loop === loop && x.system?.pumpHeadM);
+                if (p) return p.system.pumpHeadM;
+                const u = units.find(x => (loop === 'liquid' ? x.plantDesign?.cduSystem : x.plantDesign?.fanwallSystem)?.pumpHeadM);
+                return u ? (loop === 'liquid' ? u.plantDesign.cduSystem.pumpHeadM : u.plantDesign.fanwallSystem.pumpHeadM) : '';
+            };
+            const overrides = units.filter(u => u.plantDesign?.cduSystem?.tempOverride || u.plantDesign?.fanwallSystem?.tempOverride).map(u => u.name);
+            const liquidRow = sc.linkTemps ? `
+                <div class="space-y-1.5">
+                    <div class="text-xs font-black text-purple-900">${_t('cooling.siteLiquidChain', null, '液冷水溫鏈（晶片 → CDU → 設施水 FWS → 排熱設備 → 外氣）')}</div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        ${node(_t('cooling.nodeChip', null, '晶片側 TCS 供 / 回 °C'), inp('siteSecSupplyIn', 'liquid', 'secSupplyC', L.secSupplyC) + '<span class="text-slate-400">/</span>' + inp('siteSecReturnIn', 'liquid', 'secReturnC', L.secReturnC), 'border-purple-200 bg-purple-50/60 text-purple-900')}
+                        ${link(_t('cooling.linkCdu', null, 'CDU approach'), inp('siteCduAppIn', 'liquid', 'cduApproachC', L.cduApproachC))}
+                        ${node(_t('cooling.nodeFws', null, '設施水 FWS 供 / 回 °C'), der('siteFwsSupplyIn', 'liquid', 'fwsSupplyC', fws.supplyC) + '<span class="text-slate-400">/</span>' + der('siteFwsReturnIn', 'liquid', 'fwsReturnC', fws.returnC), 'border-slate-200 bg-slate-50 text-slate-700')}
+                        ${anyPhe ? link(_t('cooling.linkPhe', null, 'PHE approach'), inp('sitePheAppIn', 'liquid', 'pheApproachC', L.pheApproachC)) : ''}
+                        ${(usesDc || !usesCt) ? link(_t('cooling.linkRej', null, '乾冷器 approach'), inp('siteDcAppIn', 'liquid', 'dryCoolerApproachC', L.dryCoolerApproachC)) : ''}
+                        ${usesCt ? link(_t('cooling.linkCt', null, '水塔 approach（對濕球）'), inp('siteCtAppIn', 'liquid', 'ctApproachC', L.ctApproachC)) : ''}
+                        ${node(_t('cooling.nodeOutdoor', null, '外氣全自然冷卻門檻'), threshChips || '—', 'border-emerald-200 bg-white text-emerald-800')}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                        <span>${_t('cooling.presetLabel', null, '快速套用：')}</span>
+                        <button class="${btn}" onclick="ViewCooling.applySitePreset('general')">${_t('cooling.presetGeneral', null, '一般設計（晶片 45/55、approach 4／5／2、冰水 22/32）')}</button>
+                        <button class="${btn}" onclick="ViewCooling.applySitePreset('nvidia')">${_t('cooling.presetNvidiaRef', null, 'NVIDIA 參考（晶片 45/57）')}</button>
+                    </div>
+                </div>
+                <div class="space-y-1.5">
+                    <div class="text-xs font-black text-indigo-900">${_t('cooling.siteAirChain', null, '氣冷水溫（冰水 → CRAH／風牆）')}</div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        ${node(_t('cooling.nodeChw', null, '冰水 CHW 供 / 回 °C'), inp('siteChwSupplyIn', 'air', 'chwSupplyC', Ai.chwSupplyC) + '<span class="text-slate-400">/</span>' + inp('siteChwReturnIn', 'air', 'chwReturnC', Ai.chwReturnC), 'border-indigo-200 bg-indigo-50/60 text-indigo-900')}
+                        <span class="text-lg leading-none text-slate-400">→</span>
+                        ${node(_t('cooling.nodeCrah', null, 'CRAH／風牆'), `<span class="text-[11px] text-slate-500">${_t('cooling.nodeCrahNote', null, '冰水溫度越高，自然冷卻時數越多')}</span>`, 'border-slate-200 bg-white text-slate-700')}
+                        <span class="flex gap-1 ml-2">
+                            <button class="${btn}" onclick="ViewCooling.applySiteAirPreset(22, 32)">22/32</button>
+                            <button class="${btn}" onclick="ViewCooling.applySiteAirPreset(12, 18)">12/18</button>
+                        </span>
+                    </div>
+                </div>` : `
+                <div class="text-xs text-slate-600">${_t('cooling.siteUnlinked', null, '全廠水溫連動已關閉：各系統水溫在各自卡片中獨立設定。')}</div>`;
+            return `
+                <div class="bg-white p-4 rounded-2xl shadow-sm border-2 border-sky-200 space-y-3" id="sitePanel">
+                    <div class="flex items-center justify-between flex-wrap gap-2">
+                        <span class="text-[11px] text-slate-500 flex items-center gap-1.5"><i data-lucide="thermometer" class="w-4 h-4 text-sky-600"></i>${_t('cooling.siteHint', null, '改任何一格，其他相關數值會自動跟著算')}</span>
+                        <label class="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                            <input type="checkbox" id="siteLinkChk" ${sc.linkTemps ? 'checked' : ''} onchange="ViewCooling.setTempLink(this.checked)">
+                            ${_t('cooling.siteLink', null, '全廠水溫連動（改一處，所有單元與機房一起改）')}
+                        </label>
+                    </div>
+                    ${liquidRow}
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-2 pt-2 border-t border-slate-100">
+                        <span class="text-xs font-black text-slate-700">${_t('cooling.siteBatch', null, '批次設定')}</span>
+                        ${lbl(_t('cooling.siteHeadLiq', null, '液冷泵揚程 m'))}<input type="number" id="siteHeadLiqIn" value="${headOf('liquid')}" step="1" class="w-16 text-xs font-bold text-center border border-slate-300 rounded-md py-1 bg-white">
+                        <button class="${btn}" onclick="ViewCooling.applyHeadAll('liquid')">${_t('cooling.applyAll', null, '套用到全部')}</button>
+                        ${lbl(_t('cooling.siteHeadAir', null, '氣冷泵揚程 m'))}<input type="number" id="siteHeadAirIn" value="${headOf('air')}" step="1" class="w-16 text-xs font-bold text-center border border-slate-300 rounded-md py-1 bg-white">
+                        <button class="${btn}" onclick="ViewCooling.applyHeadAll('air')">${_t('cooling.applyAll', null, '套用到全部')}</button>
+                        ${lbl(_t('cooling.siteOutdoorFluid', null, '室外迴路流體'))}
+                        <select id="siteFluidSel" title="${_t('cooling.siteOutdoorFluidTip', null, '直接進入乾冷器／冷卻水塔的迴路（有板熱時為板熱外側）。影響泵流量與設備工況比對。')}" onchange="window.AppStore.setOutdoorFluid(this.value); ViewCooling.render(document.getElementById('stepContent'))" class="text-xs font-bold border border-slate-300 rounded-md py-1 px-1 bg-white">
+                            <option value="water" ${(sc.liquid.outdoorFluid || 'water') === 'water' ? 'selected' : ''}>${_t('cooling.fluidWater', null, '清水')}</option>
+                            <option value="glycol" ${sc.liquid.outdoorFluid === 'glycol' ? 'selected' : ''}>${_t('cooling.fluidGlycol', null, '乙二醇水溶液')}</option>
+                        </select>
+                        ${lbl(_t('cooling.siteRedundancy', null, '冗餘等級'))}
+                        <select id="siteRedSel" class="text-xs font-bold border border-slate-300 rounded-md py-1 px-1 bg-white">
+                            ${['N', 'N+1', 'N+2', '2N'].map(r => `<option value="${r}" ${r === 'N+1' ? 'selected' : ''}>${r}</option>`).join('')}
+                        </select>
+                        <button class="${btn}" onclick="ViewCooling.applyRedundancyAll()">${_t('cooling.applyAll', null, '套用到全部')}</button>
+                    </div>
+                    ${overrides.length ? `<div class="text-[11px] text-amber-700">${_t('cooling.siteOverrides', { names: overrides.join('、') }, `獨立設定水溫的單元：${overrides.join('、')}`)}</div>` : ''}
+                </div>`;
+        },
+
+        setSiteTemp(loop, key, value) {
+            window.AppStore.setSiteCoolingTemp(loop, key, value);
+            this.scheduleRender();
+        },
+        setTempLink(on) {
+            window.AppStore.setTempLink(on);
+            this.render(document.getElementById('stepContent'));
+        },
+        // 預設值：'nvidia' = NVIDIA 參考 45/57（沿用既有數值）；其他 = 一般設計（assumptions.js design_*，使用者指定）
+        presetLiquid(preset) {
+            const A0 = (k, fb) => (typeof window.A === 'function') ? window.A(k) : fb;
+            if (preset === 'nvidia') return { secSupplyC: 45.0, secReturnC: 57.0, cduApproachC: 4.0, dryCoolerApproachC: 5.0, pheApproachC: 2.0 };
+            return {
+                secSupplyC: A0('design_tcs_supply_c', 45.0), secReturnC: A0('design_tcs_return_c', 55.0), cduApproachC: A0('design_cdu_approach_c', 4.0),
+                dryCoolerApproachC: A0('design_rej_approach_c', 5.0), pheApproachC: A0('design_phe_approach_c', 2.0)
+            };
+        },
+        applySitePreset(preset) {
+            const S = window.AppStore, L = S.getSiteCooling().liquid;
+            Object.assign(L, this.presetLiquid(preset));
+            if (preset !== 'nvidia') {
+                const A0 = (k, fb) => (typeof window.A === 'function') ? window.A(k) : fb;
+                Object.assign(S.getSiteCooling().air, { chwSupplyC: A0('design_chw_supply_c', 22.0), chwReturnC: A0('design_chw_return_c', 32.0) });
+            }
+            S.applySiteCoolingToAll();
+            S.notify();
+            this.render(document.getElementById('stepContent'));
+        },
+        applySiteAirPreset(sup, ret) {
+            const S = window.AppStore;
+            Object.assign(S.getSiteCooling().air, { chwSupplyC: sup, chwReturnC: ret });
+            S.applySiteCoolingToAll();
+            S.notify();
+            this.render(document.getElementById('stepContent'));
+        },
+        applyHeadAll(loop) {
+            const el = document.getElementById(loop === 'liquid' ? 'siteHeadLiqIn' : 'siteHeadAirIn');
+            const v = parseFloat(el?.value);
+            if (!Number.isFinite(v) || v <= 0) return;
+            window.AppStore.applyPumpHeadToAll(loop, v);
+            this.render(document.getElementById('stepContent'));
+        },
+        applyRedundancyAll() {
+            const v = document.getElementById('siteRedSel')?.value;
+            if (!v) return;
+            if (typeof confirm === 'function' && !confirm(_t('cooling.confirmRedAll', { r: v }, `將所有設備的冗餘等級改為 ${v}？`))) return;
+            window.AppStore.applyRedundancyToAll(v);
+            this.render(document.getElementById('stepContent'));
+        },
+
+        // 型號下拉：★常用 → 可行且台數少 → 其他；選項顯示需要台數與餘裕
+        modelOptionsHtml(item) {
+            const prev = item.optionPreview || [];
+            const byModel = new Map(prev.map(p => [p.model, p]));
+            const isPump = window.SizingEngine && window.SizingEngine.isPumpItem && window.SizingEngine.isPumpItem(item);
+            const S = window.AppStore;
+            const fav = (m) => !!(S && S.isFavoriteModel && S.isFavoriteModel(item.key, m));
+            const cats = (item.catalog || []).slice().sort((a, b) => {
+                const pa = byModel.get(a.model), pb = byModel.get(b.model);
+                const ka = [fav(a.model) ? 0 : 1, pa && pa.feasible ? 0 : 1, pa ? pa.units : 9999, a.capKw];
+                const kb = [fav(b.model) ? 0 : 1, pb && pb.feasible ? 0 : 1, pb ? pb.units : 9999, b.capKw];
+                for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
+                return 0;
+            });
+            // V11 Phase 3：已核對型號（device_catalog/verified）分組：工況相符 → 工況不符 → 未核對（舊型錄）
+            const SE = window.SizingEngine;
+            const isVer = (c) => !!(SE && SE.isVerifiedModel && SE.isVerifiedModel(c));
+            const anyVerified = cats.some(isVer);
+            const issuesOf = (c) => (byModel.get(c.model)?.issues) || [];
+            const group = (c) => !isVer(c) ? 2 : (issuesOf(c).length ? 1 : 0);
+            const optHtml = (c) => {
+                const p = byModel.get(c.model);
+                const vendor = c.vendor && !String(c.model).startsWith(String(c.vendor).split(' ')[0]) ? '[' + c.vendor + '] ' : '';
+                const ver = isVer(c);
+                const warn = ver ? _t('cooling.optVerified', null, '✔ ')
+                    : ((c._verified === false || !c._source) ? '⚠ ' : '');
+                let tail = ' (' + c.capKw + ' kW)';
+                if (p && item.requiredKw > 0) {
+                    tail = _t('cooling.optTail', { cap: c.capKw, n: p.units, m: p.marginPct == null ? '—' : p.marginPct.toFixed(0) }, `｜${c.capKw} kW｜需 ${p.units} 台｜餘裕 ${p.marginPct == null ? '—' : p.marginPct.toFixed(0)}%`)
+                        + (isPump && p.headOk === false ? _t('cooling.optHeadShort', null, '｜揚程不足') : '');
+                }
+                if (issuesOf(c).length) tail += _t('cooling.optMismatch', null, '｜⚠ 工況不符');
+                if (anyVerified && !ver) tail += _t('cooling.optUnverified', null, '（未核對）');
+                const label = (fav(c.model) ? '★ ' : '') + warn + vendor + c.model + tail;
+                const safe = String(label).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+                const tip = issuesOf(c).join('；') || (ver ? (c._source || '') : '');
+                const title = tip ? ` title="${String(tip).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"` : '';
+                return `<option value="${String(c.model).replace(/"/g, '&quot;')}"${title} ${c.model === item.selectedModel ? 'selected' : ''}>${safe}</option>`;
+            };
+            if (!anyVerified) return cats.map(optHtml).join('');
+            const labels = [_t('cooling.grpVerified', null, '✔ 已核對（額定工況相符）'), _t('cooling.grpMismatch', null, '✔ 已核對，但額定工況與設計不符'), _t('cooling.grpLegacy', null, '未核對（舊型錄）')];
+            return [0, 1, 2].map(g => {
+                const list = cats.filter(c => group(c) === g);
+                if (!list.length) return '';
+                return `<optgroup label="${labels[g].replace(/"/g, '&quot;')}">${list.map(optHtml).join('')}</optgroup>`;
+            }).join('');
+        },
+
+        // 設備表格（一列一台設備）
+        renderEquipTable(ownerId, sysType, list, qtyIdPrefix) {
+            const SE = window.SizingEngine;
+            // V10：不合格的列排到最前面
+            // V10-A：需求為 0 的項目（例如機房內殘留的終端設備、無板換時的排熱側泵）不顯示
+            const sorted = (list || []).filter(it => (it.requiredKw || 0) > 0).sort((a, b) => ((a.requiredKw > 0 && a.passed === false) ? 0 : 1) - ((b.requiredKw > 0 && b.passed === false) ? 0 : 1));
+            const rows = sorted.map(item => {
+                const isPump = SE && SE.isPumpItem && SE.isPumpItem(item);
+                const red = item.redundancy || 'N+1';
+                const effCap = item.effectiveCapKw !== undefined ? item.effectiveCapKw : (item.selectedQty * item.unitCapKw);
+                const margin = item.requiredKw > 0 ? ((effCap / item.requiredKw) - 1) * 100 : null;
+                const ok = item.requiredKw > 0 ? !!item.passed : true;
+                const marginCls = margin == null ? 'text-slate-400' : (margin < 0 ? 'text-red-600' : (margin < 10 ? 'text-amber-700' : 'text-emerald-700'));
+                const notes = [], infos = [];
+                if (isPump && item.pumpChecks && item.requiredKw > 0) {
+                    const pc = item.pumpChecks;
+                    if (!pc.motorOk) notes.push(_t('cooling.pumpMotorShort', null, '馬達功率不足'));
+                    if (!pc.flowOk) notes.push(_t('cooling.pumpFlowShort', null, '流量不足'));
+                    if (!pc.headOk) notes.push(_t('cooling.pumpHeadShort', null, '揚程不足'));
+                }
+                if (Array.isArray(item.ratingIssues) && item.ratingIssues.length && item.requiredKw > 0) {
+                    infos.push(_t('cooling.ratingMismatchInfo', { list: item.ratingIssues.join('；') }, `額定工況不符：${item.ratingIssues.join('；')}，型錄容量不宜直接套用`));
+                }
+                if (item.key === 'trim_chiller' && item.maxMechanicalKw !== undefined && item.maxMechanicalPassed === false) {
+                    // Trim 冰機本來就不是設計成全機械製冷，Mode 3 不足只是提示，不算不合格
+                    infos.push(_t('cooling.mode3Short', { kw: Number(item.maxMechanicalKw).toFixed(0) }, `Mode 3 全機械製冷 ${Number(item.maxMechanicalKw).toFixed(0)} kW 不足`));
+                }
+                if ((item.selectedQty || 0) > 20) infos.push(_t('cooling.tooManyShort', null, '台數偏多，建議自動選型'));
+                if (item.replacedModel) infos.push(_t('cooling.modelReplaced', { m: item.replacedModel }, `原型號「${item.replacedModel}」不適用本架構，已改為自動選型`));
+                const reqTitle = String(item.requiredText || '').replace(/<[^>]+>/g, '').replace(/"/g, '&quot;');
+                const fav = window.AppStore?.isFavoriteModel ? window.AppStore.isFavoriteModel(item.key, item.selectedModel) : false;
+                const safeModel = String(item.selectedModel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                const qid = qtyIdPrefix + item.key;
+                const ib = 'w-6 h-6 rounded border border-slate-300 bg-white hover:bg-slate-100 text-xs font-black';
+                return `
+                    <tr class="border-t border-slate-200 ${ok ? '' : 'bg-red-50/60'}">
+                        <td class="py-1.5 px-2 align-top" title="${reqTitle}">
+                            <div class="text-xs font-bold text-slate-900 min-w-[9rem]">${String(item.label || item.key).split(' (')[0]}</div>
+                            <div class="text-[10px] text-slate-500">${_t('cooling.reqShort', { kw: this._num(item.requiredKw, 0) }, `需求 ${this._num(item.requiredKw, 0)} kW`)}${isPump ? ' ' + _t('cooling.motorShaft', null, '(軸功率)') : ''}</div>
+                            ${notes.length ? `<div class="text-[10px] font-bold text-red-600">${notes.join('；')}</div>` : ''}
+                            ${infos.length ? `<div class="text-[10px] text-amber-700">${infos.join('；')}</div>` : ''}
+                        </td>
+                        <td class="py-1.5 px-2 align-top">
+                            <select onchange="ViewCooling.changeModel('${ownerId}', '${sysType}', '${item.key}', this.value)" class="w-full max-w-[22rem] text-[11px] font-bold border border-slate-300 rounded-md p-1 bg-white text-slate-800">${this.modelOptionsHtml(item)}</select>
+                        </td>
+                        <td class="py-1.5 px-2 align-top">
+                            <select onchange="ViewCooling.changeRedundancy('${ownerId}', '${sysType}', '${item.key}', this.value)" class="text-[11px] font-bold border border-slate-300 rounded-md p-1 bg-white">
+                                ${['N', 'N+1', 'N+2', '2N'].map(r => `<option value="${r}" ${r === red ? 'selected' : ''}>${r}</option>`).join('')}
+                            </select>
+                        </td>
+                        <td class="py-1.5 px-2 align-top whitespace-nowrap">
+                            <button id="${qid}_dec" class="${ib}" onclick="ViewCooling.stepQty('${ownerId}', '${sysType}', '${item.key}', -1, this.id)">−</button>
+                            <input type="number" id="${qid}" min="1" max="999" value="${item.selectedQty}" onchange="ViewCooling.changeQty('${ownerId}', '${sysType}', '${item.key}', this.value)" onkeydown="if(event.key==='Enter')this.blur()" class="w-12 text-xs font-black text-center border border-slate-300 rounded-md py-0.5 bg-white">
+                            <button id="${qid}_inc" class="${ib}" onclick="ViewCooling.stepQty('${ownerId}', '${sysType}', '${item.key}', 1, this.id)">+</button>
+                        </td>
+                        <td class="py-1.5 px-2 align-top text-right text-[11px] tabular-nums whitespace-nowrap">${this._num(effCap, 0)} / ${this._num(item.requiredKw, 0)}</td>
+                        <td class="py-1.5 px-2 align-top text-right text-[11px] font-bold tabular-nums ${marginCls}">${margin == null ? '—' : margin.toFixed(1) + '%'}</td>
+                        <td class="py-1.5 px-2 align-top text-center text-sm font-black ${ok ? 'text-emerald-600' : 'text-red-600'}">${ok ? '✓' : '✗'}</td>
+                        <td class="py-1.5 px-2 align-top whitespace-nowrap">
+                            ${isPump ? '' : `<button title="${_t('cooling.autoSelectTitle', null, '從型錄挑選降額後台數最少、容量不過大的型號')}" onclick="ViewCooling.autoSelect('${ownerId}', '${sysType}', '${item.key}')" class="px-1.5 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[10px] font-bold">${_t('cooling.autoShort', null, '自動')}</button>`}
+                            <button title="${_t('cooling.favOff', null, '☆ 設為常用')}" onclick="ViewCooling.toggleFavorite('${item.key}', '${safeModel}')" class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${fav ? 'bg-amber-50 text-amber-700 border-amber-300' : 'bg-white text-slate-400 border-slate-300'}">${fav ? '★' : '☆'}</button>
+                        </td>
+                    </tr>`;
+            }).join('');
+            if (!rows) return '';
+            const th = (txt, tip, cls = '') => `<th class="py-1.5 px-2 ${cls}" title="${tip}"><span class="border-b border-dotted border-slate-400 cursor-help">${txt}</span></th>`;
+            return `
+                <div class="text-[11px] text-slate-500 px-1 pb-1">${_t('cooling.tableLegend', null, '「自動」：從型錄挑台數最少、容量不過大的型號。☆：設為常用，下次優先列出。⚠：型錄數值沒有出處。紅底列：容量不足，需要加台數或換大型號。')}</div>
+                <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                    <table class="w-full text-left">
+                        <thead class="bg-slate-50 text-[10px] text-slate-500 font-bold">
+                            <tr>
+                                ${th(_t('cooling.thEquip', null, '設備'), _t('cooling.thEquipTip', null, '游標停在設備名稱上可看完整需求說明'))}
+                                ${th(_t('cooling.thModel', null, '型號（需要台數／餘裕）'), _t('cooling.thModelTip', null, '每個選項後面是「選這台時需要的台數（含備用）」與「有效容量比需求多出的百分比」'))}
+                                ${th(_t('cooling.thRed', null, '冗餘'), _t('cooling.thRedTip', null, 'N+1：多 1 台備用；N+2：多 2 台；2N：全部雙份'))}
+                                ${th(_t('cooling.thQty', null, '台數'), _t('cooling.thQtyTip', null, '含備用的總台數；−／＋ 可微調'))}
+                                ${th(_t('cooling.thEffReq', null, '有效／需求 kW'), _t('cooling.thEffReqTip', null, '有效容量 = 運轉台數（扣掉備用）× 單機容量 × 降額係數'), 'text-right')}
+                                ${th(_t('cooling.thMargin', null, '餘裕'), _t('cooling.thMarginTip', null, '有效容量 ÷ 需求 − 1；負值代表容量不足'), 'text-right')}
+                                <th class="py-1.5 px-2 text-center">${_t('cooling.thOk', null, '判定')}</th>
+                                <th class="py-1.5 px-2"></th>
+                            </tr>
+                        </thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>`;
+        },
+
+        stepQty(ownerId, sysType, key, delta, focusId) {
+            const item = window.AppStore._findSizingItem(ownerId, sysType, key);
+            if (!item) return;
+            const q = Math.max(1, Math.min(999, (Number(item.selectedQty) || 0) + delta));
+            window.AppStore.updateSelectedEquipment(ownerId, sysType, key, undefined, q);
+            this.render(document.getElementById('stepContent'));
+            if (focusId) { const b = document.getElementById(focusId); if (b) b.focus(); }
+        },
+
+        // D. 終端設備總表：每個單元一列，CDU 與 CRAH／RDHX 各一組
+        renderTerminalTable(targets) {
+            const SE = window.SizingEngine;
+            const find = (sys, keys) => (sys?.sizing || []).find(s => keys.includes(s.key));
+            const cell = (t, sysType, item, prefix) => {
+                if (!item || !(item.requiredKw > 0)) return `<td class="py-1.5 px-2 text-[11px] text-slate-400" colspan="3">—</td>`;
+                const effCap = item.effectiveCapKw !== undefined ? item.effectiveCapKw : (item.selectedQty * item.unitCapKw);
+                const margin = ((effCap / item.requiredKw) - 1) * 100;
+                const qid = prefix + t.id + '_' + item.key;
+                const ib = 'w-5 h-5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-black';
+                return `
+                    <td class="py-1.5 px-2"><select onchange="ViewCooling.changeModel('${t.id}', '${sysType}', '${item.key}', this.value)" class="w-full max-w-[15rem] text-[11px] font-bold border border-slate-300 rounded-md p-1 bg-white">${this.modelOptionsHtml(item)}</select></td>
+                    <td class="py-1.5 px-2 whitespace-nowrap">
+                        <button id="${qid}_dec" class="${ib}" onclick="ViewCooling.stepQty('${t.id}', '${sysType}', '${item.key}', -1, this.id)">−</button>
+                        <input type="number" id="${qid}" min="1" max="999" value="${item.selectedQty}" onchange="ViewCooling.changeQty('${t.id}', '${sysType}', '${item.key}', this.value)" onkeydown="if(event.key==='Enter')this.blur()" class="w-11 text-xs font-black text-center border border-slate-300 rounded-md py-0.5 bg-white">
+                        <button id="${qid}_inc" class="${ib}" onclick="ViewCooling.stepQty('${t.id}', '${sysType}', '${item.key}', 1, this.id)">+</button>
+                    </td>
+                    <td class="py-1.5 px-2 text-right text-[11px] font-bold tabular-nums ${item.passed ? (margin < 10 ? 'text-amber-700' : 'text-emerald-700') : 'text-red-600'}">${item.passed ? '✓' : '✗'} ${margin.toFixed(1)}%</td>`;
+            };
+            const rows = targets.map(t => {
+                const cdu = find(t.obj.plantDesign.cduSystem, ['cdu_unit']);
+                const air = find(t.obj.plantDesign.fanwallSystem, ['crah_unit', 'rdhx_unit']);
+                const airLoad = (t.summ.airHeatKw || 0) + (t.summ.lossKw || 0);
+                const safe = window.UIKit ? window.UIKit.escapeHTML(t.shortName || t.name) : (t.shortName || t.name);
+                return `
+                    <tr class="border-t border-slate-200">
+                        <td class="py-1.5 px-2 text-xs font-bold text-slate-900 whitespace-nowrap"><button class="hover:underline text-left" onclick="ViewCooling.scrollToUnit('${t.id}')">${safe}</button></td>
+                        <td class="py-1.5 px-2 text-right text-[11px] tabular-nums">${this._num(t.summ.totalItKw, 0)}</td>
+                        <td class="py-1.5 px-2 text-right text-[11px] tabular-nums text-purple-900">${this._num(t.summ.liquidHeatKw, 0)}</td>
+                        ${cell(t, 'cdu', cdu, 'tq_cdu_')}
+                        <td class="py-1.5 px-2 text-right text-[11px] tabular-nums text-indigo-900">${this._num(airLoad, 0)}</td>
+                        ${cell(t, 'fanwall', air, 'tq_fw_')}
+                    </tr>`;
+            }).join('');
+            const dus = targets.filter(t => t.type === 'du');
+            const srcSel = dus.length > 1 ? `
+                <div class="flex items-center gap-2 flex-wrap text-xs">
+                    <span class="text-slate-600">${_t('cooling.applyFrom', null, '把')}</span>
+                    <select id="termSrcSel" class="text-xs font-bold border border-slate-300 rounded-md py-1 px-1 bg-white">${dus.map(t => `<option value="${t.id}">${window.UIKit ? window.UIKit.escapeHTML(t.shortName) : t.shortName}</option>`).join('')}</select>
+                    <span class="text-slate-600">${_t('cooling.applyTo', null, '的 CDU／CRAH 型號與冗餘')}</span>
+                    <button onclick="ViewCooling.applyTerminalToAllDus()" class="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">${_t('cooling.applyToAllDus', null, '套用到所有 DU')}</button>
+                    <span class="text-[11px] text-slate-500">${_t('cooling.applyNote', null, '台數會依各 DU 自己的負載重新計算')}</span>
+                </div>` : '';
+            return `
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-3" id="terminalTable">
+                    <h3 class="text-sm font-black text-slate-900 flex items-center gap-1.5"><i data-lucide="table" class="w-4 h-4 text-slate-600"></i>${_t('cooling.terminalTitle', null, '終端設備（CDU、CRAH／RDHX）總表')}</h3>
+                    ${srcSel}
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left">
+                            <thead class="bg-slate-50 text-[10px] text-slate-500 font-bold">
+                                <tr>
+                                    <th class="py-1.5 px-2">${_t('cooling.thUnit', null, '單元')}</th>
+                                    <th class="py-1.5 px-2 text-right">IT kW</th>
+                                    <th class="py-1.5 px-2 text-right">${_t('cooling.thLiqKw', null, '液冷 kW')}</th>
+                                    <th class="py-1.5 px-2">${_t('cooling.thCduModel', null, 'CDU 型號')}</th>
+                                    <th class="py-1.5 px-2">${_t('cooling.thQty', null, '台數')}</th>
+                                    <th class="py-1.5 px-2 text-right">${_t('cooling.thMargin', null, '餘裕')}</th>
+                                    <th class="py-1.5 px-2 text-right">${_t('cooling.thAirKw', null, '氣冷 kW')}</th>
+                                    <th class="py-1.5 px-2">${_t('cooling.thCrahModel', null, 'CRAH／RDHX 型號')}</th>
+                                    <th class="py-1.5 px-2">${_t('cooling.thQty', null, '台數')}</th>
+                                    <th class="py-1.5 px-2 text-right">${_t('cooling.thMargin', null, '餘裕')}</th>
+                                </tr>
+                            </thead>
+                            <tbody>${rows}</tbody>
+                        </table>
+                    </div>
+                </div>`;
+        },
+
+        applyTerminalToAllDus() {
+            const srcId = document.getElementById('termSrcSel')?.value;
+            const S = window.AppStore;
+            const src = this.getTargetObj(srcId);
+            if (!src) return;
+            const cdu = (src.plantDesign.cduSystem.sizing || []).find(s => s.key === 'cdu_unit');
+            const air = (src.plantDesign.fanwallSystem.sizing || []).find(s => s.key === 'crah_unit' || s.key === 'rdhx_unit');
+            const dus = [];
+            (S.state.halls || []).forEach(h => (h.dus || []).forEach(d => { if (d.id !== srcId) dus.push(d.name); }));
+            const msg = _t('cooling.confirmApplyAll', { src: src.name, list: dus.join('、') }, `把 ${src.name} 的 CDU／CRAH 型號與冗餘套用到：${dus.join('、')}？台數會依各 DU 負載重新計算。`);
+            if (typeof confirm === 'function' && !confirm(msg)) return;
+            if (cdu) S.applyToAllUnits('liquid', 'cdu_unit', { model: cdu.selectedModel, redundancy: cdu.redundancy, kind: 'du' });
+            if (air) S.applyToAllUnits('air', air.key, { model: air.selectedModel, redundancy: air.redundancy, kind: 'du' });
+            this.render(document.getElementById('stepContent'));
+        },
+
+        // ===== V9 Phase 3：UX 輔助 =====
+        _openSections: {},
+
+        collapsible(id, label, content) {
+            if (!content) return '';
+            const open = !!this._openSections[id];
+            return `<details class="rounded-xl border border-slate-200 bg-white" ${open ? 'open' : ''} ontoggle="ViewCooling._openSections['${id}'] = this.open">
+                <summary class="cursor-pointer select-none px-3 py-2 text-xs font-bold text-slate-600">${label}</summary>
+                <div class="p-2">${content}</div>
+            </details>`;
+        },
+
+        favMark(equipKey, model) {
+            return (window.AppStore && window.AppStore.isFavoriteModel && window.AppStore.isFavoriteModel(equipKey, model)) ? '★ ' : '';
+        },
+
+        equipToolsHtml(targetId, sysType, item) {
+            if (!item || (window.SizingEngine && window.SizingEngine.isPumpItem && window.SizingEngine.isPumpItem(item))) return '';
+            const fav = window.AppStore?.isFavoriteModel ? window.AppStore.isFavoriteModel(item.key, item.selectedModel) : false;
+            const runQty = (window.SizingEngine && item.redundancy) ? window.SizingEngine.runningQty(item.selectedQty, item.redundancy) : item.selectedQty;
+            const tooMany = (item.selectedQty || 0) > 20;
+            const btn = 'px-2 py-0.5 rounded-md border text-[10px] font-bold transition';
+            return `<div class="flex items-center gap-1.5 flex-wrap">
+                <button onclick="ViewCooling.autoSelect('${targetId}', '${sysType}', '${item.key}')" class="${btn} bg-white hover:bg-slate-100 text-slate-700 border-slate-300" title="${_t('cooling.autoSelectTitle', null, '從型錄挑選降額後台數最少、容量不過大的型號')}">${_t('cooling.autoSelect', null, '自動選型')}</button>
+                <button onclick="ViewCooling.toggleFavorite('${item.key}', '${String(item.selectedModel || '').replace(/'/g, "\\'")}')" class="${btn} ${fav ? 'bg-amber-50 text-amber-700 border-amber-300' : 'bg-white hover:bg-slate-100 text-slate-500 border-slate-300'}">${fav ? _t('cooling.favOn', null, '★ 常用') : _t('cooling.favOff', null, '☆ 設為常用')}</button>
+                ${item.autoSelected ? `<span class="text-[10px] text-slate-500">${_t('cooling.autoSelectedNote', null, '已自動選型')}</span>` : ''}
+                ${item.fromLastModel ? `<span class="text-[10px] text-slate-500">${_t('cooling.lastModelNote', null, '沿用上次選型')}</span>` : ''}
+                ${tooMany ? `<span class="text-[10px] font-bold text-amber-700">${_t('cooling.tooManyUnits', { n: item.selectedQty, run: runQty }, `台數偏多（${item.selectedQty} 台），建議按「自動選型」或改選較大型號`)}</span>` : ''}
+            </div>`;
+        },
+
+        sizingSummaryHtml(sizingList) {
+            if (!Array.isArray(sizingList) || !sizingList.length) return '';
+            const chips = sizingList.map(s => `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] ${s.passed ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-300 bg-red-50 text-red-800'}">
+                <strong>${s.passed ? '✓' : '✗'}</strong> ${String(s.label || s.key).split(' ')[0]}：${s.selectedModel || '—'} × ${s.selectedQty}</span>`).join('');
+            return `<div class="flex flex-wrap gap-1.5">${chips}</div>`;
+        },
+
+        autoSelect(targetId, sysType, equipKey) {
+            window.AppStore.requestAutoSelect(targetId, sysType, equipKey);
+            this.render(document.getElementById('stepContent'));
+        },
+
+        toggleFavorite(equipKey, model) {
+            window.AppStore.toggleFavoriteModel(equipKey, model);
+            this.render(document.getElementById('stepContent'));
+        },
+
         changeModel(targetId, sysType, equipKey, model) {
             window.AppStore.updateSelectedEquipment(targetId, sysType, equipKey, model, undefined);
             this.render(document.getElementById('stepContent'));
@@ -1663,15 +2215,22 @@ ${inputsHtml}
 
         applyCduPreset(targetId, preset) {
             const target = this.getTargetObj(targetId);
+            // V10 Phase 7：連動開啟且該單元未獨立設定時，預設值套用到全廠
+            const S0 = window.AppStore;
+            if (target && S0.getSiteCooling && S0.getSiteCooling().linkTemps && !target.plantDesign.cduSystem.tempOverride) {
+                const L0 = S0.getSiteCooling().liquid;
+                Object.assign(L0, ViewCooling.presetLiquid(preset));
+                S0.applySiteCoolingToAll();
+                S0.notify();
+                this.render(document.getElementById('stepContent'));
+                return;
+            }
             if (target) {
                 const c = target.plantDesign.cduSystem;
-                if (preset === 'nvidia') {
-                    c.secSupplyC = 45.0; c.secReturnC = 57.0; c.cduApproachC = 4.0;
-                    c.fwsSupplyC = 41.0; c.fwsReturnC = 53.0; c.dryCoolerApproachC = 5.0; c.pheApproachC = 2.0;
-                } else {
-                    c.secSupplyC = 41.0; c.secReturnC = 51.0; c.cduApproachC = 4.0;
-                    c.fwsSupplyC = 37.0; c.fwsReturnC = 47.0; c.dryCoolerApproachC = 5.0; c.pheApproachC = 2.0;
-                }
+                const p = ViewCooling.presetLiquid(preset);
+                Object.assign(c, p);
+                c.fwsSupplyC = Number((p.secSupplyC - p.cduApproachC).toFixed(2));
+                c.fwsReturnC = Number((p.secReturnC - p.cduApproachC).toFixed(2));
                 window.AppStore.notify();
             }
             this.render(document.getElementById('stepContent'));
@@ -1679,6 +2238,14 @@ ${inputsHtml}
 
         applyFwTemps(targetId, sup, ret) {
             const target = this.getTargetObj(targetId);
+            const S0 = window.AppStore;
+            if (target && S0.getSiteCooling && S0.getSiteCooling().linkTemps && !target.plantDesign.fanwallSystem.tempOverride) {
+                Object.assign(S0.getSiteCooling().air, { chwSupplyC: sup, chwReturnC: ret });
+                S0.applySiteCoolingToAll();
+                S0.notify();
+                this.render(document.getElementById('stepContent'));
+                return;
+            }
             if (target) {
                 target.plantDesign.fanwallSystem.chwSupplyC = sup;
                 target.plantDesign.fanwallSystem.chwReturnC = ret;
@@ -1710,6 +2277,19 @@ ${inputsHtml}
             const target = this.getTargetObj(targetId);
             if (target) {
                 const cdu = target.plantDesign.cduSystem;
+                const S0 = window.AppStore;
+                const linked = S0.getSiteCooling && S0.getSiteCooling().linkTemps && !cdu.tempOverride;
+                if (linked) {
+                    // V10 Phase 7：連動開啟 → 有變動的溫度欄位改寫全廠設定（套用到所有單元與機房）
+                    const L0 = S0.getSiteCooling().liquid;
+                    const diff = (a, b) => Math.abs(Number(a) - Number(b)) > 1e-9;
+                    if (diff(secSup, L0.secSupplyC)) L0.secSupplyC = secSup;
+                    if (diff(secRet, L0.secReturnC)) L0.secReturnC = secRet;
+                    if (diff(cduApp, L0.cduApproachC)) L0.cduApproachC = cduApp;
+                    if (diff(outdoorApp, L0.dryCoolerApproachC)) L0.dryCoolerApproachC = outdoorApp;
+                    if (pheEl && diff(pheApp, L0.pheApproachC)) L0.pheApproachC = pheApp;
+                    S0.applySiteCoolingToAll();
+                } else {
                 cdu.secSupplyC = secSup;
                 cdu.secReturnC = secRet;
                 cdu.cduApproachC = cduApp;
@@ -1718,6 +2298,7 @@ ${inputsHtml}
                 cdu.dryCoolerApproachC = outdoorApp;
                 if (pheEl) {
                     cdu.pheApproachC = pheApp;
+                }
                 }
 
                 const cduHeadEl = document.getElementById('cduPumpHeadIn_' + targetId);
@@ -1778,8 +2359,17 @@ ${inputsHtml}
             const target = this.getTargetObj(targetId);
             if (target) {
                 const fw = target.plantDesign.fanwallSystem;
-                fw.chwSupplyC = sup;
-                fw.chwReturnC = ret;
+                const S0 = window.AppStore;
+                if (S0.getSiteCooling && S0.getSiteCooling().linkTemps && !fw.tempOverride) {
+                    // V10 Phase 7：連動開啟 → 改全廠冰水溫度
+                    const A0 = S0.getSiteCooling().air;
+                    A0.chwSupplyC = sup;
+                    A0.chwReturnC = ret;
+                    S0.applySiteCoolingToAll();
+                } else {
+                    fw.chwSupplyC = sup;
+                    fw.chwReturnC = ret;
+                }
 
                 const fwHeadEl = document.getElementById('fwPumpHeadIn_' + targetId);
                 if (fwHeadEl) {

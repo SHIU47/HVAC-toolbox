@@ -11,47 +11,17 @@
  *     團隊成員載入同一個專案檔即套用相同假設。
  */
 const ASSUMPTIONS = {
-  chiller_cop_est: {
-    val: 5.5, unit: '-',
-    label: '冰機估算 COP（排熱/需求粗算用）',
-    label_en: 'Estimated chiller COP (for preliminary sizing and heat rejection)',
-    ref: 'AHRI 550/590 水冷離心典型值'
-  },
   tower_approach_c: {
-    val: 4.0, unit: '°C',
-    label: '冷卻塔 approach',
-    label_en: 'Cooling tower approach',
-    ref: 'CTI ATC-105；台灣夏季設計常用 3.5–5'
-  },
-  hx_approach_c: {
-    val: 1.5, unit: '°C',
-    label: '板式熱交換器 approach',
-    label_en: 'Plate heat exchanger approach',
-    ref: '廠商型錄典型 1–2°C'
-  },
-  dry_cooler_approach_c: {
-    val: 6.0, unit: '°C',
-    label: '乾冷器 approach',
-    label_en: 'Dry cooler approach',
-    ref: '廠商型錄典型 5–8°C'
-  },
-  db_wb_depression_c: {
-    val: 8.0, unit: '°C',
-    label: '乾球估算 = 濕球 + 此值（夏）',
-    label_en: 'Estimated dry bulb = wet bulb + this offset (summer)',
-    ref: '台灣氣候統計近似'
+    val: 5.0, unit: '°C',
+    label: '冷卻水塔 approach（出水溫 − 外氣濕球）',
+    label_en: 'Cooling tower approach (leaving water − ambient WB)',
+    ref: '使用者指定設計值（2026-11-16）：對外氣 approach 5 °C'
   },
   ct_cycles: {
     val: 5, unit: '-',
     label: '冷卻水濃縮倍數',
     label_en: 'Cooling water cycles of concentration',
     ref: 'ASHRAE 手冊；影響排放水量'
-  },
-  penalty_chiller_cop: {
-    val: 2.0, unit: '-',
-    label: '熱力極限應急冰機 COP',
-    label_en: 'Emergency chiller COP under thermodynamic limits',
-    ref: '保守懲罰假設'
   },
   pump_eta_default: {
     val: 0.75, unit: '-',
@@ -77,12 +47,6 @@ const ASSUMPTIONS = {
     label_en: 'Default Fanwall secondary loop pump head',
     ref: '概估值，正式設計需依管路壓損計算（可用本站「水管風管壓損計算」工具）'
   },
-  sizing_margin_target: {
-    val: 15, unit: '%',
-    label: '選型建議目標裕度',
-    label_en: 'Equipment sizing target safety margin',
-    ref: '公司內規（可調）'
-  },
   tower_heat_rejection_factor: {
     val: 1.2, unit: '-',
     label: '冷卻塔排熱裕度係數（含壓縮機輸入功或換熱裕度）',
@@ -107,12 +71,6 @@ const ASSUMPTIONS = {
     label_en: 'Minimum chiller entering condenser water temperature (condenser water relief floor)',
     ref: 'AHRI 550/590；典型離心/螺旋式冰機油壓與潤滑限制常見下限 15–18°C'
   },
-  cdu_approach_c: {
-    val: 3.0, unit: '°C',
-    label: 'CDU 二次側供水（FWS）相對一次側供水（TCS）的最小溫差（approach）',
-    label_en: 'CDU minimum approach (FWS supply vs TCS supply)',
-    ref: 'ASHRAE TC9.9 液冷白皮書 CDU approach 典型 2–4°C'
-  },
   cdu_derate_pct_per_c: {
     val: 0.0, unit: '%/°C',
     label: 'CDU 容量隨一次側供水溫每升高 1°C 的線性降額率（預設 0 = 以型錄標稱容量 100% 選型）',
@@ -125,12 +83,6 @@ const ASSUMPTIONS = {
     label_en: 'CDU catalog nominal capacity rating primary (FWS) supply temperature',
     ref: '本系統 CDU 型錄建置慣例（_cduEntry），非廠商公告基準溫'
   },
-  chiller_air_derate_pct_per_c_above35: {
-    val: 1.2, unit: '%/°C',
-    label: '氣冷式冰機容量隨室外乾球溫超過 35°C 每升高 1°C 的降額率',
-    label_en: 'Air-cooled chiller derating rate per 1°C ambient DB above 35°C',
-    ref: '氣冷冰機廠商型錄常見趨勢，35°C 以上容量衰減，概估值'
-  },
   ct_rerate_pct_per_c_above_std: {
     val: 2.5, unit: '%/°C',
     label: '冷卻水塔容量隨設計濕球溫超過 CTI 標準額定濕球每升高 1°C 的降額率',
@@ -139,9 +91,60 @@ const ASSUMPTIONS = {
   },
   ct_standard_rating_wb_c: {
     val: 25.6, unit: '°C',
-    label: '冷卻水塔型錄額定容量對應的 CTI 標準額定濕球溫（78°F）',
-    label_en: 'Cooling tower CTI standard rating wet bulb temperature (78°F)',
-    ref: 'CTI ATC-105 標準額定條件'
+    label: '冷卻水塔型錄額定容量對應的濕球溫（78°F）；已核對型號改用本機額定濕球',
+    label_en: 'Cooling tower catalogue rating wet bulb (78°F); verified models use their own rated WB',
+    ref: '⚠ 待確認：冷卻水塔型錄常見額定點 95/85/78°F（原寫 CTI ATC-105，該標準是驗收測試規範；性能認證為 CTI STD-201）'
+  },
+  // V11 Phase 3：已核對型號（型錄選型報告，各有額定工況）與專案設計工況的比對容許差。
+  //   超出者不參與自動選型，選單標「工況不符」，仍可手動選。屬工程判斷值，非標準條文。
+  verified_rating_temp_tol_k: {
+    val: 3.0, unit: 'K',
+    label: '已核對型號額定水溫與專案設計水溫的容許差（出水溫／冰水供水溫）',
+    label_en: 'Allowed difference between a verified model\'s rated water temperature and the design value',
+    ref: '⚠ 工程判斷值（AI 擬定、使用者授權，2026-11-12）：型錄容量隨水溫變化，差距超過約 3 K 時額定容量不宜直接套用'
+  },
+  verified_rating_ambient_tol_k: {
+    val: 2.0, unit: 'K',
+    label: '已核對型號額定外氣（DB/WB）可低於案場設計外氣的容許差',
+    label_en: 'Allowed amount a verified model\'s rated ambient (DB/WB) may be below the site design value',
+    ref: '⚠ 工程判斷值（AI 擬定、使用者授權，2026-11-12）：額定外氣低於設計外氣時，設計日實際容量低於型錄值'
+  },
+  // V12 E1／E2：流體性質與管徑準則
+  water_cp_kj_kgk: {
+    val: 4.186, unit: 'kJ/(kg·K)',
+    label: '水的比熱（泵流量計算）',
+    label_en: 'Specific heat of water (pump flow)',
+    ref: '使用者工程基準 domain-standards.md：水 cp ≈ 4.18 kJ/kg·K（約 20 °C），冰水溫度區間誤差 < 0.5%'
+  },
+  water_density_kg_m3: {
+    val: 998, unit: 'kg/m³',
+    label: '水的密度（質量流量換算體積流量）',
+    label_en: 'Density of water (mass to volume flow)',
+    ref: '使用者工程基準 domain-standards.md：水 ρ ≈ 998 kg/m³（約 20 °C）'
+  },
+  water_kin_viscosity_m2s: {
+    val: 1.0e-6, unit: 'm²/s',
+    label: '水的運動黏度（管路摩擦損失，取 20 °C 值偏保守）',
+    label_en: 'Kinematic viscosity of water (pipe friction; 20 °C value, conservative)',
+    ref: '水在 20 °C 的物性值約 1.0×10⁻⁶ m²/s；溫水黏度較低，摩擦損失會略小'
+  },
+  pipe_friction_max_pa_m: {
+    val: 400, unit: 'Pa/m',
+    label: '主管選徑的摩擦損失上限（Darcy-Weisbach，摩擦係數用 Swamee-Jain）',
+    label_en: 'Maximum pipe friction loss for main sizing (Darcy-Weisbach, Swamee-Jain friction factor)',
+    ref: 'ASHRAE Handbook—Fundamentals 管路設計章節：一般取 100–400 Pa/m（使用者工程基準 domain-standards.md；使用者 2026-11-16 指定採 ASHRAE）'
+  },
+  pipe_velocity_max_mps: {
+    val: 3.0, unit: 'm/s',
+    label: '主管選徑的流速上限（與摩擦損失上限同時檢核；大管徑在 400 Pa/m 時流速可達 4–5 m/s）',
+    label_en: 'Maximum main pipe velocity (checked together with the friction limit; large pipes reach 4–5 m/s at 400 Pa/m)',
+    ref: '⚠ 待確認：常見冰水主管設計上限（沖蝕／噪音考量）；ASHRAE Handbook—Fundamentals 依年運轉時數的沖蝕流速表未取得原文核對'
+  },
+  pipe_roughness_mm: {
+    val: 0.046, unit: 'mm',
+    label: '管壁絕對粗糙度（商用鋼管）',
+    label_en: 'Pipe absolute roughness (commercial steel)',
+    ref: '⚠ 待確認：商用鋼管常用值（Moody 圖），應依案場管材規範'
   },
   design_wb_fallback_c: {
     val: 28.0, unit: '°C',
@@ -180,12 +183,6 @@ const ASSUMPTIONS = {
     label: '絕熱預冷盤管空氣側溫升',
     label_en: 'Adiabatic pre-cooling coil air-side temperature rise',
     ref: '乾冷器／絕熱盤管空氣側溫升典型 8–12 K'
-  },
-  adiabatic_switchpoint_offset_c: {
-    val: 9.2, unit: '°C',
-    label: '絕熱乾轉濕切換溫差偏移（已改為依需求切換，僅供參考）',
-    label_en: 'Adiabatic dry-to-wet switchpoint temperature offset (reference only)',
-    ref: '外氣乾球高於 (FWS - approach - 此值) 時啟動絕熱噴淋預冷（歷史參考值，現行模型改為依需求切換）'
   },
 
   // ── NVIDIA DSX 設施設計指引基準常數 ────────────────────────────────────
@@ -267,12 +264,6 @@ const ASSUMPTIONS = {
     label_en: 'Trim chiller evaporator design temperature difference (ΔT)',
     ref: 'AHRI 550/590 標準工況 5°C (44-54°F)'
   },
-  cdw_dt_design_c: {
-    val: 5.0, unit: '°C',
-    label: '水冷冰機冷凝冷卻水設計溫差 (ΔT)',
-    label_en: 'Water-cooled chiller condenser cooling water design temperature difference (ΔT)',
-    ref: 'AHRI 550/590 標準工況冷卻水 30→35°C'
-  },
 
   // ── 冰機揚程與外推保護常數 (P0-4) ──────────────────────────────────────
   chiller_evap_approach_k: {
@@ -282,10 +273,10 @@ const ASSUMPTIONS = {
     ref: '殼管/板式蒸發器典型 1.5–3 K'
   },
   chiller_cond_offset_water_k: {
-    val: 7.0, unit: 'K',
-    label: '水冷冰機冷凝溫度 = 冷卻水進水溫 + 此值（含冷卻水溫升 5K + approach 2K）',
-    label_en: 'Water-cooled chiller condensing temp = entering CW temp + this offset (5K rise + 2K approach)',
-    ref: 'AHRI 550/590 標準工況 30→35°C，冷凝器 approach ≈ 2K'
+    val: 12.0, unit: 'K',
+    label: '水冷冰機冷凝溫度 = 冷卻水進水溫 + 此值（冷卻水溫升 10 K + 冷凝器 approach 2 K）',
+    label_en: 'Water-cooled chiller condensing temp = entering CW temp + this offset (10 K rise + 2 K approach)',
+    ref: '冷卻水溫差依 cw_loop_delta_t_c（使用者指定 10 °C）；冷凝器 approach ≈ 2 K（原 AHRI 30→35°C 時為 5+2 = 7）'
   },
   chiller_cond_offset_air_k: {
     val: 15.0, unit: 'K',
@@ -368,12 +359,6 @@ const ASSUMPTIONS = {
     label_en: 'RDHX condensation prevention safety temperature margin',
     ref: '露點 + 2K 安全裕度'
   },
-  rdhx_min_chws_c: {
-    val: 17.0, unit: '°C',
-    label: 'RDHX 供水露點保護溫度下限',
-    label_en: 'RDHX minimum chilled water supply temp for condensation protection',
-    ref: 'ASHRAE TC9.9 A1 建議露點上限 15°C + 2K 安全餘裕'
-  },
 
   // ── 冰機降級/兜底 COP 基準常數 (P2-6) ────────────────────────────────────
   chiller_fallback_cop_chw_ge20: {
@@ -395,10 +380,54 @@ const ASSUMPTIONS = {
     ref: '低溫供水/高揚程典型保守值'
   },
 
+  // ── [V10] 新專案預設設計水溫（使用者指定之一般設計值，2026-11-10） ─────────────
+  design_tcs_supply_c: {
+    val: 45.0, unit: '°C',
+    label: '預設晶片側（TCS）供水溫度',
+    label_en: 'Default chip-side (TCS) supply temperature',
+    ref: '使用者指定一般設計值（2026-11-10）；ASHRAE TC 9.9 液冷 W45 等級'
+  },
+  design_tcs_return_c: {
+    val: 55.0, unit: '°C',
+    label: '預設晶片側（TCS）回水溫度',
+    label_en: 'Default chip-side (TCS) return temperature',
+    ref: '使用者指定一般設計值（2026-11-10）'
+  },
+  design_cdu_approach_c: {
+    val: 4.0, unit: '°C',
+    label: '預設 CDU 熱交換 approach（FWS 供水 = 晶片供水 − approach）',
+    label_en: 'Default CDU heat-exchanger approach (FWS supply = chip supply − approach)',
+    ref: '使用者指定一般設計值（2026-11-10）'
+  },
+  design_rej_approach_c: {
+    val: 5.0, unit: '°C',
+    label: '預設排熱設備 approach（乾冷器／水塔）',
+    label_en: 'Default heat-rejection approach (dry cooler / tower)',
+    ref: '使用者指定一般設計值（2026-11-10）'
+  },
+  design_phe_approach_c: {
+    val: 2.0, unit: '°C',
+    label: '預設板式熱交換器 approach（有 PHE 的架構）',
+    label_en: 'Default plate heat exchanger approach (architectures with PHE)',
+    ref: '使用者指定一般設計值（2026-11-10）'
+  },
+  design_chw_supply_c: {
+    val: 22.0, unit: '°C',
+    label: '預設氣冷側冰水供水溫度',
+    label_en: 'Default air-side chilled water supply temperature',
+    ref: '使用者指定一般設計值（2026-11-10）'
+  },
+  design_chw_return_c: {
+    val: 32.0, unit: '°C',
+    label: '預設氣冷側冰水回水溫度',
+    label_en: 'Default air-side chilled water return temperature',
+    ref: '使用者指定一般設計值（2026-11-10）'
+  },
+
   // ── [Round 6] 全廠電力損耗 (P0-E1) ───────────────────────────────────────
   electrical_loss_default_pct: {
     val: 4.5, unit: '%',
-    label: '預設全廠電力轉換與分配損耗率（變壓器 + UPS + PDU + 照明輔助）',
+    label: '預設全廠電力轉換與分配損耗率（變壓器 + UPS + PDU；照明等輔助負載另在「固定輔助負載」輸入）',
     label_en: 'Default facility electrical transformation & distribution loss rate',
     ref: 'ISO/IEC 30134-2 / LBNL：MV/LV 變壓器 ~1.0% + 雙轉換 UPS ~2.5% + PDU/線路 ~0.5% + 照明/BMS ~0.5%'
   },
@@ -452,7 +481,7 @@ const ASSUMPTIONS = {
   // ── [Round 6] 水力迴路揚程、冷卻水泵與噴淋水泵 (P1-H1) ───────────────────
   glycol_cp_kj_kgk: {
     val: 3.90, unit: 'kJ/(kg·K)',
-    label: '防凍冷媒水溶液比熱容（乾冷器與閉式塔防凍/防腐迴路）',
+    label: '乙二醇水溶液比熱容（室外迴路選「乙二醇」時使用；密度暫以水計 ⚠）',
     label_en: 'Antifreeze solution specific heat capacity (dry cooler & closed tower loop)',
     ref: 'ASHRAE Fundamentals Handbook Chapter 31 — Physical Properties of Secondary Coolants (EG/PG 25-30%)'
   },
@@ -487,10 +516,10 @@ const ASSUMPTIONS = {
     ref: 'ASHRAE HVAC Systems and Equipment Handbook — Condenser Water Pump Sizing'
   },
   cw_loop_delta_t_c: {
-    val: 5.5, unit: '°C',
-    label: '水冷式冰機冷凝器冷卻水設計溫差 (AHRI 550/590 標準 30°C 進 / 35.5°C 出)',
-    label_en: 'Water-cooled chiller condenser water design temperature difference',
-    ref: 'AHRI Standard 550/590 Condenser Water Rating ΔT'
+    val: 10.0, unit: '°C',
+    label: '水冷式冰機冷卻水迴路設計溫差（泵流量與逐時計算共用；原本兩處分別用 5 與 5.5）',
+    label_en: 'Water-cooled chiller condenser water loop design ΔT (shared by pump sizing and hourly model)',
+    ref: '使用者指定設計值（2026-11-16）：一次側溫差 10 °C'
   },
   closed_tower_spray_pump_kw_per_kw: {
     val: 0.0055, unit: 'kW/kW_th',
@@ -506,11 +535,18 @@ const ASSUMPTIONS = {
   },
 };
 
+// V12 U9：程式版本（畫面標題與計算書封面共用）
+if (typeof window !== 'undefined') window.APP_VERSION = 'V12.1';
+if (typeof global !== 'undefined') global.APP_VERSION = 'V12.1';
+
 function A(key, state) {
+  if (!ASSUMPTIONS[key]) throw new Error('Unknown assumption: ' + key);
   // R8: 全域 st 已不存在，未傳 state 時改讀 AppStore.state，否則專案的 assumptions_override 對引擎無效
   const s = state ?? (typeof st !== 'undefined' ? st
     : ((typeof AppStore !== 'undefined' && AppStore?.state) ? AppStore.state : undefined));
   const override = s?.assumptions_override?.[key];
+  // V12 E8：記錄本次計算用到的假設（計算書附錄 A 只列用到的）
+  if (A._used) A._used.add(key);
   return override ?? ASSUMPTIONS[key].val;
 }
 
@@ -536,3 +572,6 @@ if (typeof global !== 'undefined') {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { ASSUMPTIONS, A, ALabel };
 }
+
+// V12 E8：用到的假設集合（AppStore.calculate() 開始時清空）
+A._used = new Set();
