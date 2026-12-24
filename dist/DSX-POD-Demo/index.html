@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<script>
+function _0x11c1(){var _0x1287ae=['2717760lqfcud','489543WMtmdA','15ycTuay','60050XMQLiF','ctrlKey','1484316EuSJoc','8myRcYZ','316645kPDDlu','80214UoPgPZ','includes','shiftKey','addEventListener','contextmenu','325673xJIAgc','key','keydown','stopPropagation','preventDefault'];_0x11c1=function(){return _0x1287ae;};return _0x11c1();}function _0x1bee(_0x6b8b07,_0x3d3aff){_0x6b8b07=_0x6b8b07-0xd1;var _0x11c198=_0x11c1();var _0x1bee0c=_0x11c198[_0x6b8b07];return _0x1bee0c;}(function(_0x1c8eaf,_0x4f6528){var _0x482757={_0x4b02b3:0xd4,_0x3dd39d:0xd9,_0x45d388:0xda,_0x2f20ab:0xd3},_0x5abbbf=_0x1bee,_0x4be024=_0x1c8eaf();while(!![]){try{var _0x7a2c2c=-parseInt(_0x5abbbf(0xe0))/0x1+parseInt(_0x5abbbf(0xd6))/0x2+parseInt(_0x5abbbf(_0x482757._0x4b02b3))/0x3*(parseInt(_0x5abbbf(_0x482757._0x3dd39d))/0x4)+parseInt(_0x5abbbf(0xd5))/0x5*(parseInt(_0x5abbbf(0xdb))/0x6)+-parseInt(_0x5abbbf(_0x482757._0x45d388))/0x7+parseInt(_0x5abbbf(_0x482757._0x2f20ab))/0x8+-parseInt(_0x5abbbf(0xd8))/0x9;if(_0x7a2c2c===_0x4f6528)break;else _0x4be024['push'](_0x4be024['shift']());}catch(_0x40d4b3){_0x4be024['push'](_0x4be024['shift']());}}}(_0x11c1,0x30ebe),(function(){var _0xd27534={_0x5dd0ff:0xde,_0x3c7488:0xdf,_0x424b6b:0xde,_0x387aee:0xe2},_0x537fb2={_0x9c5432:0xdd,_0x114589:0xe1,_0x52e5de:0xdc,_0x9075e7:0xd1},_0x339478=_0x1bee;document[_0x339478(_0xd27534._0x5dd0ff)](_0x339478(_0xd27534._0x3c7488),function(_0x19c2bb){_0x19c2bb['preventDefault']();}),document[_0x339478(_0xd27534._0x424b6b)](_0x339478(_0xd27534._0x387aee),function(_0x2cf2f4){var _0x243ca7=_0x339478;if(_0x2cf2f4[_0x243ca7(0xe1)]==='F12'||_0x2cf2f4[_0x243ca7(0xd7)]&&_0x2cf2f4[_0x243ca7(_0x537fb2._0x9c5432)]&&['i','I','j','J','c','C','k','K'][_0x243ca7(0xdc)](_0x2cf2f4[_0x243ca7(_0x537fb2._0x114589)])||_0x2cf2f4[_0x243ca7(0xd7)]&&['u','U','s','S'][_0x243ca7(_0x537fb2._0x52e5de)](_0x2cf2f4[_0x243ca7(0xe1)]))return _0x2cf2f4[_0x243ca7(0xd2)](),_0x2cf2f4[_0x243ca7(_0x537fb2._0x9075e7)](),![];});}()));
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>DSX POD 園區檢視</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="scene" aria-label="DSX POD 園區 3D 檢視"></canvas>
+<div id="labels" aria-label="POD 清單"></div>
+
+<aside class="sidebar" id="sidebar" aria-live="polite">
+  <section class="roster" id="roster">
+    <div class="roster-hd">
+      <div class="roster-title">
+        <span class="dot-live"></span>
+        <b>DSX POD 功率一覽</b>
+      </div>
+      <div class="roster-actions">
+        <span class="unit-tag">IT 負載 / MW</span>
+        <button class="icon-btn" id="roster-toggle" aria-expanded="true" aria-controls="roster-list" title="收合／展開清單">收合</button>
+      </div>
+    </div>
+    <div class="roster-list" id="roster-list"></div>
+  </section>
+
+  <section class="info-detail" id="info" hidden>
+    <div class="info-hd">
+      <div class="info-title">
+        <i class="pod-dot" id="info-dot"></i>
+        <h2 id="info-name"></h2>
+      </div>
+      <button class="chip-btn" id="info-back" title="回到全景比較">← 全景</button>
+    </div>
+
+    <div class="kpi-card" id="info-kpi">
+      <div class="kpi-top">
+        <div>
+          <div class="kpi-eyebrow">額定 IT 功率</div>
+          <div class="kpi-val" id="info-mw"></div>
+        </div>
+        <div class="kpi-sub" id="info-power"></div>
+      </div>
+      <div class="kpi-modes" id="info-modes" hidden></div>
+      <div class="kpi-bars" id="info-bars"></div>
+    </div>
+
+    <div class="spec-grid">
+      <div class="spec-item wide"><span class="spec-k">IT 設備</span><span class="spec-v" id="info-it"></span></div>
+      <div class="spec-item"><span class="spec-k">重量</span><span class="spec-v" id="info-weight"></span></div>
+      <div class="spec-item"><span class="spec-k">冷卻（外部 CDU 2 MW）</span><span class="spec-v">100% 液冷 · PG35 · 50 °C 進水</span></div>
+      <div class="spec-item wide"><span class="spec-k">電力（1:1 外部 MV SST 2.5 MW）</span><span class="spec-v">全 800 VDC · 35 kV 中壓進線</span></div>
+      <div class="spec-item wide"><span class="spec-k">網路</span><span class="spec-v" id="info-net"></span></div>
+    </div>
+
+    <details open><summary>機櫃位置（18 位，滑鼠移到 3D 機櫃上看說明）</summary>
+      <div class="slots" id="info-slots"></div>
+      <ul class="legend-list" id="info-legend"></ul>
+    </details>
+    <details id="info-bd-wrap"><summary>功率拆解</summary><div id="info-bd"></div></details>
+    <details><summary>三個貨櫃各放什麼</summary><div id="info-cont"></div></details>
+    <details><summary>冷卻迴路</summary><ol class="loop" id="info-loop"></ol></details>
+    <details open><summary>在 AIDC 中的角色</summary><p class="role" id="info-role"></p></details>
+    <p class="src" id="info-src"></p>
+  </section>
+</aside>
+
+<div class="tip" id="tip" hidden role="tooltip"><b id="tip-t"></b><span id="tip-b"></span></div>
+
+<div class="modal" id="aidc" hidden>
+  <div class="modal-body" role="dialog" aria-modal="true" aria-label="組成 AIDC 說明">
+    <button class="btn close" id="aidc-close" aria-label="關閉">關閉</button>
+    <div id="aidc-content"></div>
+  </div>
+</div>
+
+<div class="panel" role="group" aria-label="檢視控制">
+  <p class="hint" id="hint">點選一台 POD（標籤或模型）近看；Esc 回全景</p>
+  <label class="slider">
+    <span>爆炸拆解</span>
+    <input type="range" id="explode" min="0" max="100" value="0">
+    <output id="explode-val">0%</output>
+  </label>
+  <div class="checks">
+    <label><input type="checkbox" data-group="shell" checked>外殼</label>
+    <label><input type="checkbox" data-group="rack" checked>機櫃</label>
+    <label><input type="checkbox" data-group="floor" checked>地板與配管</label>
+    <label><input type="checkbox" data-group="cooler" checked>冷卻器</label>
+    <label><input type="checkbox" data-group="power" checked>電力中心</label>
+  </div>
+  <div class="row">
+    <button class="btn" id="overview">全景</button>
+    <button class="btn" id="xray" aria-pressed="false">透視</button>
+    <button class="btn" id="home">重設視角</button>
+    <button class="btn" id="doors" aria-pressed="true">關門</button>
+    <button class="btn" id="assemble">組回</button>
+  </div>
+  <div class="row">
+    <button class="btn" id="aidc-btn">組成 AIDC 說明</button>
+    <a class="btn link" href="campus.html">AIDC 貨櫃群配置 →</a>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
+
+<script src="js/core/util.js"></script>
+<script src="js/equipment/pod_dims.js"></script>
+<script src="js/textures/shell.js"></script>
+<script src="js/materials.js"></script>
+<script src="js/equipment/rack_types.js"></script>
+<script src="js/equipment/container_pod.js"></script>
+<script src="js/equipment/pod_configs.js"></script>
+<script src="js/equipment/underfloor.js"></script>
+<script src="js/equipment/cable_tray.js"></script>
+<script src="js/equipment/dry_cooler_cdu.js"></script>
+<script src="js/equipment/power_center.js"></script>
+<script src="js/equipment/pod.js"></script>
+
+<script src="js/guide.js"></script>
+<script src="js/viewer.js"></script>
+</body>
+</html>

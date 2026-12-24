@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hvac-v4';
+const CACHE_NAME = 'hvac-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -7,9 +7,9 @@ const ASSETS = [
   './icon-512.png',
   './splash.png',
   './sw.js',
-  './Clean room master.html',
+  './cleanroom-master/index.html',
   './冰機換算水泵.html',
-  './冰水管路計算.html',
+  './hydroflow-studio/index.html',
   './冷卻水塔補水量計算.html',
   './空氣性質分析.html',
   './空氣線圖Pro 計算器.html',
@@ -52,7 +52,20 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(fetch(event.request));
     return;
   }
+  // Network-first: always serve the latest deploy; fall back to the cache only when offline
+  const req = event.request;
+  const sameOrigin = new URL(url).origin === self.location.origin;
+  if (req.method !== 'GET' || !sameOrigin) {
+    event.respondWith(fetch(req).catch(() => caches.match(req)));
+    return;
+  }
   event.respondWith(
-    caches.match(event.request).then((res) => res || fetch(event.request))
+    fetch(req).then((res) => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+      }
+      return res;
+    }).catch(() => caches.match(req))
   );
 });

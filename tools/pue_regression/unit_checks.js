@@ -5594,7 +5594,7 @@ function sizeCduToDeratedN1(S) {
 
     // 1. 165 Global stations available at startup
     const initialStations = VW.getInitialStations();
-    assert.strictEqual(initialStations.length, 165, 'Initial stations must load 165 catalog stations');
+    assert.strictEqual(initialStations.length, 166, 'Initial stations must load 166 catalog stations');
 
     // 2. Global countries options in Traditional Chinese and English
     win.I18N.setLang('zh-TW');
@@ -5612,7 +5612,7 @@ function sizeCduToDeratedN1(S) {
     assert(VW.getCountryOptions().includes('美國') && !VW.getCountryOptions().includes('日本'), 'Americas country options must only contain American countries');
 
     VW.onFilterContinent('Asia');
-    assert.strictEqual(VW.filterStations().length, 46, 'Asia must have 46 stations');
+    assert.strictEqual(VW.filterStations().length, 47, 'Asia must have 47 stations');
 
     VW.onFilterContinent('Europe');
     assert.strictEqual(VW.filterStations().length, 36, 'Europe must have 36 stations');
@@ -5629,7 +5629,7 @@ function sizeCduToDeratedN1(S) {
     // 4. Country filtering
     VW.onFilterCountry('日本');
     const jpStations = VW.filterStations();
-    assert.strictEqual(jpStations.length, 3, 'Japan must have 3 stations (Narita, Osaka, Chiyoda)');
+    assert.strictEqual(jpStations.length, 4, 'Japan must have 4 stations (Narita, Osaka, Chiyoda, Kumamoto)');
     assert(jpStations.every(s => s.countryZh === '日本'), 'All filtered stations must be Japan');
 
     VW.onFilterCountry('新加坡');

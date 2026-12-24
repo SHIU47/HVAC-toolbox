@@ -13,14 +13,39 @@
 
     let breakdownChart = null;
     let monthlyChart = null;
+    let scenarioCompareChart = null;
 
     const ViewDashboard = {
+        _renderTimer: null,
+        scheduleRender() {
+            if (this._renderTimer) clearTimeout(this._renderTimer);
+            this._renderTimer = setTimeout(() => {
+                this._renderTimer = null;
+                const container = document.getElementById('stepContent');
+                if (container && window.App && window.App.currentStep === 5) {
+                    this.render(container);
+                }
+            }, 0);
+        },
+
         render(container) {
+            if (this._renderTimer) {
+                clearTimeout(this._renderTimer);
+                this._renderTimer = null;
+            }
+            const scrollPos = (typeof window !== 'undefined') ? (window.scrollY || document.documentElement.scrollTop || 0) : 0;
+            const activeEl = (typeof document !== 'undefined' && document.activeElement) ? document.activeElement : null;
+            const activeId = (activeEl && activeEl.id) ? activeEl.id : null;
+            const selStart = (activeEl && typeof activeEl.selectionStart === 'number') ? activeEl.selectionStart : null;
+            const selEnd = (activeEl && typeof activeEl.selectionEnd === 'number') ? activeEl.selectionEnd : null;
+
             const state = window.AppStore.state;
             if (state.site && state.site.isWeatherLoading) {
                 container.innerHTML = `
                     <div class="bg-white p-12 rounded-2xl border border-slate-200 text-center space-y-4 shadow-sm">
-                        <div class="text-4xl">⏳</div>
+                        <div class="w-12 h-12 mx-auto rounded-full bg-brand-50 text-brand-600 flex items-center justify-center">
+                            <i data-lucide="loader-2" class="w-7 h-7 animate-spin"></i>
+                        </div>
                         <h3 class="text-lg font-bold text-slate-800">${_t('dash.weatherLoading', null, '氣象資料載入中...')}</h3>
                         <p class="text-xs text-slate-500">${_t('dash.weatherLoadingDesc', { city: state.site.selectedCity || state.site.stationId }, `正在非同步載入「${state.site.selectedCity || state.site.stationId}」之 8,760 小時氣象資料，請稍候。`)}</p>
                     </div>
@@ -34,14 +59,68 @@
             const corePodGroup = res.corePodGroup || { annualPue: 1.00, totalItKw: 0 };
 
             const U0 = window.UIKit;
+            const byPlant = res.byPlant || overall.byPlant || [];
+            const plantMap = new Map((state.coolingPlants || []).map(p => [p.id, p]));
+
+            const getUnitNameById = (id) => {
+                for (const h of (state.halls || [])) {
+                    for (const d of (h.dus || [])) {
+                        if (d.id === id) return d.name;
+                    }
+                }
+                for (const cp of (state.corePods || [])) {
+                    if (cp.id === id) return cp.name;
+                }
+                return id;
+            };
+
+            let plantTableRows = '';
+            byPlant.forEach(pl => {
+                const def = plantMap.get(pl.id);
+                const memberNames = (pl.memberIds || []).map(id => getUnitNameById(id)).join(', ');
+                const plantTotalMwh = (pl.annualMwh?.chiller || 0) + (pl.annualMwh?.heatRej || 0) + (pl.annualMwh?.pump || 0);
+                const loopBadge = pl.loop === 'liquid'
+                    ? '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-brand-50 text-brand-700 border border-brand-200"><span class="w-1.5 h-1.5 rounded-full bg-brand-500"></span>' + _t('cooling.liquidLoop', null, '液冷迴路') + '</span>'
+                    : '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200"><span class="w-1.5 h-1.5 rounded-full bg-sky-500"></span>' + _t('cooling.airLoop', null, '氣冷迴路') + '</span>';
+                const redundancyText = def?.redundancy || 'N+1';
+
+                plantTableRows += '<tr class="border-b border-border-subtle hover:bg-bg transition-colors text-xs">'
+                    + '<td class="py-3 px-4 font-semibold text-primary">' + U0.escapeHTML(pl.name) + '</td>'
+                    + '<td class="py-3 px-4">' + loopBadge + '</td>'
+                    + '<td class="py-3 px-4 text-secondary"><div class="max-w-[200px] truncate" title="' + U0.escapeHTML(memberNames) + '">' + U0.escapeHTML(memberNames || '—') + '</div><div class="text-[10px] text-tertiary font-mono">(' + (pl.memberIds?.length || 0) + ')</div></td>'
+                    + '<td class="py-3 px-4 font-mono font-semibold text-primary">' + redundancyText + '</td>'
+                    + '<td class="py-3 px-4 text-right font-mono font-medium text-primary tabular-nums">' + (pl.peakLoadKw || 0).toLocaleString() + '</td>'
+                    + '<td class="py-3 px-4 text-right font-mono text-secondary tabular-nums">' + (pl.annualMwh?.chiller || 0).toLocaleString() + '</td>'
+                    + '<td class="py-3 px-4 text-right font-mono text-secondary tabular-nums">' + (pl.annualMwh?.heatRej || 0).toLocaleString() + '</td>'
+                    + '<td class="py-3 px-4 text-right font-mono text-secondary tabular-nums">' + (pl.annualMwh?.pump || 0).toLocaleString() + '</td>'
+                    + '<td class="py-3 px-4 text-right font-mono font-bold text-brand-600 tabular-nums">' + plantTotalMwh.toLocaleString() + '</td>'
+                    + '<td class="py-3 px-4 text-right font-mono font-medium text-emerald-700 tabular-nums">' + (pl.modeHours?.free || 0) + ' h</td>'
+                    + '</tr>';
+            });
+
+            // V12 U8：表格顯示架構名稱，不顯示程式內部代號
+            const archName = (id) => {
+                const a = (id && window.CoolingArchRegistry) ? window.CoolingArchRegistry.get(id) : null;
+                return U0.escapeHTML((a && a.cardLabel) || id || '—');
+            };
             let duTableRows = '';
             byDu.forEach(d => {
+                const liqPlant = d.liquidPlantId ? plantMap.get(d.liquidPlantId) : null;
+                const airPlant = d.airPlantId ? plantMap.get(d.airPlantId) : null;
+                const liqText = liqPlant ? liqPlant.name : _t('cooling.dedicated', null, '獨立');
+                const airText = airPlant ? airPlant.name : _t('cooling.dedicated', null, '獨立');
+                const supplyPlantHtml = '<div class="text-[11px] space-y-0.5">'
+                    + '<div class="flex items-center gap-1.5 ' + (liqPlant ? 'text-brand-600 font-semibold' : 'text-tertiary font-normal') + '"><span class="w-1.5 h-1.5 rounded-full ' + (liqPlant ? 'bg-brand-500' : 'bg-slate-300') + '"></span><span>' + U0.escapeHTML(liqText) + '</span></div>'
+                    + '<div class="flex items-center gap-1.5 ' + (airPlant ? 'text-sky-600 font-semibold' : 'text-tertiary font-normal') + '"><span class="w-1.5 h-1.5 rounded-full ' + (airPlant ? 'bg-sky-500' : 'bg-slate-300') + '"></span><span>' + U0.escapeHTML(airText) + '</span></div>'
+                    + '</div>';
+
                 duTableRows += '<tr class="border-b border-border-subtle hover:bg-bg transition-colors text-xs">'
                     + '<td class="py-3 px-4 font-semibold text-primary"><div class="flex items-center gap-2">' + U0.iconBadge('building-2', 'neutral', 'w-6 h-6') + '<span>' + U0.escapeHTML(d.duName) + '<div class="text-[10px] text-tertiary font-normal">' + U0.escapeHTML(d.hallName) + '</div></span></div></td>'
-                    + '<td class="py-3 px-4 font-mono font-semibold text-primary">' + d.cduArchitecture
+                    + '<td class="py-3 px-4">' + supplyPlantHtml + '</td>'
+                    + '<td class="py-3 px-4 font-semibold text-primary">' + archName(d.cduArchitecture)
                     + '<div class="text-[10px] text-secondary font-normal">' + d.cduSupplyTemp + '/' + d.cduReturnTemp + '°C</div>'
                     + '<div class="text-[10px] text-secondary font-medium mt-0.5">' + _t('dash.liquidEnergy', null, '液冷能耗') + ': ' + (d.cduSystemMwh || 0).toLocaleString() + ' MWh</div></td>'
-                    + '<td class="py-3 px-4 font-mono font-semibold text-primary">' + d.fwArchitecture
+                    + '<td class="py-3 px-4 font-semibold text-primary">' + archName(d.fwArchitecture)
                     + '<div class="text-[10px] text-secondary font-normal">' + d.fwSupplyTemp + '°C CHW</div>'
                     + '<div class="text-[10px] text-secondary font-medium mt-0.5">' + _t('dash.airEnergy', null, '氣冷能耗') + ': ' + (d.fwSystemMwh || 0).toLocaleString() + ' MWh</div></td>'
                     + '<td class="py-3 px-4 text-right font-semibold text-primary tabular-nums">' + d.totalItKw.toFixed(1) + ' kW'
@@ -54,12 +133,22 @@
 
             let corePodTableRows = '';
             byCorePod.forEach(cp => {
+                const liqPlant = cp.liquidPlantId ? plantMap.get(cp.liquidPlantId) : null;
+                const airPlant = cp.airPlantId ? plantMap.get(cp.airPlantId) : null;
+                const liqText = liqPlant ? liqPlant.name : _t('cooling.dedicated', null, '獨立');
+                const airText = airPlant ? airPlant.name : _t('cooling.dedicated', null, '獨立');
+                const supplyPlantHtml = '<div class="text-[11px] space-y-0.5">'
+                    + (cp.liquidHeatKw > 0 ? ('<div class="flex items-center gap-1.5 ' + (liqPlant ? 'text-brand-600 font-semibold' : 'text-tertiary font-normal') + '"><span class="w-1.5 h-1.5 rounded-full ' + (liqPlant ? 'bg-brand-500' : 'bg-slate-300') + '"></span><span>' + U0.escapeHTML(liqText) + '</span></div>') : '')
+                    + '<div class="flex items-center gap-1.5 ' + (airPlant ? 'text-sky-600 font-semibold' : 'text-tertiary font-normal') + '"><span class="w-1.5 h-1.5 rounded-full ' + (airPlant ? 'bg-sky-500' : 'bg-slate-300') + '"></span><span>' + U0.escapeHTML(airText) + '</span></div>'
+                    + '</div>';
+
                 corePodTableRows += '<tr class="border-b border-border-subtle hover:bg-bg transition-colors text-xs">'
                     + '<td class="py-3 px-4 font-semibold text-primary"><div class="flex items-center gap-2">' + U0.iconBadge('server', 'violet', 'w-6 h-6') + '<span>' + U0.escapeHTML(cp.podName) + '<div class="text-[10px] text-tertiary font-normal">' + _t('dash.corePodModule', null, '核心機房模組') + '</div></span></div></td>'
-                    + '<td class="py-3 px-4 font-mono font-semibold text-primary">' + (cp.liquidHeatKw > 0 ? cp.cduArchitecture : _t('dash.noLiquidLoad', null, '無液冷負載'))
+                    + '<td class="py-3 px-4">' + supplyPlantHtml + '</td>'
+                    + '<td class="py-3 px-4 font-semibold text-primary">' + (cp.liquidHeatKw > 0 ? archName(cp.cduArchitecture) : _t('dash.noLiquidLoad', null, '無液冷負載'))
                     + (cp.liquidHeatKw > 0 ? ('<div class="text-[10px] text-secondary font-normal">' + cp.cduSupplyTemp + '/' + cp.cduReturnTemp + '°C</div>'
                     + '<div class="text-[10px] text-secondary font-medium mt-0.5">' + _t('dash.liquidEnergy', null, '液冷能耗') + ': ' + (cp.cduSystemMwh || 0).toLocaleString() + ' MWh</div>') : ('<div class="text-[10px] text-tertiary font-normal">' + _t('dash.allAirEquip', null, '100% 氣冷設備') + '</div>')) + '</td>'
-                    + '<td class="py-3 px-4 font-mono font-semibold text-primary">' + cp.fwArchitecture
+                    + '<td class="py-3 px-4 font-semibold text-primary">' + archName(cp.fwArchitecture)
                     + '<div class="text-[10px] text-secondary font-normal">' + cp.fwSupplyTemp + '°C CHW</div>'
                     + '<div class="text-[10px] text-secondary font-medium mt-0.5">' + _t('dash.airEnergy', null, '氣冷能耗') + ': ' + (cp.fwSystemMwh || 0).toLocaleString() + ' MWh</div></td>'
                     + '<td class="py-3 px-4 text-right font-semibold text-primary tabular-nums">' + cp.totalItKw.toFixed(1) + ' kW'
@@ -70,8 +159,12 @@
                     + '</tr>';
             });
 
-            const mode1DbMax = (typeof A === 'function') ? A('nvidia_dsx_mode1_db_max_c', state) : (state.assumptions_override?.nvidia_dsx_mode1_db_max_c ?? 34.8);
-            const mode2DbMax = (typeof A === 'function') ? A('nvidia_dsx_mode2_db_max_c', state) : (state.assumptions_override?.nvidia_dsx_mode2_db_max_c ?? 40.5);
+            // V12 E10：門檻與 Step 1／Step 4 同一來源（依主要液冷架構、水溫、approach 計算），不再讀固定的 NVIDIA 參考值
+            const domTh = (window.AppStore && typeof window.AppStore.dominantCduThresholds === 'function') ? window.AppStore.dominantCduThresholds() : null;
+            const fmtTh = (v) => (typeof v === 'number' && isFinite(v)) ? Number(v.toFixed(1)) : '—';
+            const mode1DbMax = fmtTh(domTh?.thresholds?.full);
+            const mode2DbMax = fmtTh(domTh?.thresholds?.mech);
+            const thBasis = (domTh?.basis === 'wb') ? 'WB' : 'DB';
             const fcPot = res.fcPotential || { freeHours: 0, freeHoursPct: 0, trimHours: 0, trimHoursPct: 0, mechanicalHours: 0, mechanicalHoursPct: 0 };
 
             const bk = overall.breakdownKwh || {};
@@ -84,6 +177,115 @@
                 if (m.pue > worstMonthPue) { worstMonthPue = m.pue; worstMonthIdx = idx; }
                 if (m.pue < bestMonthPue) { bestMonthPue = m.pue; bestMonthIdx = idx; }
             });
+
+            // Phase S: Scenario Comparison Data Preparation
+            const scenarios = state.scenarios || [];
+            let scenarioRows = '';
+            let baseSummary = null;
+
+            if (scenarios.length > 0) {
+                const evaluatedList = scenarios.map((scen, idx) => {
+                    const summ = window.AppStore.evaluateScenario(scen);
+                    if (idx === 0) baseSummary = summ;
+                    return { scen, summ };
+                });
+
+                scenarioRows = evaluatedList.map(({ scen, summ }, idx) => {
+                    const isBase = (idx === 0);
+                    const isActive = (scen.id === state.activeScenarioId);
+
+                    const formatDelta = (val, baseVal, decimals = 3, invertGood = false) => {
+                        if (isBase || val == null || baseVal == null) return '';
+                        const delta = val - baseVal;
+                        if (Math.abs(delta) < (decimals === 0 ? 0.5 : Math.pow(10, -decimals) / 2)) {
+                            return '<span class="text-[10px] text-tertiary ml-1 font-mono font-normal">(±0)</span>';
+                        }
+                        const isGood = invertGood ? delta > 0 : delta < 0;
+                        const sign = delta > 0 ? '+' : '';
+                        const colorClass = isGood ? 'text-emerald-600' : 'text-danger-600';
+                        const arrow = delta > 0 ? '▲' : '▼';
+                        return `<span class="text-[10px] ${colorClass} ml-1 font-mono font-normal">(${arrow}${sign}${delta.toFixed(decimals)})</span>`;
+                    };
+
+                    const bkMwh = summ?.breakdownMwh || {};
+                    const bkHtml = `<div class="text-[10px] space-y-0.5 text-secondary font-mono">
+                        <div>${_t('dash.chartChiller', null, '冰機')}: ${(bkMwh.chiller || 0).toLocaleString()}</div>
+                        <div>${_t('dash.chartHeatRej', null, '排熱')}: ${(bkMwh.heatRejection || 0).toLocaleString()}</div>
+                        <div>${_t('dash.chartCduPump', null, '泵+CDU')}: ${(bkMwh.cduPump || 0).toLocaleString()}</div>
+                        <div>${_t('dash.chartCrahFan', null, 'CRAH')}: ${(bkMwh.crahFan || 0).toLocaleString()}</div>
+                        <div>${_t('dash.chartElecLoss', null, '電損')}: ${(bkMwh.loss || 0).toLocaleString()}</div>
+                    </div>`;
+
+                    const equipHtml = `<div class="text-[10px] space-y-0.5 text-secondary font-mono">
+                        <div>${_t('dash.chartChiller', null, '冰機')}: ${summ?.totalChillers ?? '—'}</div>
+                        <div>${_t('scen.heatRejEquip', null, '排熱器')}: ${summ?.totalHeatRej ?? '—'}</div>
+                        <div>${_t('dash.chartCduPump', null, '泵浦')}: ${summ?.totalPumps ?? '—'}</div>
+                    </div>`;
+
+                    const deficitHtml = (summ?.capacityDeficitHours > 0)
+                        ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-danger-50 text-danger-700 border border-danger-200"><i data-lucide="alert-triangle" class="w-3 h-3 text-red-600"></i><span>${summ.capacityDeficitHours} h</span></span>`
+                        : `<span class="text-[10px] text-emerald-700 font-mono">0 h</span>`;
+
+                    return `
+                        <tr class="border-b border-border-subtle hover:bg-bg transition-colors text-xs ${isActive ? 'bg-brand-50/20' : ''}">
+                            <td class="py-3 px-4">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="font-semibold text-primary">${U0.escapeHTML(scen.name)}</span>
+                                    ${isActive ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-brand-100 text-brand-800 border border-brand-200">${_t('scen.activeBadge', null, '當前')}</span>` : ''}
+                                    ${isBase ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-neutral-100 text-neutral-700 border border-neutral-200">${_t('scen.baseline', null, '基準')}</span>` : ''}
+                                </div>
+                                ${scen.note ? `<div class="text-[10px] text-tertiary mt-0.5">${U0.escapeHTML(scen.note)}</div>` : ''}
+                            </td>
+                            <td class="py-3 px-4 text-secondary text-[11px]">${U0.escapeHTML(summ?.coolingConfigSummary || '—')}</td>
+                            <td class="py-3 px-4 text-right font-mono font-bold text-brand-600 tabular-nums">
+                                ${summ?.annualPue ? U0.pueDot(summ.annualPue) + summ.annualPue : '—'}
+                                ${formatDelta(summ?.annualPue, baseSummary?.annualPue, 3)}
+                            </td>
+                            <td class="py-3 px-4 text-right font-mono text-secondary tabular-nums">
+                                ${summ?.annualCoolingPpue ?? summ?.annualP_Pue ?? '—'}
+                                ${formatDelta(summ?.annualCoolingPpue ?? summ?.annualP_Pue, baseSummary?.annualCoolingPpue ?? baseSummary?.annualP_Pue, 3)}
+                            </td>
+                            <td class="py-3 px-4 text-right font-mono text-secondary tabular-nums">
+                                ${summ?.peakPue ?? '—'}
+                                ${formatDelta(summ?.peakPue, baseSummary?.peakPue, 3)}
+                            </td>
+                            <td class="py-3 px-4 text-right font-mono text-secondary tabular-nums">
+                                ${summ?.annualWue ?? '—'}
+                                ${formatDelta(summ?.annualWue, baseSummary?.annualWue, 2)}
+                            </td>
+                            <td class="py-3 px-4 text-right font-mono font-semibold text-primary tabular-nums">
+                                ${(summ?.annualTotalMwh || 0).toLocaleString()}
+                                ${formatDelta(summ?.annualTotalMwh, baseSummary?.annualTotalMwh, 0)}
+                            </td>
+                            <td class="py-3 px-4">${bkHtml}</td>
+                            <td class="py-3 px-4">${equipHtml}</td>
+                            <td class="py-3 px-4 text-right">${deficitHtml}</td>
+                            <td class="py-3 px-4 text-right">
+                                <div class="flex items-center justify-end gap-1">
+                                    ${!isActive ? `
+                                        <button onclick="ViewDashboard.applyScenario('${scen.id}')" class="px-2 py-1 text-[11px] rounded bg-brand-50 hover:bg-brand-100 text-brand-700 font-medium transition" title="${_t('scen.applyScenario', null, '套用此方案')}">
+                                            ${_t('scen.applyScenario', null, '套用')}
+                                        </button>
+                                    ` : `
+                                        <button onclick="ViewDashboard.saveActiveScenario()" class="px-2 py-1 text-[11px] rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium transition" title="${_t('scen.saveChanges', null, '儲存變更')}">
+                                            ${_t('scen.saveChanges', null, '儲存變更')}
+                                        </button>
+                                    `}
+                                    <button onclick="ViewDashboard.duplicateScenario('${scen.id}')" class="p-1 rounded text-secondary hover:text-primary hover:bg-bg transition" title="${_t('scen.duplicate', null, '複製方案')}">
+                                        ${U0.icon('copy', 'w-3.5 h-3.5')}
+                                    </button>
+                                    <button onclick="ViewDashboard.editScenario('${scen.id}')" class="p-1 rounded text-secondary hover:text-primary hover:bg-bg transition" title="${_t('scen.scenarioName', null, '修改名稱/備註')}">
+                                        ${U0.icon('edit-2', 'w-3.5 h-3.5')}
+                                    </button>
+                                    <button onclick="ViewDashboard.deleteScenario('${scen.id}')" class="p-1 rounded text-danger-500 hover:text-danger-700 hover:bg-danger-50 transition" title="${_t('scen.delete', null, '刪除')}">
+                                        ${U0.icon('trash-2', 'w-3.5 h-3.5')}
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
 
             const U = window.UIKit;
             container.innerHTML = `
@@ -120,22 +322,7 @@
                         </div>
                     </div>
 
-                    ${overall.capacityDeficitHours > 0 ? `
-                    <!-- v32 Phase 9-3: 設備容量不足警示 — 8760h中有任一小時 ChillerEngine 偵測到
-                         PLR>1.02 (需求超過已選設備扣除N+1備援後的可用容量)，代表下方 PUE 可能被低估，
-                         不能悄悄放行成一個看起來正常的數字。 -->
-                    <div class="${U.cardClass('p-4 bg-danger-50 border-danger-500')}">
-                        <div class="flex items-start gap-3">
-                            ${U.iconBadge('triangle-alert', 'danger', 'w-9 h-9')}
-                            <div class="flex-1">
-                                <div class="text-sm font-bold text-danger-600">${_t('dash.deficitWarnTitle', null, '⚠ 設備容量不足警示 — 此 PUE 結果可能被低估')}</div>
-                                <div class="text-xs text-danger-600 mt-1">
-                                    ${_t('dash.deficitWarnBody', { hours: overall.capacityDeficitHours.toLocaleString(), kw: overall.maxCapacityDeficitKw.toLocaleString() }, `全年 8,760 小時中，有 <strong>${overall.capacityDeficitHours.toLocaleString()}</strong> 小時偵測到冰機容量不足（需求超過已選型號扣除 N+1 備援後的可用容量），尖峰缺口約 <strong>${overall.maxCapacityDeficitKw.toLocaleString()} kW</strong>。這些小時的耗電量已被引擎依可用容量封頂計算，並不代表冷量真的有被完全供應，此結果<strong>不應直接用於設備比較或最終 PUE 認證</strong>，請回到 Step 4 增加設備台數或選用更大容量型號。`)}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    ` : ''}
+                    ${this.renderComplianceBanner(overall)}
 
                     <!-- 核心指標: 年度PUE 為視覺主角，淺色漸層底突顯層次，其餘指標降階 -->
                     <div class="${U.cardClass('p-6 bg-gradient-to-br from-brand-50/60 via-surface to-surface')}">
@@ -184,7 +371,7 @@
                             <div class="flex gap-3 p-3 rounded-lg hover:bg-brand-50/50 transition-colors">
                                 ${U.iconBadge('snowflake', 'brand')}
                                 <div class="flex-1">
-                                    <span class="text-[11px] font-medium uppercase tracking-wide text-tertiary">${_t('dash.fcPotential', null, '氣候直冷潛力 (FC Potential)')}</span>
+                                    <span class="text-[11px] font-medium uppercase tracking-wide text-tertiary">${_t('dash.fcPotential', null, '液冷側自然冷卻潛力（只看氣象）')}</span>
                                     <div class="text-xl font-semibold text-brand-600 mt-0.5 tabular-nums">${fcPot.freeHoursPct}%</div>
                                     <div class="w-full bg-border-subtle rounded-full h-1.5 flex overflow-hidden my-1.5">
                                         <div class="bg-brand-500 h-full" style="width: ${fcPot.freeHoursPct}%"></div>
@@ -196,7 +383,7 @@
                             </div>
                         </div>
                         <div class="text-[11px] text-tertiary mt-4 pt-4 border-t border-border-subtle flex items-center justify-between">
-                            <span>${_t('dash.siteFcThreshold', { city: state.site.selectedCity, db1: mode1DbMax, db2: mode2DbMax }, `案場: <strong class="text-secondary font-medium">${state.site.selectedCity}</strong> ・ 氣候直冷門檻 DB ≤ ${mode1DbMax}°C 直冷 / ≤ ${mode2DbMax}°C 輔助`)}</span>
+                            <span>${_t('dash.siteFcThreshold', { city: state.site.selectedCity, basis: thBasis, db1: mode1DbMax, db2: mode2DbMax }, `案場: <strong class="text-secondary font-medium">${state.site.selectedCity}</strong> ・ 自然冷卻門檻 ${thBasis} ≤ ${mode1DbMax}°C 全自然冷卻 / ≤ ${mode2DbMax}°C 部分輔助`)}</span>
                             <span class="inline-flex items-center gap-1 text-brand-600 font-medium">${U.icon('check-circle-2', 'w-3.5 h-3.5')} ${_t('dash.sim8760', null, '8,760h 全年動態模擬')}</span>
                         </div>
                     </div>
@@ -227,11 +414,13 @@
                                 </div>
                                 <div class="flex items-center gap-1.5">
                                     <input type="number" 
+                                           id="facilityElectricalLossInput"
                                            min="0.0" 
                                            max="25.0" 
                                            step="0.5" 
                                            value="${state.facilityElectricalLossPct || 0.0}" 
-                                           onchange="window.AppStore.setFacilityElectricalLossPct(this.value); window.ViewDashboard.render(document.getElementById('stepContent'))" 
+                                           onchange="window.AppStore.setFacilityElectricalLossPct(this.value); window.ViewDashboard.scheduleRender()" 
+                                           onkeydown="if(event.key==='Enter')this.blur()"
                                            class="w-20 text-center font-bold text-base text-primary bg-surface border border-border focus:border-brand-500 rounded-lg py-1 px-2 font-mono tabular-nums shadow-xs">
                                     <span class="text-sm font-bold text-primary">%</span>
                                 </div>
@@ -241,14 +430,52 @@
                         <div class="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-border-subtle flex-wrap text-xs">
                             <div class="flex items-center gap-1.5 flex-wrap">
                                 <span class="text-tertiary text-[11px] font-medium">${_t('dash.commonPresets', null, '常見經驗預設值:')}</span>
-                                <button onclick="window.AppStore.setFacilityElectricalLossPct(0.0); window.ViewDashboard.render(document.getElementById('stepContent'))" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset0', null, '0% (純空調 PUE)')}</button>
-                                <button onclick="window.AppStore.setFacilityElectricalLossPct(2.5); window.ViewDashboard.render(document.getElementById('stepContent'))" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset25', null, '2.5% (超高壓直供+高效UPS)')}</button>
-                                <button onclick="window.AppStore.setFacilityElectricalLossPct(4.0); window.ViewDashboard.render(document.getElementById('stepContent'))" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset40', null, '4.0% (標準在線雙轉換 UPS)')}</button>
-                                <button onclick="window.AppStore.setFacilityElectricalLossPct(6.5); window.ViewDashboard.render(document.getElementById('stepContent'))" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset65', null, '6.5% (多級降壓/傳統配電)')}</button>
+                                <button onclick="window.AppStore.setFacilityElectricalLossPct(0.0); window.ViewDashboard.scheduleRender()" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset0', null, '0% (純空調 PUE)')}</button>
+                                <button onclick="window.AppStore.setFacilityElectricalLossPct(2.5); window.ViewDashboard.scheduleRender()" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset25', null, '2.5% (超高壓直供+高效UPS)')}</button>
+                                <button onclick="window.AppStore.setFacilityElectricalLossPct(4.0); window.ViewDashboard.scheduleRender()" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset40', null, '4.0% (標準在線雙轉換 UPS)')}</button>
+                                <button onclick="window.AppStore.setFacilityElectricalLossPct(6.0); window.ViewDashboard.scheduleRender()" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset60', null, '6.0%（常用估計）')}</button>
+                                <button onclick="window.AppStore.setFacilityElectricalLossPct(6.5); window.ViewDashboard.scheduleRender()" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-bg hover:bg-border-subtle text-secondary border border-border transition">${_t('dash.preset65', null, '6.5% (多級降壓/傳統配電)')}</button>
                             </div>
                             <div class="text-[11px] text-tertiary font-mono">
-                                ${_t('dash.pueContribution', { val: ((state.facilityElectricalLossPct || 0) / 100).toFixed(3) }, `當前對 PUE 增量貢獻: <strong class="text-brand-600 font-bold">+${((state.facilityElectricalLossPct || 0) / 100).toFixed(3)}</strong>`)}
+                                ${_t('dash.pueContribution', { val: (((overall.breakdownKwh?.loss || 0) / (overall.breakdownKwh?.it || 1))).toFixed(3) }, `當前對 PUE 增量貢獻: <strong class="text-brand-600 font-bold">+${(((overall.breakdownKwh?.loss || 0) / (overall.breakdownKwh?.it || 1))).toFixed(3)}</strong>`)}
                             </div>
+                        </div>
+                        ${this.renderFacilityLoadsDetail(state, overall)}
+                    </div>
+
+                    <!-- 共用冷卻系統運轉與耗能成果 (Cooling Plants) -->
+                    <div class="${U.cardClass('p-6 space-y-4')}">
+                        <div class="flex justify-between items-center border-b border-border-subtle pb-3">
+                            <div class="flex items-center gap-3">
+                                ${U.iconBadge('network', 'brand')}
+                                <div>
+                                    <h3 class="text-sm font-semibold text-primary">${_t('dash.plantTableTitle', null, '共用冷卻系統運轉與耗能成果 (Cooling Plants)')}</h3>
+                                    <p class="text-xs text-tertiary mt-0.5">${_t('dash.plantTableSubtitle', null, '依迴路彙整中央主機房冰機、排熱設備與水泵年耗電、耗水與自然冷卻時數')}</p>
+                                </div>
+                            </div>
+                            ${U.badge(String(byPlant.length), 'neutral')}
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left">
+                                <thead>
+                                    <tr class="border-b border-border text-[11px] font-medium text-tertiary uppercase tracking-wide">
+                                        <th class="py-2.5 px-4">${_t('dash.thPlantName', null, '系統名稱')}</th>
+                                        <th class="py-2.5 px-4">${_t('dash.thLoopType', null, '冷卻迴路')}</th>
+                                        <th class="py-2.5 px-4">${_t('dash.thPlantMembers', null, '成員單元')}</th>
+                                        <th class="py-2.5 px-4">${_t('dash.thPlantRedundancy', null, '冗餘等級')}</th>
+                                        <th class="py-2.5 px-4 text-right">${_t('dash.thPlantPeakLoad', null, '尖峰負載 (kW)')}</th>
+                                        <th class="py-2.5 px-4 text-right">${_t('dash.thPlantChillerMwh', null, '冰機能耗 (MWh)')}</th>
+                                        <th class="py-2.5 px-4 text-right">${_t('dash.thPlantHeatRejMwh', null, '排熱能耗 (MWh)')}</th>
+                                        <th class="py-2.5 px-4 text-right">${_t('dash.thPlantPumpMwh', null, '水泵能耗 (MWh)')}</th>
+                                        <th class="py-2.5 px-4 text-right">${_t('dash.thPlantTotalMwh', null, '主機房年耗電 (MWh)')}</th>
+                                        <th class="py-2.5 px-4 text-right">${_t('dash.thPlantFreeHours', null, '自然冷卻 (h)')}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${plantTableRows || '<tr><td colspan="10" class="text-center py-6 text-xs text-tertiary">' + _t('dash.noPlantsData', null, '目前案場未建立共用冷卻系統（所有單元皆採獨立配置）') + '</td></tr>'}
+                                </tbody>
+                            </table>
                         </div>
                     </div>
 
@@ -270,6 +497,7 @@
                                 <thead>
                                     <tr class="border-b border-border text-[11px] font-medium text-tertiary uppercase tracking-wide">
                                         <th class="py-2.5 px-4">${_t('dash.thDuUnit', null, 'DU 單元')}</th>
+                                        <th class="py-2.5 px-4">${_t('dash.thSupplyPlant', null, '供冷系統 (Plant)')}</th>
                                         <th class="py-2.5 px-4">${_t('dash.thCduSystem', null, 'CDU 液冷系統 (水溫 & 能耗)')}</th>
                                         <th class="py-2.5 px-4">${_t('dash.thFwSystem', null, 'Fanwall 氣冷系統 (能耗)')}</th>
                                         <th class="py-2.5 px-4 text-right">${_t('dash.thItCap', null, 'IT 容量 (kW)')}</th>
@@ -279,7 +507,7 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    ${duTableRows || '<tr><td colspan="7" class="text-center py-4 text-xs text-tertiary">' + _t('dash.noDuData', null, '尚無 DU 資料') + '</td></tr>'}
+                                    ${duTableRows || '<tr><td colspan="8" class="text-center py-4 text-xs text-tertiary">' + _t('dash.noDuData', null, '尚無 DU 資料') + '</td></tr>'}
                                 </tbody>
                             </table>
                         </div>
@@ -306,6 +534,7 @@
                                 <thead>
                                     <tr class="border-b border-border text-[11px] font-medium text-tertiary uppercase tracking-wide">
                                         <th class="py-2.5 px-4">${_t('dash.thCorePodUnit', null, 'CorePOD 單元')}</th>
+                                        <th class="py-2.5 px-4">${_t('dash.thSupplyPlant', null, '供冷系統 (Plant)')}</th>
                                         <th class="py-2.5 px-4">${_t('dash.thLiquidSystem', null, '液冷系統 (水溫 & 能耗)')}</th>
                                         <th class="py-2.5 px-4">${_t('dash.thAirSystem', null, '氣冷系統 (能耗)')}</th>
                                         <th class="py-2.5 px-4 text-right">${_t('dash.thItCap', null, 'IT 容量 (kW)')}</th>
@@ -322,6 +551,67 @@
                     </div>
                     ` : ''}
 
+                    <!-- Phase S: 設計方案比較 (Cooling Scenario Comparison) -->
+                    <div class="${U.cardClass('p-6 space-y-4')}">
+                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-border-subtle pb-3">
+                            <div class="flex items-center gap-3">
+                                ${U.iconBadge('git-compare', 'brand')}
+                                <div>
+                                    <h3 class="text-sm font-semibold text-primary">${_t('scen.title', null, '冷卻設計方案多維度對比與評估 (Scenario Comparison)')}</h3>
+                                    <p class="text-xs text-tertiary mt-0.5">${_t('scen.subtitle', null, '評估不同冷卻架構與共用機房配置方案之 PUE、耗電與設備規模')}</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <button onclick="ViewDashboard.recalculateAllScenarios()" class="${U.buttonClass('secondary')}">
+                                    ${U.icon('refresh-cw', 'w-3.5 h-3.5')} ${_t('scen.recalculateAll', null, '全部重新計算')}
+                                </button>
+                                <button onclick="ViewDashboard.promptSaveScenario()" class="${U.buttonClass('primary')}">
+                                    ${U.icon('plus', 'w-3.5 h-3.5')} ${_t('scen.saveAsScenario', null, '存為方案')}
+                                </button>
+                            </div>
+                        </div>
+
+                        ${scenarios.length === 0 ? `
+                            <div class="text-center py-8 text-secondary">
+                                <p class="text-xs text-tertiary mb-3">${_t('scen.noScenarios', null, '尚未建立任何設計方案，請點選上方「存為方案」開始建立與比較')}</p>
+                            </div>
+                        ` : `
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left">
+                                    <thead>
+                                        <tr class="border-b border-border text-[11px] font-medium text-tertiary uppercase tracking-wide">
+                                            <th class="py-2.5 px-4">${_t('scen.thName', null, '方案名稱')}</th>
+                                            <th class="py-2.5 px-4">${_t('scen.thCoolingConfig', null, '冷卻架構與分組')}</th>
+                                            <th class="py-2.5 px-4 text-right">${_t('scen.thAnnualPue', null, '年 PUE')}</th>
+                                            <th class="py-2.5 px-4 text-right">${_t('scen.thPpue', null, 'pPUE')}</th>
+                                            <th class="py-2.5 px-4 text-right">${_t('scen.thPeakPue', null, '尖峰 PUE')}</th>
+                                            <th class="py-2.5 px-4 text-right">${_t('scen.thWue', null, 'WUE')}</th>
+                                            <th class="py-2.5 px-4 text-right">${_t('scen.thTotalPower', null, '年總耗電 (MWh)')}</th>
+                                            <th class="py-2.5 px-4">${_t('dash.donutTitle', null, '耗電分項 (MWh)')}</th>
+                                            <th class="py-2.5 px-4">${_t('scen.thEquipQty', null, '主機房設備總台數')}</th>
+                                            <th class="py-2.5 px-4 text-right">${_t('scen.thDeficitHours', null, '容量不足')}</th>
+                                            <th class="py-2.5 px-4 text-right">${_t('scen.thActions', null, '操作')}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${scenarioRows}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <!-- 方案年耗電堆疊長條圖 -->
+                            <div class="pt-4 border-t border-border-subtle">
+                                <div class="text-xs font-semibold text-primary mb-2 flex items-center gap-2">
+                                    ${U.icon('bar-chart-2', 'w-4 h-4 text-brand-600')}
+                                    <span>${_t('scen.chartTitle', null, '各方案年耗電量分項對比 (MWh)')}</span>
+                                </div>
+                                <div class="h-64">
+                                    <canvas id="scenarioCompareChart"></canvas>
+                                </div>
+                            </div>
+                        `}
+                    </div>
+
                     <!-- 工程物理帳本與能量/熱平衡核驗 (Energy, Thermal & Hydraulic Ledgers) -->
                     <div class="${U.cardClass('p-6 space-y-4')}">
                         <div class="flex justify-between items-center border-b border-border-subtle pb-3">
@@ -332,7 +622,9 @@
                                     <p class="text-xs text-tertiary mt-0.5">${_t('dash.ledgersSubtitle', null, '依據熱力學第一定律與 ASHRAE 90.1 規範，驗證全廠能量閉合、熱平衡與水力驅動狀態')}</p>
                                 </div>
                             </div>
-                            ${U.badge(_t('dash.physConservationBadge', null, '100% 物理守恆'), 'success')}
+                            ${(overall.compliance && overall.compliance.thermalBalanced && overall.compliance.energyBalanced !== false)
+                                ? U.badge(_t('dash.physConservationBadge', null, '能量與熱平衡閉合'), 'success')
+                                : U.badge(_t('dash.physImbalanceBadge', null, '⚠ 熱平衡未閉合'), 'danger')}
                         </div>
 
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
@@ -374,7 +666,7 @@
                                     <div class="flex justify-between"><span>${_t('dash.pumpPowerEnergy', null, '循環泵動力耗能:')}</span><strong class="font-mono text-primary">${(overall.energyLedger?.cdu_pump_kwh / 1000 || 0).toLocaleString()} MWh</strong></div>
                                     <div class="flex justify-between"><span>${_t('dash.chillerSchedule', null, '冰機分階排程:')}</span><strong class="text-emerald-700 font-medium">${_t('dash.leadLagSmart', null, 'Lead-Lag 智慧啟閉')}</strong></div>
                                     <div class="flex justify-between"><span>${_t('dash.n1StandbyIsol', null, 'N+1 備援隔離:')}</span><strong class="text-emerald-700 font-medium">${_t('dash.standby1Unit', null, '1台待機 (不計運轉)')}</strong></div>
-                                    <div class="flex justify-between border-t border-border-subtle pt-1.5 font-bold text-primary"><span>${_t('dash.engAvailability', null, '工程可用性:')}</span><span class="font-mono ${overall.capacityDeficitHours > 0 ? 'text-danger-600' : 'text-emerald-700'}">${overall.capacityDeficitHours > 0 ? _t('dash.deficitWarnBadge', null, '⚠ 容量不足') : _t('dash.passSpecs', null, '✓ 100% 滿足規範')}</span></div>
+                                    <div class="flex justify-between border-t border-border-subtle pt-1.5 font-bold text-primary"><span>${_t('dash.engAvailability', null, '工程可用性:')}</span><span class="font-mono ${overall.capacityDeficitHours > 0 ? 'text-danger-600' : 'text-emerald-700'}">${overall.capacityDeficitHours > 0 ? _t('dash.deficitWarnBadge', null, '容量不足') : _t('dash.passSpecs', null, '100% 滿足規範')}</span></div>
                                 </div>
                             </div>
                         </div>
@@ -428,20 +720,25 @@
 
                             <div class="flex items-center gap-2 flex-wrap">
                                 <div class="flex items-center bg-bg p-1 rounded-lg border border-border text-xs flex-wrap gap-1">
-                                    <button id="btnHeatmapCdu" onclick="ViewDashboard.setHeatmapMode('cdu')" class="px-2.5 py-1 rounded font-semibold text-xs transition bg-surface text-primary shadow-2xs">
-                                        ${_t('dash.btnHeatmapCdu', null, '💧 CDU 液冷主迴路')}
+                                    <button id="btnHeatmapCdu" onclick="ViewDashboard.setHeatmapMode('cdu')" class="px-2.5 py-1 rounded font-semibold text-xs transition bg-surface text-primary shadow-2xs inline-flex items-center gap-1.5">
+                                        <i data-lucide="cpu" class="w-3.5 h-3.5 text-indigo-500"></i>
+                                        <span>${_t('dash.btnHeatmapCdu', null, '液冷主迴路')}</span>
                                     </button>
-                                    <button id="btnHeatmapFw" onclick="ViewDashboard.setHeatmapMode('fw')" class="px-2.5 py-1 rounded font-medium text-xs transition text-secondary hover:text-primary">
-                                        ${_t('dash.btnHeatmapFw', null, '💨 Fanwall 氣冷冰水')}
+                                    <button id="btnHeatmapFw" onclick="ViewDashboard.setHeatmapMode('fw')" class="px-2.5 py-1 rounded font-medium text-xs transition text-secondary hover:text-primary inline-flex items-center gap-1.5">
+                                        <i data-lucide="server" class="w-3.5 h-3.5 text-emerald-500"></i>
+                                        <span>${_t('dash.btnHeatmapFw', null, 'Fanwall 氣冷冰水')}</span>
                                     </button>
-                                    <button id="btnHeatmapCombined" onclick="ViewDashboard.setHeatmapMode('combined')" class="px-2.5 py-1 rounded font-medium text-xs transition text-secondary hover:text-primary">
-                                        ${_t('dash.btnHeatmapCombined', null, '🌐 全廠綜合雙迴路')}
+                                    <button id="btnHeatmapCombined" onclick="ViewDashboard.setHeatmapMode('combined')" class="px-2.5 py-1 rounded font-medium text-xs transition text-secondary hover:text-primary inline-flex items-center gap-1.5">
+                                        <i data-lucide="layers" class="w-3.5 h-3.5 text-brand-600"></i>
+                                        <span>${_t('dash.btnHeatmapCombined', null, '全廠綜合雙迴路')}</span>
                                     </button>
-                                    <button id="btnHeatmapPue" onclick="ViewDashboard.setHeatmapMode('pue')" class="px-2.5 py-1 rounded font-medium text-xs transition text-secondary hover:text-primary">
-                                        ${_t('dash.btnHeatmapPue', null, '⚡ 即時 PUE')}
+                                    <button id="btnHeatmapPue" onclick="ViewDashboard.setHeatmapMode('pue')" class="px-2.5 py-1 rounded font-medium text-xs transition text-secondary hover:text-primary inline-flex items-center gap-1.5">
+                                        <i data-lucide="gauge" class="w-3.5 h-3.5 text-amber-500"></i>
+                                        <span>${_t('dash.btnHeatmapPue', null, '即時 PUE')}</span>
                                     </button>
-                                    <button id="btnHeatmapDb" onclick="ViewDashboard.setHeatmapMode('db')" class="px-2.5 py-1 rounded font-medium text-xs transition text-secondary hover:text-primary">
-                                        ${_t('dash.btnHeatmapDb', null, '☀️ 外氣乾球溫')}
+                                    <button id="btnHeatmapDb" onclick="ViewDashboard.setHeatmapMode('db')" class="px-2.5 py-1 rounded font-medium text-xs transition text-secondary hover:text-primary inline-flex items-center gap-1.5">
+                                        <i data-lucide="sun" class="w-3.5 h-3.5 text-yellow-500"></i>
+                                        <span>${_t('dash.btnHeatmapDb', null, '外氣乾球溫')}</span>
                                     </button>
                                 </div>
 
@@ -451,21 +748,21 @@
                                     </button>
                                     <div id="heatmapExportMenu" class="hidden absolute right-0 mt-1.5 w-64 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 text-xs text-slate-700">
                                         <button onclick="ViewDashboard.downloadHeatmapSvg()" class="w-full text-left px-3.5 py-2 hover:bg-indigo-50 flex items-center gap-2.5 font-bold text-indigo-900 transition">
-                                            <span class="text-base">📐</span>
+                                            <i data-lucide="file-code" class="w-4 h-4 text-indigo-600 shrink-0"></i>
                                             <div>
                                                 <div>${_t('dash.exportSvg', null, '匯出向量圖檔 (.SVG)')}</div>
                                                 <div class="text-[10px] text-slate-400 font-normal">${_t('dash.exportSvgDesc', null, '無限縮放零失真・可入 PPT/Visio')}</div>
                                             </div>
                                         </button>
                                         <button onclick="ViewDashboard.downloadHeatmapMatrixCsv()" class="w-full text-left px-3.5 py-2 hover:bg-emerald-50 flex items-center gap-2.5 font-bold text-emerald-900 transition">
-                                            <span class="text-base">📊</span>
+                                            <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600 shrink-0"></i>
                                             <div>
                                                 <div>${_t('dash.exportMatrixCsv', null, '匯出 365×24 熱力矩陣 (.CSV)')}</div>
                                                 <div class="text-[10px] text-slate-400 font-normal">${_t('dash.exportMatrixCsvDesc', null, 'Excel 直接套用條件式格式熱力圖')}</div>
                                             </div>
                                         </button>
                                         <button onclick="ViewDashboard.download8760DetailedCsv()" class="w-full text-left px-3.5 py-2 hover:bg-blue-50 flex items-center gap-2.5 font-bold text-blue-900 transition">
-                                            <span class="text-base">📈</span>
+                                            <i data-lucide="line-chart" class="w-4 h-4 text-blue-600 shrink-0"></i>
                                             <div>
                                                 <div>${_t('dash.export8760Csv', null, '匯出 8,760h 逐時全量明細 (.CSV)')}</div>
                                                 <div class="text-[10px] text-slate-400 font-normal">${_t('dash.export8760CsvDesc', null, '含乾濕球、PUE、各設備耗電與水量')}</div>
@@ -473,7 +770,7 @@
                                         </button>
                                         <div class="border-t border-slate-100 my-1"></div>
                                         <button onclick="ViewDashboard.downloadHeatmapHiResPng()" class="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2.5 text-slate-600 transition">
-                                            <span class="text-base">🖼️</span>
+                                            <i data-lucide="image" class="w-4 h-4 text-slate-600 shrink-0"></i>
                                             <div>
                                                 <div>${_t('dash.exportPng', null, '匯出超高解析度圖 (.PNG 3x)')}</div>
                                                 <div class="text-[10px] text-slate-400 font-normal">${_t('dash.exportPngDesc', null, '300 DPI 印刷出版級點陣圖')}</div>
@@ -508,12 +805,12 @@
 
                             <div class="p-3 bg-red-50/60 border border-red-200 rounded-xl">
                                 <div class="text-[11px] font-medium text-red-800 flex items-center gap-1.5">
-                                    <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.mechCooling', null, '機械壓縮冷卻 (DX Mechanical)')}
+                                    <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.mechCooling', null, '冰機機械製冷 (Chiller Mode)')}
                                 </div>
                                 <div class="text-lg font-bold text-red-900 mt-1 tabular-nums">
                                     ${(overall.mechModeHours || 0).toLocaleString()} <span class="text-xs font-normal text-red-700">${_t('dash.hoursUnit', null, '小時')} (${(((overall.mechModeHours || 0) / 8760) * 100).toFixed(1)}%)</span>
                                 </div>
-                                <div class="text-[10px] text-red-600 mt-0.5">${_t('dash.mechCoolingDesc', null, '高溫高濕時段壓縮機全速散熱')}</div>
+                                <div class="text-[10px] text-red-600 mt-0.5">${_t('dash.mechCoolingDesc', null, '高溫高濕時段冰機全額製冷')}</div>
                             </div>
 
                             <div class="p-3 bg-bg border border-border-subtle rounded-xl">
@@ -553,14 +850,26 @@
 
             this.renderDonut();
             this.renderMonthly();
+            this.renderScenarioChart(scenarios);
             this.renderEquipmentExhibition();
             this.renderHeatmap();
 
-            // 低調的數字滾動微互動 (Magic UI 風格)，讓主視覺數字進場時有一點生氣，不做誇張動效
+            // V12 U2：移除 PUE 計數動畫（動畫過程會顯示 < 1 的假值；分頁在背景時可能停在錯的數字）
             if (window.UIKit) {
-                const heroEl = document.getElementById('heroPueNum');
-                if (heroEl) window.UIKit.countUp(heroEl, overall.annualPue, { decimals: 3, duration: 700 });
                 window.UIKit.refreshIcons(container);
+            }
+
+            if (typeof window !== 'undefined' && scrollPos > 0) {
+                window.scrollTo({ top: scrollPos, behavior: 'instant' });
+            }
+            if (activeId) {
+                const el = document.getElementById(activeId);
+                if (el) {
+                    el.focus();
+                    if (selStart !== null && selEnd !== null && typeof el.setSelectionRange === 'function') {
+                        try { el.setSelectionRange(selStart, selEnd); } catch (_) {}
+                    }
+                }
             }
         },
 
@@ -757,6 +1066,10 @@
             const cduArch = cduSys.architecture || 'dry_cooler_trim';
             const fwArch = fwSys.architecture || 'air_cooled_chiller';
 
+            const cduArchDesc = (typeof window !== 'undefined' && window.CoolingArchRegistry) ? window.CoolingArchRegistry.get(cduArch) : null;
+            const isClosedTower = !!(cduArchDesc?.flags?.isClosedTower);
+            const isTower = isClosedTower || !!(cduArchDesc?.flags?.consumesWater && !cduArchDesc?.flags?.hasMechanical);
+
             const cduArchLabel = (window.CoolingArchRegistry ? window.CoolingArchRegistry.getDashboardLabel(cduArch) : '') || _t('dash.heatRejTower', null, '排熱塔');
             const fwArchLabel = (window.CoolingArchRegistry ? window.CoolingArchRegistry.getDashboardLabel(fwArch) : '') || _t('dash.chiller', null, '冰機');
 
@@ -794,7 +1107,15 @@
                     return catEntry?.capKw ?? catEntry?.powerKw ?? item.unitCapKw ?? 5.5;
                 }
                 if (role === 'heat_rejection' || item.key?.includes('tower') || item.key?.includes('cooler')) {
-                    return catEntry?.fanKwDx ?? ((item.unitCapKw || 1000) / 500 * 10);
+                    const fanKw = catEntry?.fanKwDx ?? ((item.unitCapKw || 1000) / 500 * 10);
+                    const isClosed = isClosedTower || item.key === 'cooling_tower' || catEntry?.tower_type === 'closed_tower';
+                    const getA = (typeof window !== 'undefined' && typeof window.A === 'function') ? window.A : (typeof A === 'function' ? A : null);
+                    const sprayRatio = getA ? getA('closed_tower_spray_pump_kw_per_kw') : 0.0055;
+                    const nominalCap = item.unitCapKw || catEntry?.capKw || catEntry?.heat_rejection_kw || 1000;
+                    const sprayKw = isClosed
+                        ? Math.max(catEntry?.pump_kw ?? catEntry?.pumpKw ?? 0, nominalCap * sprayRatio)
+                        : 0;
+                    return fanKw + sprayKw;
                 }
                 if ((role === 'terminal' && item.key !== 'cdu_unit') || item.key === 'crah_unit' || item.key?.includes('rdhx')) {
                     return catEntry?.fanPowerKw ?? ((item.unitCapKw || 60) * 0.08);
@@ -808,16 +1129,19 @@
                 return catEntry?.powerKw ?? catEntry?.capKw ?? item.unitCapKw ?? 0;
             };
 
-            const getSizingStats = (keys) => {
+            // R8: 共用冷卻機房的主機房設備（冷卻塔、泵、冰機）存在 plant.system.sizing，成員單元只保留終端設備，
+            // 兩者合併統計才不會漏算也不會重複
+            const plantSystems = (state.coolingPlants || []).filter(p => !p.isEmpty).map(p => p.system || {});
+            const getSizingStats = (match) => {
                 let totalSelectedQty = 0;
                 let totalRunningPowerKw = 0;
-                const keySet = new Set(Array.isArray(keys) ? keys : [keys]);
-                const allItems = [...allCduSystems, ...allFwSystems].flatMap(s => s.sizing || []);
-                allItems.filter(item => keySet.has(item.key)).forEach(item => {
+                const pred = (typeof match === 'function') ? match : ((item) => new Set(Array.isArray(match) ? match : [match]).has(item.key));
+                const allItems = [...allCduSystems, ...allFwSystems, ...plantSystems].flatMap(s => s.sizing || []);
+                allItems.filter(item => (item.requiredKw ?? 1) > 0 && pred(item)).forEach(item => {
                     const qty = item.selectedQty || 0;
                     totalSelectedQty += qty;
-                    const runningQty = (typeof window.AppStore !== 'undefined' && typeof window.AppStore.runningQtyFromSelected === 'function')
-                        ? window.AppStore.runningQtyFromSelected(qty)
+                    const runningQty = (typeof window.SizingEngine !== 'undefined' && typeof window.SizingEngine.runningQty === 'function')
+                        ? window.SizingEngine.runningQty(qty, item.redundancy || 'N+1')
                         : Math.max(1, qty - 1);
                     const unitPower = resolveItemPower(item);
                     totalRunningPowerKw += runningQty * unitPower;
@@ -829,10 +1153,10 @@
             };
 
             const cduStats = getSizingStats('cdu_unit');
-            const pumpStats = getSizingStats(['cdu_pump', 'fw_pump']);
-            const rejStats = getSizingStats(['dry_cooler', 'cooling_tower', 'adiabatic_tower']);
+            const pumpStats = getSizingStats(item => item.role === 'pump' || /_pump$/.test(item.key || ''));
+            const rejStats = getSizingStats(item => item.role === 'heat_rejection' || ['dry_cooler', 'cooling_tower', 'closed_tower', 'adiabatic_tower'].includes(item.key));
             const fanStats = getSizingStats(['crah_unit', 'rdhx_unit']);
-            const chillerStats = getSizingStats(['trim_chiller', 'air_cooled_chiller', 'water_cooled_chiller']);
+            const chillerStats = getSizingStats(item => item.role === 'chiller' || ['trim_chiller', 'air_cooled_chiller', 'water_cooled_chiller'].includes(item.key));
             const chillerOperatingHours = (hourlyProfile || []).filter(h => (h.chillerKw || 0) > 0).length;
 
             // FLH 設備台帳
@@ -853,7 +1177,7 @@
                     note: _t('dash.flhCduNote', null, '全時 100% 運轉散熱')
                 },
                 {
-                    name: _t('dash.flhPumpName', null, 'CDU 一次側設施循環泵浦群'),
+                    name: _t('dash.flhPumpName', null, '全廠水泵群（FWS / 排熱側 / 冰水 / 冷卻水）'),
                     tag: _t('dash.flhPumpTag', null, '一次水路'),
                     qty: pumpStats.qty > 0 ? _t('dash.flhPumpQty', { qty: pumpStats.qty }, `${pumpStats.qty} 台 (變頻 N+1)`) : _t('dash.flhZeroUnits', null, '0 台'),
                     kwh: Math.round(Math.max(0, (bk.cduPump || 0) - (bk.cduUnitKwh || 0)) / 1000),
@@ -864,11 +1188,15 @@
                 {
                     name: _t('dash.flhRejName', { arch: cduArchLabel }, `室外排熱設備 (${cduArchLabel})`),
                     tag: _t('dash.flhRejTag', null, '室外排熱'),
-                    qty: rejStats.qty > 0 ? _t('dash.flhRejQty', { qty: rejStats.qty }, `${rejStats.qty} 台 (EC 風機群)`) : _t('dash.flhZeroUnits', null, '0 台'),
+                    qty: rejStats.qty > 0 
+                        ? (isTower ? _t('dash.flhRejTowerQty', { qty: rejStats.qty }, `${rejStats.qty} 台 (冷卻水塔群)`) : _t('dash.flhRejQty', { qty: rejStats.qty }, `${rejStats.qty} 台 (EC 風機群)`)) 
+                        : _t('dash.flhZeroUnits', null, '0 台'),
                     kwh: Math.round((bk.heatRejection || 0) / 1000),
                     powerKw: rejStats.powerKw,
                     hours: 8760,
-                    note: isCduFree ? _t('dash.flhRejFree', null, '全自然排熱 (零冰機)') : _t('dash.flhRejTrim', null, '噴霧/乾態智慧切換')
+                    note: isCduFree 
+                        ? (isTower ? _t('dash.flhRejTowerFree', null, '全時濕球蒸發自然排熱 (零冰機)') : _t('dash.flhRejFree', null, '全自然排熱 (零冰機)')) 
+                        : _t('dash.flhRejTrim', null, '噴霧/乾態智慧切換')
                 },
                 {
                     name: _t('dash.flhFanName', null, '室內風牆 / CRAH / RDHx 送風機群'),
@@ -893,7 +1221,7 @@
                     tag: _t('dash.flhElecTag', null, '電力傳輸'),
                     qty: _t('dash.flhElecQty', null, '全廠集中配電母線'),
                     kwh: Math.round((bk.loss || 0) / 1000),
-                    powerKw: Math.round(totalItKw * ((state.facilityElectricalLossPct || 0) / 100)),
+                    powerKw: totalItKw * ((state.facilityElectricalLossPct || 0) / 100),
                     hours: 8760,
                     note: _t('dash.flhElecNote', { loss: (state.facilityElectricalLossPct || 0) }, `損失率 ${(state.facilityElectricalLossPct || 0)}% (雙轉換/變壓阻抗)`)
                 }
@@ -902,8 +1230,8 @@
             let flhRows = '';
             flhTable.forEach(row => {
                 const sharePct = totalCoolingKwh > 0 ? (((row.kwh * 1000) / (overall.annualTotalMwh * 1000)) * 100).toFixed(1) : '0.0';
-                const flh = row.powerKw > 0 ? Math.round((row.kwh * 1000) / row.powerKw) : 0;
-                const avgPlr = ((flh / 8760) * 100).toFixed(1);
+                const flh = row.powerKw > 0 ? Math.min(row.hours, Math.round((row.kwh * 1000) / row.powerKw)) : 0;
+                const avgPlr = Math.min(100.0, (flh / 8760) * 100).toFixed(1);
 
                 flhRows += `
                     <tr class="border-b border-border-subtle hover:bg-bg transition text-xs">
@@ -946,16 +1274,20 @@
                         </span>
                         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1 sm:max-w-3xl">
                             <button onclick="ViewDashboard.setExhibitionPreset('summer_peak')" class="px-3 py-1.5 rounded-lg text-xs font-semibold justify-center ${hIdx === 4718 ? 'bg-amber-600 text-white shadow-xs' : 'bg-bg hover:bg-border-subtle text-secondary border border-border'} transition flex items-center gap-1.5">
-                                <span>☀️</span> ${_t('dash.summerPeak', null, '夏季尖峰 (7/15 14:00)')}
+                                <i data-lucide="sun" class="w-3.5 h-3.5 ${hIdx === 4718 ? 'text-white' : 'text-amber-500'}"></i>
+                                <span>${_t('dash.summerPeak', null, '夏季尖峰 (7/15 14:00)')}</span>
                             </button>
                             <button onclick="ViewDashboard.setExhibitionPreset('winter_free')" class="px-3 py-1.5 rounded-lg text-xs font-semibold justify-center ${hIdx === 340 ? 'bg-brand-600 text-white shadow-xs' : 'bg-bg hover:bg-border-subtle text-secondary border border-border'} transition flex items-center gap-1.5">
-                                <span>❄️</span> ${_t('dash.winterFree', null, '冬季深冷 (1/15 04:00)')}
+                                <i data-lucide="snowflake" class="w-3.5 h-3.5 ${hIdx === 340 ? 'text-white' : 'text-sky-500'}"></i>
+                                <span>${_t('dash.winterFree', null, '冬季深冷 (1/15 04:00)')}</span>
                             </button>
                             <button onclick="ViewDashboard.setExhibitionPreset('spring_mild')" class="px-3 py-1.5 rounded-lg text-xs font-semibold justify-center ${hIdx === 2508 ? 'bg-indigo-600 text-white shadow-xs' : 'bg-bg hover:bg-border-subtle text-secondary border border-border'} transition flex items-center gap-1.5">
-                                <span>🍂</span> ${_t('dash.springMild', null, '春秋過渡 (4/15 12:00)')}
+                                <i data-lucide="leaf" class="w-3.5 h-3.5 ${hIdx === 2508 ? 'text-white' : 'text-emerald-500'}"></i>
+                                <span>${_t('dash.springMild', null, '春秋過渡 (4/15 12:00)')}</span>
                             </button>
                             <button onclick="ViewDashboard.setExhibitionPreset('summer_night')" class="px-3 py-1.5 rounded-lg text-xs font-semibold justify-center ${hIdx === 4726 ? 'bg-slate-800 text-white shadow-xs' : 'bg-bg hover:bg-border-subtle text-secondary border border-border'} transition flex items-center gap-1.5">
-                                <span>🌙</span> ${_t('dash.summerNight', null, '夏季夜間 (7/15 22:00)')}
+                                <i data-lucide="moon" class="w-3.5 h-3.5 ${hIdx === 4726 ? 'text-white' : 'text-indigo-400'}"></i>
+                                <span>${_t('dash.summerNight', null, '夏季夜間 (7/15 22:00)')}</span>
                             </button>
                         </div>
                     </div>
@@ -964,16 +1296,16 @@
                     <div class="p-4 bg-bg rounded-xl border border-border-subtle space-y-3">
                         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
                             <div class="flex items-center gap-2 font-bold text-primary flex-wrap">
-                                <span>${_t('dash.operatingTime', null, '📅 工況時段:')}</span>
+                                <span class="inline-flex items-center gap-1.5"><i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-500"></i><span>${_t('dash.operatingTime', null, '工況時段:')}</span></span>
                                 <span class="px-2.5 py-1 bg-surface rounded-lg border border-border font-mono text-brand-700 text-xs shadow-2xs">${_t('dash.operatingTimeVal', { m: mIdx, d: dayInMonth, h: String(hourOfDay).padStart(2, '0') }, `${mIdx} 月 ${dayInMonth} 日 ${String(hourOfDay).padStart(2, '0')}:00`)}</span>
                                 <span class="text-tertiary text-[11px] font-mono">${_t('dash.dayHourIndex', { d: d + 1, h: hIdx + 1 }, `(第 ${d + 1} 天 / 時數 #${hIdx + 1})`)}</span>
                             </div>
                             <div class="flex items-center gap-2 font-mono text-xs flex-wrap">
-                                <span class="px-2 py-1 bg-surface rounded border border-border-subtle">${_t('dash.dryBulb', null, '☀️ 乾球:')} <strong class="text-primary font-bold">${curHour.db.toFixed(1)}°C</strong></span>
-                                <span class="px-2 py-1 bg-surface rounded border border-border-subtle">${_t('dash.wetBulb', null, '💧 濕球:')} <strong class="text-primary font-bold">${curHour.wb.toFixed(1)}°C</strong></span>
-                                <span class="px-2 py-1 bg-surface rounded border border-border-subtle">${_t('dash.itLoad', null, '⚡ IT負載:')} <strong class="text-primary font-bold">${curHour.itKw.toLocaleString()} kW</strong></span>
-                                <span class="px-2 py-1 bg-surface rounded border border-border-subtle">${_t('dash.coolingPower', null, '❄️ 冷卻耗電:')} <strong class="text-amber-600 font-bold">${curHour.coolingKw.toLocaleString()} kW</strong></span>
-                                <span class="px-2.5 py-1 bg-brand-50 text-brand-800 rounded border border-brand-200">${_t('dash.instantPue', null, '⚡ 即時 PUE:')} <strong class="font-bold">${curHour.pue.toFixed(3)}</strong></span>
+                                <span class="px-2 py-1 bg-surface rounded border border-border-subtle inline-flex items-center gap-1"><i data-lucide="thermometer" class="w-3 h-3 text-amber-500"></i><span class="text-tertiary">${_t('dash.dryBulb', null, '乾球:')}</span> <strong class="text-primary font-bold">${curHour.db.toFixed(1)}°C</strong></span>
+                                <span class="px-2 py-1 bg-surface rounded border border-border-subtle inline-flex items-center gap-1"><i data-lucide="droplets" class="w-3 h-3 text-sky-500"></i><span class="text-tertiary">${_t('dash.wetBulb', null, '濕球:')}</span> <strong class="text-primary font-bold">${curHour.wb.toFixed(1)}°C</strong></span>
+                                <span class="px-2 py-1 bg-surface rounded border border-border-subtle inline-flex items-center gap-1"><i data-lucide="cpu" class="w-3 h-3 text-indigo-500"></i><span class="text-tertiary">${_t('dash.itLoad', null, 'IT負載:')}</span> <strong class="text-primary font-bold">${curHour.itKw.toLocaleString()} kW</strong></span>
+                                <span class="px-2 py-1 bg-surface rounded border border-border-subtle inline-flex items-center gap-1"><i data-lucide="zap" class="w-3 h-3 text-amber-500"></i><span class="text-tertiary">${_t('dash.coolingPower', null, '冷卻耗電:')}</span> <strong class="text-amber-600 font-bold">${curHour.coolingKw.toLocaleString()} kW</strong></span>
+                                <span class="px-2.5 py-1 bg-brand-50 text-brand-800 rounded border border-brand-200 inline-flex items-center gap-1"><i data-lucide="gauge" class="w-3 h-3 text-brand-600"></i><span>${_t('dash.instantPue', null, '即時 PUE:')}</span> <strong class="font-bold">${curHour.pue.toFixed(3)}</strong></span>
                             </div>
                         </div>
 
@@ -1005,18 +1337,19 @@
                         <div class="p-4 bg-surface rounded-xl border border-border hover:border-brand-300 transition-all space-y-3">
                             <div class="flex items-center justify-between border-b border-border-subtle pb-2.5">
                                 <div class="flex items-center gap-2">
-                                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                                    <span class="font-bold text-sm text-primary">${_t('dash.cduCardTitle', null, '💧 CDU 晶片側與一次水迴路')}</span>
+                                    <i data-lucide="cpu" class="w-4 h-4 text-brand-600"></i>
+                                    <span class="font-bold text-sm text-primary">${_t('dash.cduCardTitle', null, 'CDU 晶片側與一次水迴路')}</span>
                                 </div>
-                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    ${isCduFree ? _t('dash.cduBadgeFree', null, '🟢 全自然冷卻排熱') : (isCduTrim ? _t('dash.cduBadgeTrim', null, '🟡 噴霧預冷/修整') : _t('dash.cduBadgeMech', null, '🔴 機械製冷'))}
+                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold ${isCduFree ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : (isCduTrim ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-red-50 text-red-700 border border-red-200')}">
+                                    <span class="w-1.5 h-1.5 rounded-full ${isCduFree ? 'bg-emerald-500' : (isCduTrim ? 'bg-amber-500' : 'bg-red-500')} shrink-0"></span>
+                                    <span>${isCduFree ? _t('dash.cduBadgeFree', null, '全自然冷卻排熱') : (isCduTrim ? _t('dash.cduBadgeTrim', null, '噴霧預冷/修整') : _t('dash.cduBadgeMech', null, '機械製冷'))}</span>
                                 </span>
                             </div>
                             <div class="grid grid-cols-2 gap-2 text-xs">
                                 <div class="p-2.5 bg-bg rounded-lg">
                                     <span class="text-[10px] text-tertiary block">${_t('dash.secChipLoop', null, '二次側 (晶片迴路)')}</span>
-                                    <span class="font-mono font-bold text-primary text-sm">${cduSys.secSupplyC || 45}°C ⇄ ${cduSys.secReturnC || 57}°C</span>
-                                    <span class="text-[10px] text-emerald-700 block mt-0.5">ΔT = ${((cduSys.secReturnC || 57) - (cduSys.secSupplyC || 45)).toFixed(1)}°C (DLC ${dlcSharePct}%)</span>
+                                    <span class="font-mono font-bold text-primary text-sm">${cduSys.secSupplyC || ((typeof A === 'function') ? A('design_tcs_supply_c') : 45)}°C ⇄ ${cduSys.secReturnC || ((typeof A === 'function') ? A('design_tcs_return_c') : 55)}°C</span>
+                                    <span class="text-[10px] text-emerald-700 block mt-0.5">ΔT = ${((cduSys.secReturnC || ((typeof A === 'function') ? A('design_tcs_return_c') : 55)) - (cduSys.secSupplyC || ((typeof A === 'function') ? A('design_tcs_supply_c') : 45))).toFixed(1)}°C (DLC ${dlcSharePct}%)</span>
                                 </div>
                                 <div class="p-2.5 bg-bg rounded-lg">
                                     <span class="text-[10px] text-tertiary block">${_t('dash.priFacLoop', null, '一次側 (設施水路)')}</span>
@@ -1036,27 +1369,33 @@
                             </div>
                         </div>
 
-                        <!-- 子系統 2: 室外排熱 (絕熱塔/乾冷器) -->
+                        <!-- 子系統 2: 室外排熱 (絕熱塔/乾冷器/密閉水塔) -->
                         <div class="p-4 bg-surface rounded-xl border border-border hover:border-brand-300 transition-all space-y-3">
                             <div class="flex items-center justify-between border-b border-border-subtle pb-2.5">
                                 <div class="flex items-center gap-2">
-                                    <span class="w-2.5 h-2.5 rounded-full ${isCduFree ? 'bg-emerald-500' : 'bg-amber-500'} animate-pulse"></span>
-                                    <span class="font-bold text-sm text-primary">${_t('dash.outdoorRejCardTitle', { arch: cduArchLabel }, `🌬️ 室外排熱 (${cduArchLabel})`)}</span>
+                                    <i data-lucide="wind" class="w-4 h-4 text-cyan-600"></i>
+                                    <span class="font-bold text-sm text-primary">${_t('dash.outdoorRejCardTitle', { arch: cduArchLabel }, `室外排熱 (${cduArchLabel})`)}</span>
                                 </div>
-                                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isCduFree ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}">
-                                    ${isCduFree ? _t('dash.rejBadgeFree', null, '🟢 零冰機乾態/濕球排熱') : _t('dash.rejBadgeTrim', null, '🟡 噴霧預冷蒸發輔助')}
+                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold ${isCduFree ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}">
+                                    <span class="w-1.5 h-1.5 rounded-full ${isCduFree ? 'bg-emerald-500' : 'bg-amber-500'} shrink-0"></span>
+                                    <span>${isCduFree 
+                                        ? (isTower ? _t('dash.rejBadgeTowerFree', null, '零冰機濕球蒸發排熱') : _t('dash.rejBadgeFree', null, '零冰機乾態/濕球排熱')) 
+                                        : _t('dash.rejBadgeTrim', null, '噴霧預冷蒸發輔助')}</span>
                                 </span>
                             </div>
                             <div class="grid grid-cols-2 gap-2 text-xs">
                                 <div class="p-2.5 bg-bg rounded-lg">
-                                    <span class="text-[10px] text-tertiary block">${_t('dash.ecFanGroup', null, '頂置 EC 排熱風扇群')}</span>
+                                    <span class="text-[10px] text-tertiary block">${isTower ? _t('dash.towerFanGroup', null, '冷卻水塔排熱風機群') : _t('dash.ecFanGroup', null, '頂置 EC 排熱風扇群')}</span>
                                     <span class="font-mono font-bold text-primary text-sm">${_t('dash.fanSpeedVal', { spd: rejFanSpeed }, `${rejFanSpeed}% 轉速`)}</span>
                                     <span class="text-[10px] text-secondary block mt-0.5">${_t('dash.fanPowerSub', { kw: Math.round((curHour.coolingKw - (curHour.chillerKw||0) - (curHour.cduPumpKw||0)) * 0.6) }, `耗電: ${Math.round((curHour.coolingKw - (curHour.chillerKw||0) - (curHour.cduPumpKw||0)) * 0.6)} kW`)}</span>
                                 </div>
                                 <div class="p-2.5 bg-bg rounded-lg">
-                                    <span class="text-[10px] text-tertiary block">${_t('dash.spraySys', null, '絕熱噴霧預冷系統')}</span>
-                                    <span class="font-mono font-bold ${sprayM3h !== '0.00' ? 'text-cyan-700' : 'text-slate-400'} text-sm">${sprayM3h !== '0.00' ? _t('dash.sprayActive', null, '💧 噴霧啟動中') : _t('dash.dryStandby', null, '⚪ 乾態待機')}</span>
-                                    <span class="text-[10px] text-secondary block mt-0.5">${_t('dash.sprayWaterSub', { m3: sprayM3h }, `噴霧水耗: ${sprayM3h} m³/h`)}</span>
+                                    <span class="text-[10px] text-tertiary block">${isTower ? _t('dash.towerSpraySys', null, '盤管噴淋水系統') : _t('dash.spraySys', null, '絕熱噴霧預冷系統')}</span>
+                                    <span class="font-mono font-bold ${sprayM3h !== '0.00' ? 'text-cyan-700' : 'text-slate-400'} text-sm inline-flex items-center gap-1.5">
+                                        <span class="w-1.5 h-1.5 rounded-full ${sprayM3h !== '0.00' ? 'bg-cyan-500' : 'bg-slate-400'} shrink-0"></span>
+                                        <span>${isTower ? (sprayM3h !== '0.00' ? _t('dash.towerSprayActive', null, '噴淋循環中') : _t('dash.towerSprayStandby', null, '停機待機')) : (sprayM3h !== '0.00' ? _t('dash.sprayActive', null, '噴霧啟動中') : _t('dash.dryStandby', null, '乾態待機'))}</span>
+                                    </span>
+                                    <span class="text-[10px] text-secondary block mt-0.5">${isTower ? _t('dash.towerWaterSub', { m3: sprayM3h }, `蒸發與補水量: ${sprayM3h} m³/h`) : _t('dash.sprayWaterSub', { m3: sprayM3h }, `噴霧水耗: ${sprayM3h} m³/h`)}</span>
                                 </div>
                                 <div class="p-2.5 bg-bg rounded-lg">
                                     <span class="text-[10px] text-tertiary block">${_t('dash.rejApproach', null, '排熱 Approach')}</span>
@@ -1075,11 +1414,12 @@
                         <div class="p-4 bg-surface rounded-xl border border-border hover:border-brand-300 transition-all space-y-3">
                             <div class="flex items-center justify-between border-b border-border-subtle pb-2.5">
                                 <div class="flex items-center gap-2">
-                                    <span class="w-2.5 h-2.5 rounded-full ${isFwFree ? 'bg-emerald-500' : 'bg-blue-500'} animate-pulse"></span>
-                                    <span class="font-bold text-sm text-primary">${_t('dash.fwCardTitle', null, '💨 風牆 / CRAH / RDHx 氣冷室內機')}</span>
+                                    <i data-lucide="server" class="w-4 h-4 text-emerald-600"></i>
+                                    <span class="font-bold text-sm text-primary">${_t('dash.fwCardTitle', null, '風牆 / CRAH / RDHx 氣冷室內機')}</span>
                                 </div>
-                                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isFwFree ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}">
-                                    ${isFwFree ? _t('dash.fwCardBadgeFree', { t: fwSys.chwReturnC || 18 }, `🟢 氣側自然冷卻 (Economizer ≤${fwSys.chwReturnC || 18}°C)`) : _t('dash.fwCardBadgeMech', { t: fwSys.chwReturnC || 18 }, `🔵 冰水製冷循環 (>${fwSys.chwReturnC || 18}°C)`)}
+                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold ${isFwFree ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}">
+                                    <span class="w-1.5 h-1.5 rounded-full ${isFwFree ? 'bg-emerald-500' : 'bg-blue-500'} shrink-0"></span>
+                                    <span>${isFwFree ? _t('dash.fwCardBadgeFree', { t: fwSys.chwReturnC || 18 }, `氣側自然冷卻 (Economizer ≤${fwSys.chwReturnC || 18}°C)`) : _t('dash.fwCardBadgeMech', { t: fwSys.chwReturnC || 18 }, `冰水製冷循環 (>${fwSys.chwReturnC || 18}°C)`)}</span>
                                 </span>
                             </div>
                             <div class="grid grid-cols-2 gap-2 text-xs">
@@ -1110,11 +1450,12 @@
                         <div class="p-4 bg-surface rounded-xl border border-border hover:border-brand-300 transition-all space-y-3">
                             <div class="flex items-center justify-between border-b border-border-subtle pb-2.5">
                                 <div class="flex items-center gap-2">
-                                    <span class="w-2.5 h-2.5 rounded-full ${isChillerOn ? 'bg-blue-500' : 'bg-slate-400'} ${isChillerOn ? 'animate-pulse' : ''}"></span>
-                                    <span class="font-bold text-sm text-primary">${_t('dash.chillerCardTitle', { arch: fwArchLabel }, `❄️ 冰水主機壓縮機群 (${fwArchLabel})`)}</span>
+                                    <i data-lucide="snowflake" class="w-4 h-4 text-blue-600"></i>
+                                    <span class="font-bold text-sm text-primary">${_t('dash.chillerCardTitle', { arch: fwArchLabel }, `冰水主機壓縮機群 (${fwArchLabel})`)}</span>
                                 </div>
-                                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isChillerOn ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}">
-                                    ${isChillerOn ? _t('dash.chillerActiveBadge', null, '🔵 壓縮機運轉製冷中') : _t('dash.chillerOffBadge', null, '🟢 冰機關機待機 (0 kW)')}
+                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold ${isChillerOn ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}">
+                                    <span class="w-1.5 h-1.5 rounded-full ${isChillerOn ? 'bg-blue-500' : 'bg-emerald-500'} shrink-0"></span>
+                                    <span>${isChillerOn ? _t('dash.chillerActiveBadge', null, '壓縮機運轉製冷中') : _t('dash.chillerOffBadge', null, '冰機關機待機 (0 kW)')}</span>
                                 </span>
                             </div>
                             <div class="grid grid-cols-2 gap-2 text-xs">
@@ -1146,7 +1487,8 @@
                     <div class="space-y-2.5 pt-2">
                         <div class="flex items-center justify-between border-b border-border-subtle pb-2">
                             <span class="text-xs font-bold text-primary flex items-center gap-1.5">
-                                ${_t('dash.flhTitle', null, '📋 全廠空調設備全年運轉台帳與等效滿載小時 (Full Load Hours Ledger)')}
+                                <i data-lucide="clipboard-list" class="w-4 h-4 text-slate-600"></i>
+                                <span>${_t('dash.flhTitle', null, '全廠空調設備全年運轉台帳與等效滿載小時 (Full Load Hours Ledger)')}</span>
                             </span>
                             <span class="text-[11px] text-tertiary">${_t('dash.flhSubtitle', null, '依據 ASHRAE 90.1 / AHRI 550 年時序統計')}</span>
                         </div>
@@ -1199,6 +1541,101 @@
             this.drawCarpetPlot();
         },
 
+        // V9 Phase 2：電力損耗分項、固定輔助負載、IT 部分負載情境
+        renderFacilityLoadsDetail(state, overall) {
+            const S = window.AppStore;
+            if (!S || typeof S.getFacilityLoads !== 'function') return '';
+            const fl = S.getFacilityLoads();
+            const itKw = overall.totalItKw || 0;
+            const inp = 'w-20 text-right font-mono tabular-nums text-xs bg-surface border border-border focus:border-brand-500 rounded-md py-1 px-1.5';
+            const lossRows = fl.lossItems.map(x => `
+                <tr class="border-t border-border-subtle">
+                    <td class="py-1.5 pr-2 text-secondary">${_t('dash.lossItem.' + x.key, null, x.key)}</td>
+                    <td class="py-1.5 pr-2 text-right"><input type="number" min="0" max="50" step="0.1" value="${x.pct}" class="${inp}"
+                        onchange="window.AppStore.setFacilityLossItem('${x.key}', 'pct', this.value); window.ViewDashboard.scheduleRender()" onkeydown="if(event.key==='Enter')this.blur()"> %</td>
+                    <td class="py-1.5 pr-2 text-right tabular-nums text-tertiary">${(itKw * x.pct / 100).toFixed(1)} kW</td>
+                    <td class="py-1.5 text-center"><input type="checkbox" ${x.heatToAir ? 'checked' : ''}
+                        onchange="window.AppStore.setFacilityLossItem('${x.key}', 'heatToAir', this.checked); window.ViewDashboard.scheduleRender()"></td>
+                </tr>`).join('');
+            const auxRows = fl.auxLoads.map(x => `
+                <tr class="border-t border-border-subtle">
+                    <td class="py-1.5 pr-2 text-secondary">${_t('dash.auxItem.' + x.key, null, x.key)}</td>
+                    <td class="py-1.5 pr-2 text-right"><input type="number" min="0" step="10" value="${x.kw}" class="${inp}"
+                        onchange="window.AppStore.setFacilityAuxLoad('${x.key}', this.value); window.ViewDashboard.scheduleRender()" onkeydown="if(event.key==='Enter')this.blur()"> kW</td>
+                    <td class="py-1.5 text-right tabular-nums text-tertiary">${Math.round(x.kw * 8.76).toLocaleString()} MWh</td>
+                </tr>`).join('');
+            const sc = state.itLoadScenario || { enabled: false, factorPct: 70 };
+            const pl = state.results?.partialLoad;
+            const cmp = (pl && sc.enabled) ? `
+                <table class="w-full text-xs mt-2">
+                    <thead><tr class="text-tertiary"><th class="text-left font-medium py-1">${_t('dash.plCase', null, '情境')}</th><th class="text-right font-medium">PUE</th><th class="text-right font-medium">${_t('dash.plCoolPpue', null, '冷卻 pPUE（含泵）')}</th><th class="text-right font-medium">${_t('dash.plItMwh', null, 'IT MWh/年')}</th><th class="text-right font-medium">${_t('dash.plTotMwh', null, '全廠 MWh/年')}</th></tr></thead>
+                    <tbody>
+                        <tr class="border-t border-border-subtle"><td class="py-1">${_t('dash.plDesign', null, '設計值 100%')}</td><td class="text-right font-mono font-bold text-brand-600">${overall.annualPue}</td><td class="text-right font-mono">${overall.annualCoolingPpue ?? '—'}</td><td class="text-right tabular-nums">${(overall.annualItMwh || 0).toLocaleString()}</td><td class="text-right tabular-nums">${(overall.annualTotalMwh || 0).toLocaleString()}</td></tr>
+                        <tr class="border-t border-border-subtle"><td class="py-1">${_t('dash.plPartial', { pct: pl.factorPct }, `部分負載 ${pl.factorPct}%`)}</td><td class="text-right font-mono font-bold">${pl.annualPue}</td><td class="text-right font-mono">${pl.annualCoolingPpue ?? '—'}</td><td class="text-right tabular-nums">${(pl.annualItMwh || 0).toLocaleString()}</td><td class="text-right tabular-nums">${(pl.annualTotalMwh || 0).toLocaleString()}</td></tr>
+                    </tbody>
+                </table>
+                <p class="text-xs text-amber-800 bg-amber-50 border border-amber-300 rounded-md px-2 py-1.5 mt-2">⚠ ${_t('dash.plNote', null, '選型與水力維持 100% 設計值，只把模擬時的 IT 與熱負載乘上負載率。配電損耗按 IT 比例計算，沒有模擬變壓器空載損失與 UPS 低負載效率下降；若要反映，請在固定輔助負載加入對應 kW。')}</p>` : '';
+            return `
+                <details class="mt-3 pt-3 border-t border-border-subtle" ${(state._uiOpenFacilityLoads !== false) ? 'open' : ''} ontoggle="window.AppStore.state._uiOpenFacilityLoads = this.open">
+                    <summary class="cursor-pointer text-xs font-semibold text-primary select-none">${_t('dash.flDetailTitle', null, '損耗分項、輔助負載與 IT 負載情境')}${!(fl.auxLoads || []).some(x => x.kw > 0) ? ` <span class="ml-2 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 font-semibold" id="auxZeroBadge">⚠ ${_t('dash.auxZeroBadge', null, '輔助負載未輸入：目前 PUE 不含照明、辦公空調、MAU 等')}</span>` : ''}</summary>
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-3">
+                        <div>
+                            <div class="text-[11px] font-semibold text-secondary mb-1">${_t('dash.flLossTitle', null, '配電損耗分項（% of IT，隨 IT 負載）')}</div>
+                            <table class="w-full text-xs">
+                                <thead><tr class="text-tertiary"><th class="text-left font-medium">${_t('dash.flItem', null, '項目')}</th><th class="text-right font-medium">%</th><th class="text-right font-medium">kW</th><th class="text-center font-medium">${_t('dash.flHeatToAir', null, '熱進氣冷區')}</th></tr></thead>
+                                <tbody>${lossRows}</tbody>
+                            </table>
+                            <p class="text-[11px] text-warn-600 mt-1">${_t('dash.flPendingNote', null, '⚠ 待確認：請依案場電力設計（變壓器、UPS 效率）填入。舊專案的總損耗率全部放在「其他」。')}</p>
+                        </div>
+                        <div>
+                            <div class="text-[11px] font-semibold text-secondary mb-1">${_t('dash.flAuxTitle', null, '固定輔助負載（全年定值）')}</div>
+                            <table class="w-full text-xs"><tbody>${auxRows}</tbody></table>
+                            <p class="text-[11px] text-tertiary mt-1">${_t('dash.flAuxNote', null, '計入全廠用電（損耗類別），熱量不計入資料中心冷卻負載；辦公區空調的耗電請直接填在此處。')}</p>
+                        </div>
+                        <div>
+                            <div class="text-[11px] font-semibold text-secondary mb-1">${_t('dash.plTitle', null, 'IT 部分負載情境')}</div>
+                            <label class="flex items-center gap-2 text-xs">
+                                <input type="checkbox" ${sc.enabled ? 'checked' : ''} onchange="window.AppStore.setItLoadScenario({ enabled: this.checked }); window.ViewDashboard.scheduleRender()">
+                                ${_t('dash.plEnable', null, '同時計算部分負載')}
+                                <input type="number" min="10" max="100" step="5" value="${sc.factorPct}" class="${inp}"
+                                    onchange="window.AppStore.setItLoadScenario({ factorPct: Number(this.value) }); window.ViewDashboard.scheduleRender()" onkeydown="if(event.key==='Enter')this.blur()"> %
+                            </label>
+                            ${cmp}
+                        </div>
+                    </div>
+                </details>`;
+        },
+
+        // V9-C1/C2：合格判定橫幅（容量不足、熱平衡、選型不合格）
+        renderComplianceBanner(overall) {
+            const U = window.UIKit;
+            const c = overall.compliance;
+            if (!c || c.status === 'pass') return '';
+            const isFail = c.status === 'fail';
+            const esc = (v) => (U && U.escapeHTML) ? U.escapeHTML(String(v)) : String(v);
+            const items = [];
+            if (c.weatherSynthetic) items.push(_t('dash.compWeather', null, '沒有真實的 8,760 小時氣象資料，本次使用「合成氣候」計算，結果不代表案場。請到 Step 1 重新選擇測站或上傳 EPW。'));
+            if (c.deficitHours > 0) items.push(_t('dash.compDeficit', { hours: c.deficitHours.toLocaleString(), kw: (c.maxDeficitKw || 0).toLocaleString() }, `容量不足：全年 ${c.deficitHours.toLocaleString()} 小時，尖峰缺口 ${(c.maxDeficitKw || 0).toLocaleString()} kW（這些小時的耗電依可用容量封頂計算）`));
+            if (!c.thermalBalanced) items.push(_t('dash.compThermal', { mwh: (c.thermalImbalanceMwh || 0).toLocaleString() }, `熱平衡未閉合：有 ${(c.thermalImbalanceMwh || 0).toLocaleString()} MWh 的熱沒有被冷卻系統移除，也沒有對應的冷卻耗電`));
+            const failRows = (c.sizingFailures || []).map(f => `<tr><td class="pr-3">${esc(f.owner)}</td><td class="pr-3">${f.system === 'liquid' ? _t('dash.compLiquid', null, '液冷') : _t('dash.compAir', null, '氣冷')}</td><td class="pr-3">${esc(f.key)}</td><td class="pr-3">${esc(f.model)} × ${f.qty}</td><td class="text-right tabular-nums">${f.effectiveCapKw.toLocaleString()} / ${f.requiredKw.toLocaleString()}</td></tr>`).join('');
+            const title = isFail
+                ? _t('dash.compFailTitle', null, '不合格 — 此 PUE 可能被低估，不可作為最終結果')
+                : _t('dash.compWarnTitle', null, '選型檢核未通過 — 請確認下列設備');
+            return `
+                    <div class="${U.cardClass('p-4 ' + (isFail ? 'bg-danger-50 border-danger-500' : 'bg-warn-50 border-warn-500'))}" id="complianceBanner">
+                        <div class="flex items-start gap-3">
+                            ${U.iconBadge('triangle-alert', isFail ? 'danger' : 'warn', 'w-9 h-9')}
+                            <div class="flex-1 text-xs ${isFail ? 'text-danger-600' : 'text-warn-600'}">
+                                <div class="text-sm font-bold">${title}</div>
+                                ${items.length ? `<ul class="list-disc pl-5 mt-1 space-y-0.5">${items.map(i => `<li>${i}</li>`).join('')}</ul>` : ''}
+                                ${failRows ? `<div class="mt-2 font-semibold">${_t('dash.compSizingTitle', { n: c.sizingFailures.length }, `選型不合格 ${c.sizingFailures.length} 項（有效容量 / 需求，kW；泵為 kW 軸功率）`)}</div>
+                                <table class="mt-1 text-[11px]"><tbody>${failRows}</tbody></table>` : ''}
+                                <div class="mt-2">${_t('dash.compAction', null, '請回到 Step 4 調整台數或型號。')}</div>
+                            </div>
+                        </div>
+                    </div>`;
+        },
+
         updateHeatmapKpi() {
             const container = document.getElementById('heatmapKpiContainer');
             if (!container) return;
@@ -1214,7 +1651,7 @@
                 container.innerHTML = `
                     <div class="p-3 bg-brand-50/60 border border-brand-200 rounded-xl">
                         <div class="text-[11px] font-medium text-brand-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span> ${_t('dash.cduFreeKpi', null, '💧 CDU 全自然冷卻')}
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span> ${_t('dash.cduFreeKpi', null, '液冷全自然冷卻')}
                         </div>
                         <div class="text-lg font-bold text-brand-900 mt-1 tabular-nums">
                             ${(cdu.freeHours || 0).toLocaleString()} <span class="text-xs font-normal text-brand-700">${_t('dash.hoursUnit', null, '小時')} (${cdu.freeHoursPct || 0}%)</span>
@@ -1223,7 +1660,7 @@
                     </div>
                     <div class="p-3 bg-amber-50/60 border border-amber-200 rounded-xl">
                         <div class="text-[11px] font-medium text-amber-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-amber-500"></span> ${_t('dash.cduPartialKpi', null, '🟡 CDU 部分冷卻/噴霧預冷')}
+                            <span class="w-2 h-2 rounded-full bg-amber-500"></span> ${_t('dash.cduPartialKpi', null, '液冷部分冷卻 / 噴霧預冷')}
                         </div>
                         <div class="text-lg font-bold text-amber-900 mt-1 tabular-nums">
                             ${(cdu.partialHours || 0).toLocaleString()} <span class="text-xs font-normal text-amber-700">${_t('dash.hoursUnit', null, '小時')} (${cdu.partialHoursPct || 0}%)</span>
@@ -1232,7 +1669,7 @@
                     </div>
                     <div class="p-3 bg-red-50/60 border border-red-200 rounded-xl">
                         <div class="text-[11px] font-medium text-red-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.cduMechKpi', null, '🔴 CDU 機械壓縮冷卻')}
+                            <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.cduMechKpi', null, '液冷冰機製冷')}
                         </div>
                         <div class="text-lg font-bold text-red-900 mt-1 tabular-nums">
                             ${(cdu.mechHours || 0).toLocaleString()} <span class="text-xs font-normal text-red-700">${_t('dash.hoursUnit', null, '小時')} (${cdu.mechHoursPct || 0}%)</span>
@@ -1253,7 +1690,7 @@
                 container.innerHTML = `
                     <div class="p-3 bg-brand-50/60 border border-brand-200 rounded-xl">
                         <div class="text-[11px] font-medium text-brand-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span> ${_t('dash.fwFreeMode', null, '💨 Fanwall 氣側自然冷卻')}
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span> ${_t('dash.fwFreeMode', null, 'Fanwall 氣側自然冷卻')}
                         </div>
                         <div class="text-lg font-bold text-brand-900 mt-1 tabular-nums">
                             ${(fw.freeHours || 0).toLocaleString()} <span class="text-xs font-normal text-brand-700">${_t('dash.hoursUnit', null, '小時')} (${fw.freeHoursPct || 0}%)</span>
@@ -1262,7 +1699,7 @@
                     </div>
                     <div class="p-3 bg-blue-50/60 border border-blue-200 rounded-xl">
                         <div class="text-[11px] font-medium text-blue-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-blue-500"></span> ${_t('dash.fwMechMode', null, '❄️ 氣冷冰機運轉時段')}
+                            <span class="w-2 h-2 rounded-full bg-blue-500"></span> ${_t('dash.fwMechMode', null, '氣冷冰機運轉時段')}
                         </div>
                         <div class="text-lg font-bold text-blue-900 mt-1 tabular-nums">
                             ${(fw.mechHours || 0).toLocaleString()} <span class="text-xs font-normal text-blue-700">${_t('dash.hoursUnit', null, '小時')} (${fw.mechHoursPct || 0}%)</span>
@@ -1271,7 +1708,7 @@
                     </div>
                     <div class="p-3 bg-amber-50/60 border border-amber-200 rounded-xl">
                         <div class="text-[11px] font-medium text-amber-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-amber-500"></span> ${_t('dash.fwAnnualPower', null, '⚡ 氣冷年總電耗')}
+                            <span class="w-2 h-2 rounded-full bg-amber-500"></span> ${_t('dash.fwAnnualPower', null, '氣冷年總電耗')}
                         </div>
                         <div class="text-lg font-bold text-amber-900 mt-1 tabular-nums">
                             ${Math.round((overall.breakdownKwh?.chiller || 0) / 1000).toLocaleString()} <span class="text-xs font-normal text-amber-700">MWh</span>
@@ -1292,16 +1729,16 @@
                 container.innerHTML = `
                     <div class="p-3 bg-brand-50/60 border border-brand-200 rounded-xl">
                         <div class="text-[11px] font-medium text-brand-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span> ${_t('dash.combFree', null, '🌐 全廠雙零冰機自然冷卻')}
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span> ${_t('dash.combFree', null, '全廠雙零冰機自然冷卻')}
                         </div>
                         <div class="text-lg font-bold text-brand-900 mt-1 tabular-nums">
                             ${(combined.freeHours || 0).toLocaleString()} <span class="text-xs font-normal text-brand-700">${_t('dash.hoursUnit', null, '小時')} (${combined.freeHoursPct || 0}%)</span>
                         </div>
-                        <div class="text-[10px] text-brand-600 mt-0.5">${_t('dash.combFreeDesc', null, 'CDU與Fanwall同時完全免開冰機')}</div>
+                        <div class="text-[10px] text-brand-600 mt-0.5">${_t('dash.combFreeDesc', null, '液冷與Fanwall同時完全免開冰機')}</div>
                     </div>
                     <div class="p-3 bg-amber-50/60 border border-amber-200 rounded-xl">
                         <div class="text-[11px] font-medium text-amber-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-amber-500"></span> ${_t('dash.combPartial', null, '🟡 混合冷卻 (CDU自然+氣冷冰機)')}
+                            <span class="w-2 h-2 rounded-full bg-amber-500"></span> ${_t('dash.combPartial', null, '混合冷卻 (液冷自然+氣冷冰機)')}
                         </div>
                         <div class="text-lg font-bold text-amber-900 mt-1 tabular-nums">
                             ${(combined.partialHours || 0).toLocaleString()} <span class="text-xs font-normal text-amber-700">${_t('dash.hoursUnit', null, '小時')} (${combined.partialHoursPct || 0}%)</span>
@@ -1310,7 +1747,7 @@
                     </div>
                     <div class="p-3 bg-red-50/60 border border-red-200 rounded-xl">
                         <div class="text-[11px] font-medium text-red-800 flex items-center gap-1.5">
-                            <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.combMech', null, '🔴 全廠機械壓縮製冷')}
+                            <span class="w-2 h-2 rounded-full bg-red-500"></span> ${_t('dash.combMech', null, '全廠機械壓縮製冷')}
                         </div>
                         <div class="text-lg font-bold text-red-900 mt-1 tabular-nums">
                             ${(combined.mechHours || 0).toLocaleString()} <span class="text-xs font-normal text-red-700">${_t('dash.hoursUnit', null, '小時')} (${combined.mechHoursPct || 0}%)</span>
@@ -1466,31 +1903,31 @@
                 if (mode === 'cdu' || mode === 'mode') {
                     legendEl.innerHTML = `
                         <div class="flex items-center gap-4 flex-wrap">
-                            <span class="font-bold text-primary">${_t('dash.cduLegendTitle', null, '💧 CDU 液冷排熱圖例:')}</span>
-                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#10B981]"></span> ${_t('dash.cduLegendFree', null, '🟢 全自然冷卻 (Free Cooling - 絕熱塔/乾冷器零冰機)')}</span>
-                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#F59E0B]"></span> ${_t('dash.cduLegendTrim', null, '🟡 部分自然冷卻 / 噴霧預冷 (Trim Mode / Attention)')}</span>
-                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#EF4444]"></span> ${_t('dash.cduLegendMech', null, '🔴 機械壓縮冷卻 (DX Mode)')}</span>
+                            <span class="font-bold text-primary">${_t('dash.cduLegendTitle', null, '液冷排熱圖例:')}</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#10B981]"></span> ${_t('dash.cduLegendFree', null, '全自然冷卻 (Free Cooling - 絕熱塔/乾冷器零冰機)')}</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#F59E0B]"></span> ${_t('dash.cduLegendTrim', null, '部分自然冷卻 / 噴霧預冷 (Trim Mode / Attention)')}</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#EF4444]"></span> ${_t('dash.cduLegendMech', null, '冰機全額製冷 (Chiller Mode)')}</span>
                         </div>
-                        <div class="text-[11px] text-tertiary">${_t('dash.hoverHint', null, '💡 移動滑鼠至像素格可查看該小時完整數據')}</div>
+                        <div class="text-[11px] text-tertiary flex items-center gap-1.5"><i data-lucide="info" class="w-3 h-3 text-slate-400 shrink-0"></i><span>${_t('dash.hoverHint', null, '移動滑鼠至像素格可查看該小時完整數據')}</span></div>
                     `;
                 } else if (mode === 'fw') {
                     legendEl.innerHTML = `
                         <div class="flex items-center gap-4 flex-wrap">
-                            <span class="font-bold text-primary">${_t('dash.fwLegendTitle', null, '💨 Fanwall 氣冷冰水圖例:')}</span>
-                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#10B981]"></span> ${_t('dash.fwLegendFree', null, '🟢 氣側自然冷卻 (Economizer ≤ 18°C - 冰機關機)')}</span>
-                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#3B82F6]"></span> ${_t('dash.fwLegendMech', null, '🔵 氣冷冰機運轉製冷 (Chiller Active > 18°C)')}</span>
+                            <span class="font-bold text-primary">${_t('dash.fwLegendTitle', null, 'Fanwall 氣冷冰水圖例:')}</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#10B981]"></span> ${_t('dash.fwLegendFree', null, '氣側自然冷卻 (Economizer ≤ 18°C - 冰機關機)')}</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#3B82F6]"></span> ${_t('dash.fwLegendMech', null, '氣冷冰機運轉製冷 (Chiller Active > 18°C)')}</span>
                         </div>
-                        <div class="text-[11px] text-tertiary">${_t('dash.fwLegendHint', null, '💡 反映風牆氣冷側 8,760h 冰機開機與自然冷卻時段')}</div>
+                        <div class="text-[11px] text-tertiary flex items-center gap-1.5"><i data-lucide="info" class="w-3 h-3 text-slate-400 shrink-0"></i><span>${_t('dash.fwLegendHint', null, '反映風牆氣冷側 8,760h 冰機開機與自然冷卻時段')}</span></div>
                     `;
                 } else if (mode === 'combined') {
                     legendEl.innerHTML = `
                         <div class="flex items-center gap-4 flex-wrap">
-                            <span class="font-bold text-primary">${_t('dash.combLegendTitle', null, '🌐 全廠雙迴路綜合圖例:')}</span>
-                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#10B981]"></span> ${_t('dash.combLegendFree', null, '🟢 全廠雙零冰機 (液冷與氣冷皆免開冰機)')}</span>
-                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#F59E0B]"></span> ${_t('dash.combLegendTrim', null, '🟡 混合冷卻 (CDU自然冷卻 + 氣冷冰機運轉)')}</span>
-                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#EF4444]"></span> ${_t('dash.combLegendMech', null, '🔴 全廠機械製冷 (高溫尖峰)')}</span>
+                            <span class="font-bold text-primary">${_t('dash.combLegendTitle', null, '全廠雙迴路綜合圖例:')}</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#10B981]"></span> ${_t('dash.combLegendFree', null, '全廠雙零冰機 (液冷與氣冷皆免開冰機)')}</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#F59E0B]"></span> ${_t('dash.combLegendTrim', null, '混合冷卻 (液冷自然冷卻 + 氣冷冰機運轉)')}</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-[#EF4444]"></span> ${_t('dash.combLegendMech', null, '全廠機械製冷 (高溫尖峰)')}</span>
                         </div>
-                        <div class="text-[11px] text-tertiary">${_t('dash.combLegendHint', null, '💡 呈現全廠兩套冷卻系統同時聯鎖運轉型態')}</div>
+                        <div class="text-[11px] text-tertiary flex items-center gap-1.5"><i data-lucide="info" class="w-3 h-3 text-slate-400 shrink-0"></i><span>${_t('dash.combLegendHint', null, '呈現全廠兩套冷卻系統同時聯鎖運轉型態')}</span></div>
                     `;
                 } else if (mode === 'pue') {
                     legendEl.innerHTML = `
@@ -1564,12 +2001,12 @@
                     if (!item) return;
 
                     const md = getMonthAndDay(d);
-                    const cduModeText = item.cduMode === 'free' ? _t('dash.cduModeFree', null, '🟢 自然排熱 (零冰機)') : (item.cduMode === 'partial' ? _t('dash.cduModePartial', null, '🟡 噴霧預冷/修整') : _t('dash.cduModeMech', null, '🔴 機械壓縮'));
-                    const fwModeText = item.fwMode === 'free' ? _t('dash.fwModeFree', null, '🟢 氣側自然冷卻 (Economizer)') : _t('dash.fwModeMech', null, '🔵 氣冷冰機運轉製冷');
+                    const cduModeText = item.cduMode === 'free' ? _t('dash.cduModeFree', null, '自然排熱 (零冰機)') : (item.cduMode === 'partial' ? _t('dash.cduModePartial', null, '噴霧預冷/修整') : _t('dash.cduModeMech', null, '冰機製冷'));
+                    const fwModeText = item.fwMode === 'free' ? _t('dash.fwModeFree', null, '氣側自然冷卻 (Economizer)') : _t('dash.fwModeMech', null, '氣冷冰機運轉製冷');
 
                     tooltip.innerHTML = `
                         <div class="font-bold border-b border-neutral-700 pb-1 flex items-center justify-between gap-3 text-brand-300">
-                            <span>📅 ${_t('dash.dateFormat', { m: md.month, d: md.day, h: String(h).padStart(2, '0') }, `${md.month}月${md.day}日 ${String(h).padStart(2, '0')}:00`)}</span>
+                            <span>${_t('dash.dateFormat', { m: md.month, d: md.day, h: String(h).padStart(2, '0') }, `${md.month}月${md.day}日 ${String(h).padStart(2, '0')}:00`)}</span>
                             <span class="text-[10px] text-neutral-400 font-mono">${_t('dash.dayHour', { d: d + 1, idx: idx + 1 }, `第 ${d + 1} 天 / H#${idx + 1}`)}</span>
                         </div>
                         <div class="grid grid-cols-2 gap-x-3 gap-y-1 pt-1 text-[11px]">
@@ -1579,8 +2016,8 @@
                             <div>${_t('dash.ttChiller', null, '冰機耗電:')} <strong class="text-amber-300">${item.chillerKw.toLocaleString()} kW</strong></div>
                             <div class="col-span-2">${_t('dash.ttCooling', null, '冷卻總耗電:')} <strong class="text-white">${item.coolingKw.toLocaleString()} kW</strong> ${_t('dash.ttTotalFac', { kw: item.totalKw.toLocaleString() }, `(全廠總: ${item.totalKw.toLocaleString()} kW)`)}</div>
                             <div class="col-span-2 text-[10px] pt-1 border-t border-neutral-700/60 space-y-0.5">
-                                <div>${_t('dash.ttCdu', null, '💧 CDU液冷:')} <strong>${cduModeText}</strong></div>
-                                <div>${_t('dash.ttFw', null, '💨 Fanwall氣冷:')} <strong>${fwModeText}</strong></div>
+                                <div>${_t('dash.ttCdu', null, 'CDU液冷:')} <strong>${cduModeText}</strong></div>
+                                <div>${_t('dash.ttFw', null, 'Fanwall氣冷:')} <strong>${fwModeText}</strong></div>
                             </div>
                         </div>
                     `;
@@ -1696,11 +2133,11 @@
             });
 
             const modeTitles = {
-                cdu: '💧 CDU 液冷主迴路自然冷卻排熱型態',
-                fw: '💨 Fanwall 氣冷冰水迴路運轉型態',
-                combined: '🌐 全廠綜合雙迴路聯鎖運轉型態',
-                pue: '⚡ 即時 PUE 分布',
-                db: '☀️ 外氣乾球溫 (DB) 分布'
+                cdu: '液冷主迴路排熱型態',
+                fw: 'Fanwall 氣冷冰水迴路運轉型態',
+                combined: '全廠綜合雙迴路聯鎖運轉型態',
+                pue: '即時 PUE 分布',
+                db: '外氣乾球溫 (DB) 分布'
             };
             const modeTitle = modeTitles[mode] || '運轉型態';
             const svgContent = `<?xml version="1.0" encoding="UTF-8"?>
@@ -1963,10 +2400,12 @@
             csv += '=== PUE & WUE 8760h 動力學模擬評估報告 ===\n';
             csv += '專案案場,' + (state.site.selectedCity || 'Site') + ',評估時數,8760 小時\n';
             csv += '全廠設計 PUE (年均),' + overall.annualPue + ',全廠尖峰 PUE (最劣),' + (overall.peakPue || overall.annualPue) + '\n';
-            csv += '全廠 Cooling pPUE 不含泵浦耗電 (年均),' + overall.annualP_Pue + ',全廠尖峰 Cooling pPUE 不含泵浦耗電 (最劣),' + (overall.peakP_Pue || overall.annualP_Pue) + ' (發生於 ' + (overall.peakMonth || 7) + ' 月)\n';
+            csv += '全廠 Cooling pPUE 含 CDU 與泵 (年均),' + (overall.annualCoolingPpue ?? '') + ',全廠尖峰 Cooling pPUE 含 CDU 與泵 (最劣),' + (overall.peakCoolingPpue ?? '') + '\n';
+            csv += '全廠 Cooling pPUE 不含泵浦耗電 (年均，僅供對照),' + overall.annualP_Pue + ',全廠尖峰 Cooling pPUE 不含泵浦耗電 (最劣),' + (overall.peakP_Pue || overall.annualP_Pue) + ' (發生於 ' + (overall.peakMonth || 7) + ' 月)\n';
             csv += '全廠耗水 WUE (L/kWh),' + overall.annualWue + ',全廠年總耗水量 (m³),' + overall.annualWaterM3 + '\n';
             csv += '全廠 IT 總容量 (kW),' + overall.totalItKw.toFixed(1) + ',全廠年總耗電 (MWh),' + overall.annualTotalMwh + '\n';
-            csv += '自由冷卻 (FC) 潛力時數,直冷 ' + (fcPot.freeHours||0) + 'h (' + (fcPot.freeHoursPct||0) + '%),輔助 ' + (fcPot.trimHours||0) + 'h (' + (fcPot.trimHoursPct||0) + '%),冰機 ' + (fcPot.mechanicalHours||0) + 'h (' + (fcPot.mechanicalHoursPct||0) + '%)\n\n';
+            csv += '全廠自然冷卻 (液冷＋氣冷同時直冷) 時數,' + (overall.fcHours || 0) + 'h (' + (overall.fcHoursPct || 0) + '%)\n';
+            csv += '液冷側自由冷卻 (FC) 潛力時數,直冷 ' + (fcPot.freeHours||0) + 'h (' + (fcPot.freeHoursPct||0) + '%),輔助 ' + (fcPot.trimHours||0) + 'h (' + (fcPot.trimHoursPct||0) + '%),冰機 ' + (fcPot.mechanicalHours||0) + 'h (' + (fcPot.mechanicalHoursPct||0) + '%)\n\n';
 
             csv += '=== 逐 DU (冷卻單元) 評估明細 ===\n';
             csv += 'DU 名稱,機房 Hall,CDU 液冷架構,CDU 供/回水溫(°C),CDU 液冷能耗(MWh),Fanwall 氣冷架構,Fanwall 冰水溫(°C),Fanwall 氣冷能耗(MWh),IT 容量(kW),DLC (%),設計 PUE,耗水 WUE (L/kWh),年總耗電(MWh)\n';
@@ -2005,6 +2444,148 @@
             a.href = url;
             a.download = 'PUE_v25_' + (state.site.selectedCity || 'Site') + '_Simulation_Report.csv';
             a.click();
+        },
+
+        renderScenarioChart(scenarios) {
+            const ctx = document.getElementById('scenarioCompareChart');
+            if (!ctx || typeof Chart === 'undefined') return;
+            if (!scenarios || scenarios.length === 0) return;
+
+            const labels = scenarios.map(s => s.name);
+            const summaries = scenarios.map(s => s.resultSummary || window.AppStore.evaluateScenario(s) || {});
+
+            const datasets = [
+                {
+                    label: _t('dash.chartItChip', null, 'IT 晶片負載'),
+                    data: summaries.map(s => s.breakdownMwh?.it || 0),
+                    backgroundColor: '#1F6354'
+                },
+                {
+                    label: _t('dash.chartCduPump', null, 'CDU 循環泵'),
+                    data: summaries.map(s => s.breakdownMwh?.cduPump || 0),
+                    backgroundColor: '#4C9A81'
+                },
+                {
+                    label: _t('dash.chartCrahFan', null, 'CRAH 空調風扇'),
+                    data: summaries.map(s => s.breakdownMwh?.crahFan || 0),
+                    backgroundColor: '#7FB8A4'
+                },
+                {
+                    label: _t('dash.chartHeatRej', null, '乾冷器/水塔排熱'),
+                    data: summaries.map(s => s.breakdownMwh?.heatRejection || 0),
+                    backgroundColor: '#B3D5C6'
+                },
+                {
+                    label: _t('dash.chartChiller', null, '修整/氣冷冰機'),
+                    data: summaries.map(s => s.breakdownMwh?.chiller || 0),
+                    backgroundColor: '#B45309'
+                },
+                {
+                    label: _t('dash.chartElecLoss', null, '配電損耗'),
+                    data: summaries.map(s => s.breakdownMwh?.loss || 0),
+                    backgroundColor: '#A1A1AA'
+                }
+            ];
+
+            if (scenarioCompareChart) scenarioCompareChart.destroy();
+            scenarioCompareChart = new Chart(ctx, {
+                type: 'bar',
+                data: { labels, datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { stacked: true, grid: { display: false } },
+                        y: { stacked: true, beginAtZero: true, title: { display: true, text: 'MWh' } }
+                    },
+                    plugins: {
+                        legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } },
+                        tooltip: {
+                            callbacks: {
+                                label: (item) => ` ${item.dataset.label}: ${(item.raw || 0).toLocaleString()} MWh`
+                            }
+                        }
+                    }
+                }
+            });
+        },
+
+        promptSaveScenario() {
+            const currentCount = (window.AppStore.state.scenarios || []).length;
+            if (currentCount >= 8) {
+                alert(_t('scen.maxReached', null, '方案數量已達上限 (最多 8 個方案)'));
+                return;
+            }
+            const defaultName = _t('scen.defaultName', { n: currentCount + 1 }, `方案 ${currentCount + 1}`);
+            const name = window.prompt(_t('scen.promptName', null, '請輸入方案名稱:'), defaultName);
+            if (!name || !name.trim()) return;
+            const note = window.prompt(_t('scen.promptNote', null, '請輸入方案備註 (選填):'), '') || '';
+            try {
+                const scen = window.AppStore.saveCurrentAsScenario(name.trim(), note.trim());
+                window.AppStore.evaluateScenario(scen);
+                this.render(document.getElementById('step5View') || document.getElementById('app-main'));
+            } catch (e) {
+                alert(e.message || e);
+            }
+        },
+
+        saveActiveScenario() {
+            window.AppStore.saveActiveScenario();
+            if (window.AppStore.state.activeScenarioId) {
+                const scen = window.AppStore.state.scenarios.find(s => s.id === window.AppStore.state.activeScenarioId);
+                if (scen) window.AppStore.evaluateScenario(scen);
+            }
+            this.render(document.getElementById('step5View') || document.getElementById('app-main'));
+        },
+
+        applyScenario(id) {
+            if (window.AppStore.hasActiveScenarioUnsavedChanges()) {
+                const proceed = window.confirm(_t('scen.unsavedConfirm', null, '目前方案有未儲存的冷卻設計變更，切換前是否要先儲存？'));
+                if (proceed) {
+                    window.AppStore.saveActiveScenario();
+                }
+            }
+            window.AppStore.applyScenario(id);
+            if (typeof window.App !== 'undefined' && typeof window.App.renderCurrentStep === 'function') {
+                window.App.renderCurrentStep();
+            } else {
+                this.render(document.getElementById('step5View') || document.getElementById('app-main'));
+            }
+        },
+
+        duplicateScenario(id) {
+            try {
+                const copy = window.AppStore.duplicateScenario(id);
+                if (copy) {
+                    window.AppStore.evaluateScenario(copy);
+                    this.render(document.getElementById('step5View') || document.getElementById('app-main'));
+                }
+            } catch (e) {
+                alert(e.message || e);
+            }
+        },
+
+        deleteScenario(id) {
+            const proceed = window.confirm(_t('scen.deleteConfirm', null, '確定要刪除此方案嗎？'));
+            if (!proceed) return;
+            window.AppStore.deleteScenario(id);
+            this.render(document.getElementById('step5View') || document.getElementById('app-main'));
+        },
+
+        editScenario(id) {
+            const scen = (window.AppStore.state.scenarios || []).find(s => s.id === id);
+            if (!scen) return;
+            const newName = window.prompt(_t('scen.promptEditName', null, '修改方案名稱:'), scen.name);
+            if (newName === null) return;
+            const newNote = window.prompt(_t('scen.promptEditNote', null, '修改方案備註:'), scen.note || '');
+            if (newNote === null) return;
+            window.AppStore.updateScenario(id, { name: newName.trim() || scen.name, note: newNote.trim() });
+            this.render(document.getElementById('step5View') || document.getElementById('app-main'));
+        },
+
+        recalculateAllScenarios() {
+            window.AppStore.evaluateAllScenarios();
+            this.render(document.getElementById('step5View') || document.getElementById('app-main'));
         }
     };
 

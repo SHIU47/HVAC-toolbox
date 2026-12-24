@@ -6,7 +6,7 @@
 
     const App = {
         currentStep: 1,
-        totalSteps: 5,
+        totalSteps: 6,
 
         async init() {
             if (window.CatalogManager && window.CatalogManager.ready) {
@@ -55,9 +55,7 @@
             this.renderStep(1);
             this.updateStickyBar();
 
-            window.AppStore.subscribe(() => {
-                this.updateStickyBar();
-            });
+            this.subscribeStore();
 
             if (window.I18N) {
                 const updateLangToggleUi = (lang) => {
@@ -142,14 +140,7 @@
         goToStep(stepNum) {
             if (stepNum < 1 || stepNum > this.totalSteps) return;
 
-            // B-7 fix: 任何步驟跳轉至 Step 5 都須通過 N+1 驗證
-            if (stepNum === 5) {
-                const check = window.AppStore.canProceedStep4();
-                if (!check.ok) {
-                    alert(window.I18N ? window.I18N.t('app.step5Blocked') : '⚠️ 尚有冷卻設備選型容量未達 N+1 規範，請先修正後方可檢視 Dashboard！');
-                    return;
-                }
-            }
+            // V10 Phase 8：選型不合格時不再阻擋 Step 5；儀表板以合格判定橫幅（overall.compliance）標示
 
             this.currentStep = stepNum;
             this.renderStep(stepNum);
@@ -165,9 +156,24 @@
             this.goToStep(this.currentStep - 1);
         },
 
+        // V12 U1：氣象資料非同步載入完成（或失敗）時重畫目前步驟，避免畫面停在「載入中」。
+        //   renderStep() 記錄這次是不是在載入中狀態下畫的；之後 notify 時若已載入完成才重畫，
+        //   一般 notify 不重畫（避免輸入中的欄位失去焦點）。
+        subscribeStore() {
+            if (this._storeSubscribed) return;
+            this._storeSubscribed = true;
+            window.AppStore.subscribe(() => {
+                this.updateStickyBar();
+                if (this._renderedWhileWeatherLoading && !window.AppStore.state?.site?.isWeatherLoading) {
+                    this.renderStep(this.currentStep);
+                }
+            });
+        },
+
         renderStep(stepNum) {
             const container = document.getElementById('stepContent');
             if (!container) return;
+            this._renderedWhileWeatherLoading = !!window.AppStore?.state?.site?.isWeatherLoading;
 
             const viewHallSuObj = window.ViewHallSU || window.ViewHallSu;
 
@@ -181,6 +187,8 @@
                 window.ViewCooling.render(container);
             } else if (stepNum === 5 && window.ViewDashboard) {
                 window.ViewDashboard.render(container);
+            } else if (stepNum === 6 && window.ViewReport) {
+                window.ViewReport.render(container);
             } else {
                 const errMsg = window.I18N ? window.I18N.t('app.viewLoadError', { step: stepNum }) : ('⚠️ 視圖模組 (Step ' + stepNum + ') 載入異常，請確認相關 JS 檔案是否已正確引入。');
                 container.innerHTML = '<div class="p-8 bg-red-50 border-2 border-red-400 rounded-2xl text-red-900 font-bold text-center">'
@@ -224,10 +232,20 @@
             const itEl = document.getElementById('stickyIt');
             const fcEl = document.getElementById('stickyFc');
 
-            if (pEl) pEl.innerText = res.annualPue;
-            if (wEl) wEl.innerText = res.annualWue + ' L/kWh';
-            if (itEl) itEl.innerText = (res.totalItKw / 1000).toFixed(2) + ' MW';
-            if (fcEl) fcEl.innerText = res.fcHoursPct + '%';
+            // V12 U3：合成氣候時 PUE 旁加 ⚠（結果不代表案場）
+            if (pEl) {
+                pEl.textContent = (res.weatherSynthetic ? '⚠ ' : '') + res.annualPue;
+                pEl.title = res.weatherSynthetic ? (window.I18N ? window.I18N.t('kpi.pueSyntheticTitle') : '合成氣候計算，不代表案場') : '';
+                pEl.classList.toggle('text-red-600', !!res.weatherSynthetic);
+            }
+            if (wEl) wEl.textContent = res.annualWue + ' L/kWh';
+            if (itEl) itEl.textContent = (res.totalItKw / 1000).toFixed(2) + ' MW';
+            // V12 E6：液冷／氣冷分開顯示自然冷卻時數佔比（原本只顯示兩側「同時」自然冷卻，氣冷側全年開冰機時永遠是 0%）
+            if (fcEl) {
+                const pct = (h) => (typeof h === 'number' ? Math.round(h / 8760 * 100) : '—');
+                const liq = res.cduFreeModeHours, air = res.fwFreeModeHours;
+                fcEl.textContent = window.I18N ? window.I18N.t('kpi.fcSplit', { liq: pct(liq), air: pct(air) }) : ('液 ' + pct(liq) + '% · 氣 ' + pct(air) + '%');
+            }
         }
     };
 

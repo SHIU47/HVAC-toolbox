@@ -104,29 +104,33 @@
         const vesselWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8f9fa, roughness: 0.2, metalness: 0.1 });
         const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.3 });
         const phxCoreMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.6 });
-        const sideMat = new THREE.MeshPhysicalMaterial({
+        const sideMat = new THREE.MeshStandardMaterial({
             color: 0x0f172a,
-            transmission: 0.4,
             transparent: true,
             opacity: glassOpacity,
             side: THREE.DoubleSide,
-            roughness: 0.1,
-            clearcoat: 0.6
+            roughness: 0.12,
+            metalness: 0.35
         });
 
-        // Helper: Pipe Flange
+        // Helper: Pipe Flange (bolts combined into 1 InstancedMesh)
+        const boltGeo = new THREE.CylinderGeometry(0.003, 0.003, 0.027, 6);
         const createFlange = (radius, thickness, boltCount = 8) => {
             const fg = new THREE.Group();
-            const disk = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, thickness, 24), stainlessMat);
+            const disk = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, thickness, 20), stainlessMat);
             disk.rotation.x = Math.PI / 2;
             fg.add(disk);
+            const bolts = new THREE.InstancedMesh(boltGeo, ironMat, boltCount);
+            const dummy = new THREE.Object3D();
             for (let i = 0; i < boltCount; i++) {
                 const angle = (i / boltCount) * Math.PI * 2;
-                const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, thickness + 0.012, 6), ironMat);
-                bolt.rotation.x = Math.PI / 2;
-                bolt.position.set(Math.cos(angle) * (radius * 0.75), Math.sin(angle) * (radius * 0.75), 0);
-                fg.add(bolt);
+                dummy.position.set(Math.cos(angle) * (radius * 0.75), Math.sin(angle) * (radius * 0.75), 0);
+                dummy.rotation.set(Math.PI / 2, 0, 0);
+                dummy.updateMatrix();
+                bolts.setMatrixAt(i, dummy.matrix);
             }
+            bolts.instanceMatrix.needsUpdate = true;
+            fg.add(bolts);
             return fg;
         };
 
@@ -164,8 +168,7 @@
         group.add(topPlate);
 
         const nvidiaBadge = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 0.11), new THREE.MeshBasicMaterial({ map: tex.nvidiaLogo }));
-        nvidiaBadge.position.set(0, h / 2 - 0.09, -d / 2 - 0.005);
-        nvidiaBadge.rotation.y = Math.PI;
+        nvidiaBadge.position.set(0, h / 2 - 0.08, d / 2 + 0.006);
         group.add(nvidiaBadge);
 
         const botPlate = new THREE.Mesh(new THREE.BoxGeometry(w, 0.04, d), ironMat);
@@ -176,23 +179,28 @@
         backPanel.position.z = -d / 2 + 0.02;
         group.add(backPanel);
 
-        // Side Panels & Ventilation Louvers
+        // Side Panels & Instanced Ventilation Louvers (24 louvers -> 1 InstancedMesh)
         if (showGlass) {
+            const sideGeo = new THREE.BoxGeometry(0.02, h - 0.08, d - 0.08);
             [-1, 1].forEach(side => {
-                const sideGroup = new THREE.Group();
-                sideGroup.position.set(side * (w / 2 - 0.02), 0, 0);
-
-                const sidePanel = new THREE.Mesh(new THREE.BoxGeometry(0.02, h - 0.08, d - 0.08), sideMat);
-                sideGroup.add(sidePanel);
-
-                for (let i = 0; i < 12; i++) {
-                    const louver = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.012, d * 0.5), stainlessBrushed);
-                    louver.position.set(side * 0.015, 0.2 + i * 0.03, 0);
-                    louver.rotation.z = side * 0.4;
-                    sideGroup.add(louver);
-                }
-                group.add(sideGroup);
+                const sidePanel = new THREE.Mesh(sideGeo, sideMat);
+                sidePanel.position.set(side * (w / 2 - 0.02), 0, 0);
+                group.add(sidePanel);
             });
+
+            const louverMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.002, 0.012, d * 0.5), stainlessBrushed, 24);
+            const lDummy = new THREE.Object3D();
+            let li = 0;
+            [-1, 1].forEach(side => {
+                for (let i = 0; i < 12; i++) {
+                    lDummy.position.set(side * (w / 2 - 0.005), 0.2 + i * 0.03, 0);
+                    lDummy.rotation.set(0, 0, side * 0.4);
+                    lDummy.updateMatrix();
+                    louverMesh.setMatrixAt(li++, lDummy.matrix);
+                }
+            });
+            louverMesh.instanceMatrix.needsUpdate = true;
+            group.add(louverMesh);
 
             // Double Glass Front Doors with Hollow Frames
             const createGlassDoor = (dw, dh, dt, bw, xOffset) => {
@@ -235,7 +243,7 @@
         group.add(neonLeft);
 
         const neonRight = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, h - 0.2, 16), new THREE.MeshBasicMaterial({ color: 0x0ea5e9 }));
-        neonRight.position.set(-0.08, 0, d / 2 - 0.06);
+        neonRight.position.set(w / 2 - 0.08, 0, d / 2 - 0.06);
         group.add(neonRight);
 
         // 3. Bottom: 2x Large Plate Heat Exchangers (PHX)
@@ -261,28 +269,37 @@
         const phx1 = buildPHX(); phx1.position.set(-0.25, -0.55, 0.1); group.add(phx1);
         const phx2 = buildPHX(); phx2.position.set(0.25, -0.55, 0.1); group.add(phx2);
 
-        // 4. Middle: 3x Secondary Canned Motor Pumps
+        // 4. Middle: 3x Secondary Canned Motor Pumps (with InstancedMesh cooling fins)
+        const pumpBodyGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.25, 20);
+        const pumpFinGeo = new THREE.BoxGeometry(0.003, 0.02, 0.22);
+        const pumpVoluteGeo = new THREE.SphereGeometry(0.1, 18, 16);
+        const pumpPortGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.1, 14);
+
         const buildXduPump = () => {
             const pump = new THREE.Group();
-            const motorBody = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.25, 24), pumpMotorMat);
+            const motorBody = new THREE.Mesh(pumpBodyGeo, pumpMotorMat);
             motorBody.rotation.x = Math.PI / 2;
             motorBody.position.set(0, 0, 0.15);
             pump.add(motorBody);
 
+            const fins = new THREE.InstancedMesh(pumpFinGeo, pumpMotorMat, 24);
+            const fDummy = new THREE.Object3D();
             for (let i = 0; i < 24; i++) {
                 const angle = (i / 24) * Math.PI * 2;
-                const fin = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.02, 0.22), pumpMotorMat);
-                fin.position.set(Math.cos(angle) * 0.095, Math.sin(angle) * 0.095, 0.15);
-                fin.rotation.z = angle;
-                pump.add(fin);
+                fDummy.position.set(Math.cos(angle) * 0.095, Math.sin(angle) * 0.095, 0.15);
+                fDummy.rotation.set(0, 0, angle);
+                fDummy.updateMatrix();
+                fins.setMatrixAt(i, fDummy.matrix);
             }
+            fins.instanceMatrix.needsUpdate = true;
+            pump.add(fins);
 
-            const volute = new THREE.Mesh(new THREE.SphereGeometry(0.1, 24, 24), ironMat);
+            const volute = new THREE.Mesh(pumpVoluteGeo, ironMat);
             volute.scale.set(1, 1, 0.6);
             volute.position.set(0, -0.02, -0.05);
             pump.add(volute);
 
-            const discharge = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 16), ironMat);
+            const discharge = new THREE.Mesh(pumpPortGeo, ironMat);
             discharge.position.set(0, 0.1, -0.05);
             pump.add(discharge);
 
@@ -291,7 +308,7 @@
             dFlange.rotation.x = Math.PI / 2;
             pump.add(dFlange);
 
-            const suction = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 16), ironMat);
+            const suction = new THREE.Mesh(pumpPortGeo, ironMat);
             suction.rotation.x = Math.PI / 2;
             suction.position.set(0, -0.02, -0.15);
             pump.add(suction);
@@ -411,7 +428,47 @@
         lowerManifold.position.set(0, -0.2, 0.1);
         pipeGroup.add(lowerManifold);
 
+        // 8. Top Roof Bulkhead Flanged Ports (CHW Primary & TCS Secondary)
+        const portDefs = [
+            { key: 'chwIn',     x: -0.36, color: 0x1d4ed8 },
+            { key: 'chwOut',    x: -0.12, color: 0x38bdf8 },
+            { key: 'tcsSupply', x:  0.12, color: 0x0284c7 },
+            { key: 'tcsReturn', x:  0.36, color: 0xea580c }
+        ];
+        const portY = h / 2 + 0.10;
+        const portZ = -0.28;
+        const cduPorts = {};
+
+        // Horizontal internal distribution header tying top risers into vertical mains
+        const topHeaderTie = createPipe(0.036, 0.82, stainlessMat);
+        topHeaderTie.rotation.z = Math.PI / 2;
+        topHeaderTie.position.set(0, 0.82, portZ);
+        pipeGroup.add(topHeaderTie);
+
+        portDefs.forEach(({ key, x: px, color }) => {
+            const portMat = new THREE.MeshStandardMaterial({ color, metalness: 0.72, roughness: 0.28 });
+            // Internal riser from y = 0.82 up through roof y = h/2 to y = h/2 + 0.10
+            const riserLen = (portY - 0.82);
+            const riser = createPipe(0.032, riserLen, portMat);
+            riser.position.set(px, 0.82 + riserLen / 2, portZ);
+            pipeGroup.add(riser);
+
+            // Roof bulkhead gasket collar
+            const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.025, 16), ironMat);
+            collar.position.set(px, h / 2 + 0.015, portZ);
+            pipeGroup.add(collar);
+
+            // Top ANSI flange
+            const topFlange = createFlange(0.058, 0.02, 8);
+            topFlange.rotation.x = Math.PI / 2;
+            topFlange.position.set(px, portY - 0.01, portZ);
+            pipeGroup.add(topFlange);
+
+            cduPorts[key] = new THREE.Vector3(px, portY, portZ);
+        });
+
         group.add(pipeGroup);
+        group.userData.ports = cduPorts;
 
         return group;
     }

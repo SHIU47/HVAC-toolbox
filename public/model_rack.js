@@ -1,15 +1,10 @@
 /**
- * HVAC & Data Center 3D Digital Twin - Server Rack Model Generator
- * Extracted from: C:\Users\user\OneDrive\桌面\HVAC-Pro\public\whitespace\app.js
- * 
- * Generates an ultra-detailed NVL72 / Oberon server rack:
- * - 48U Server Rack frame with vertical posts & structural braces
- * - Multi-server node trays (Compute / Switch / Power)
- * - Champagne Gold (#8E7F68) anodized front panels & Foxconn / NVIDIA branding
- * - Rear vertical supply/return manifolds with quick-disconnect stubs
- * - Perforated honeycomb mesh door with canvas alpha map
- * - Drip tray, leak sensor, cable management rings, temperature sensors
- * - Optional CFD cold plates & high-heat chip visualization
+ * HVAC & Data Center 3D Digital Twin - Server Rack Model Generator (Memory & Draw-Call Optimized)
+ *
+ * Generates an ultra-detailed NVL72 / Oberon server rack with shared cached geometries,
+ * shared materials, high-res procedural front-panel textures, and InstancedMesh details:
+ * - Front doors & branding on -Z; Rear dual liquid manifolds & top QD stubs on +Z
+ * - Exposes exact local connection coordinates via group.userData.ports
  */
 
 (function (root, factory) {
@@ -27,12 +22,102 @@
         throw new Error('Three.js is required for createDetailedRack');
     }
 
-    // Shared procedural texture cache
-    let cachedTextures = null;
-    function getTextures() {
-        if (cachedTextures) return cachedTextures;
+    let cachedRackRes = null;
 
-        // 1. Honeycomb mesh texture (alphaMap)
+    function createFrontPanelTexture(role) {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 768;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#0f1115';
+        ctx.fillRect(0, 0, 256, 768);
+
+        const totalU = 48;
+        const uPx = 768 / totalU;
+
+        if (role === 'compute') {
+            // Lower power shelves (U0..U11)
+            for (let u = 0; u < 12; u += 3) {
+                const y = 768 - (u + 3) * uPx + 2;
+                const h = uPx * 3 - 4;
+                ctx.fillStyle = '#141c2c';
+                ctx.fillRect(10, y, 236, h);
+                ctx.strokeStyle = '#334155';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(10, y, 236, h);
+            }
+            // Upper 18 compute nodes (U12..U46, 2U each)
+            for (let u = 12; u <= 46; u += 2) {
+                const y = 768 - (u + 2) * uPx + 2;
+                const h = uPx * 2 - 4;
+                ctx.fillStyle = '#8E7F68';
+                ctx.fillRect(10, y, 236, h);
+
+                // Heatsink fins in center
+                ctx.fillStyle = '#cbd5e1';
+                for (let f = 0; f < 10; f++) {
+                    ctx.fillRect(76 + f * 10, y + 4, 4, h - 8);
+                }
+
+                // Quick-disconnect couplings
+                ctx.fillStyle = '#e2e8f0';
+                ctx.beginPath(); ctx.arc(44, y + h / 2, 7, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#fbb034';
+                ctx.beginPath(); ctx.arc(212, y + h / 2, 7, 0, Math.PI * 2); ctx.fill();
+
+                // Green status LEDs
+                ctx.fillStyle = '#76b900';
+                for (let l = 0; l < 3; l++) {
+                    ctx.fillRect(16 + l * 6, y + 4, 4, 4);
+                }
+            }
+        } else if (role === 'switch') {
+            for (let u = 0; u < totalU; u += 2) {
+                const y = 768 - (u + 2) * uPx + 2;
+                const h = uPx * 2 - 4;
+                ctx.fillStyle = '#111827';
+                ctx.fillRect(10, y, 236, h);
+                ctx.fillStyle = '#cbd5e1';
+                for (let p = 0; p < 14; p++) {
+                    ctx.fillRect(18 + p * 16, y + 6, 10, 8);
+                }
+                if (u % 4 === 2) {
+                    ctx.strokeStyle = '#0ea5e9';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(48, y + h / 2);
+                    ctx.quadraticCurveTo(24, y + h + 12, 8, y + h + 6);
+                    ctx.stroke();
+
+                    ctx.strokeStyle = '#22c55e';
+                    ctx.beginPath();
+                    ctx.moveTo(208, y + h / 2);
+                    ctx.quadraticCurveTo(232, y + h + 12, 248, y + h + 6);
+                    ctx.stroke();
+                }
+            }
+        } else {
+            for (let u = 0; u < totalU; u += 6) {
+                const y = 768 - (u + 6) * uPx + 3;
+                const h = uPx * 6 - 6;
+                ctx.fillStyle = '#18202f';
+                ctx.fillRect(10, y, 236, h);
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(18, y + 8, 220, h - 16);
+                ctx.fillStyle = '#22c55e';
+                ctx.fillRect(22, y + 12, 8, 6);
+            }
+        }
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+    }
+
+    function getResources() {
+        if (cachedRackRes) return cachedRackRes;
+
+        // 1. Honeycomb mesh alpha texture
         const c1 = document.createElement('canvas');
         c1.width = 64; c1.height = 64;
         const ctx1 = c1.getContext('2d');
@@ -51,55 +136,91 @@
 
         // 2. NVIDIA logo badge
         const c6 = document.createElement('canvas');
-        c6.width = 640; c6.height = 200;
+        c6.width = 320; c6.height = 100;
         const ctx6 = c6.getContext('2d');
         ctx6.fillStyle = '#1b2431';
-        ctx6.fillRect(0, 0, 640, 200);
+        ctx6.fillRect(0, 0, 320, 100);
         ctx6.fillStyle = '#76b900';
         ctx6.beginPath();
-        ctx6.moveTo(60, 42);
-        ctx6.quadraticCurveTo(158, 20, 158, 100);
-        ctx6.quadraticCurveTo(158, 180, 60, 158);
-        ctx6.quadraticCurveTo(104, 100, 60, 42);
+        ctx6.moveTo(30, 21);
+        ctx6.quadraticCurveTo(79, 10, 79, 50);
+        ctx6.quadraticCurveTo(79, 90, 30, 79);
+        ctx6.quadraticCurveTo(52, 50, 30, 21);
         ctx6.closePath();
         ctx6.fill();
         ctx6.fillStyle = '#eef1f5';
-        ctx6.font = 'bold 72px Arial, sans-serif';
+        ctx6.font = 'bold 36px Arial, sans-serif';
         ctx6.textAlign = 'left';
         ctx6.textBaseline = 'middle';
-        ctx6.fillText('NVIDIA', 200, 104);
+        ctx6.fillText('NVIDIA', 100, 52);
         const nvidiaLogo = new THREE.CanvasTexture(c6);
 
-        // 3. Flow arrows for pipe
+        // 3. Flow arrows for rear manifold pipes
         const c3 = document.createElement('canvas');
-        c3.width = 64; c3.height = 128;
+        c3.width = 32; c3.height = 64;
         const ctx3 = c3.getContext('2d');
-        ctx3.fillStyle = '#1e293b'; ctx3.fillRect(0, 0, 64, 128);
-        ctx3.strokeStyle = '#ffffff'; ctx3.lineWidth = 8;
+        ctx3.fillStyle = '#1e293b'; ctx3.fillRect(0, 0, 32, 64);
+        ctx3.strokeStyle = '#ffffff'; ctx3.lineWidth = 4;
         ctx3.lineCap = 'round'; ctx3.lineJoin = 'round';
-        ctx3.beginPath(); ctx3.moveTo(12, 35); ctx3.lineTo(32, 15); ctx3.lineTo(52, 35); ctx3.stroke();
-        ctx3.beginPath(); ctx3.moveTo(12, 95); ctx3.lineTo(32, 75); ctx3.lineTo(52, 95); ctx3.stroke();
-        const flowBlue = new THREE.CanvasTexture(c3);
-        flowBlue.wrapS = flowBlue.wrapT = THREE.RepeatWrapping;
-        flowBlue.repeat.set(1, 4);
+        ctx3.beginPath(); ctx3.moveTo(6, 18); ctx3.lineTo(16, 8); ctx3.lineTo(26, 18); ctx3.stroke();
+        ctx3.beginPath(); ctx3.moveTo(6, 48); ctx3.lineTo(16, 38); ctx3.lineTo(26, 48); ctx3.stroke();
+        const flowTex = new THREE.CanvasTexture(c3);
+        flowTex.wrapS = flowTex.wrapT = THREE.RepeatWrapping;
+        flowTex.repeat.set(1, 4);
 
-        const c4 = document.createElement('canvas');
-        c4.width = 64; c4.height = 128;
-        const ctx4 = c4.getContext('2d');
-        ctx4.drawImage(c3, 0, 0);
-        const flowRed = new THREE.CanvasTexture(c4);
-        flowRed.wrapS = flowRed.wrapT = THREE.RepeatWrapping;
-        flowRed.repeat.set(1, 4);
+        const w = 0.6, h = 2.2, d = 1.2, t = 0.04;
+        const mats = {
+            darkMetal:     new THREE.MeshStandardMaterial({ color: 0x0f1115, metalness: 0.7, roughness: 0.5 }),
+            chromeDetail:  new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.1 }),
+            rubberBlack:   new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.95, metalness: 0.1 }),
+            copperTube:    new THREE.MeshStandardMaterial({ color: 0xc47e4a, metalness: 0.85, roughness: 0.25 }),
+            meshDoorMat:   new THREE.MeshStandardMaterial({
+                color: 0x334155, metalness: 0.5, roughness: 0.5,
+                alphaMap: honeycomb, transparent: true, side: THREE.DoubleSide, depthWrite: false
+            }),
+            pipeBlueM:     new THREE.MeshStandardMaterial({
+                color: 0x0ea5e9, metalness: 0.6, roughness: 0.3,
+                map: flowTex, emissive: 0x0c4a6e, emissiveIntensity: 0.5
+            }),
+            pipeRedM:      new THREE.MeshStandardMaterial({
+                color: 0xef4444, metalness: 0.6, roughness: 0.3,
+                map: flowTex, emissive: 0x7f1d1d, emissiveIntensity: 0.5
+            }),
+            fitMat:        new THREE.MeshStandardMaterial({ color: 0xcbd3da, metalness: 0.7, roughness: 0.35 }),
+            nvidiaMat:     new THREE.MeshBasicMaterial({ map: nvidiaLogo }),
+            sensorMat:     new THREE.MeshStandardMaterial({ color: 0xfacc15 }),
+            leakMat:       new THREE.MeshStandardMaterial({ color: 0x22d3ee }),
+            frontCompute:  new THREE.MeshStandardMaterial({ map: createFrontPanelTexture('compute'), metalness: 0.35, roughness: 0.45 }),
+            frontSwitch:   new THREE.MeshStandardMaterial({ map: createFrontPanelTexture('switch'), metalness: 0.35, roughness: 0.45 }),
+            frontPower:    new THREE.MeshStandardMaterial({ map: createFrontPanelTexture('power'), metalness: 0.35, roughness: 0.45 })
+        };
 
-        cachedTextures = { honeycomb, nvidiaLogo, flowBlue, flowRed };
-        return cachedTextures;
+        const geos = {
+            coreCabinet: new THREE.BoxGeometry(w - 0.04, h - 0.06, d - 0.12),
+            postV:       new THREE.BoxGeometry(t, h, t),
+            roof:        new THREE.BoxGeometry(w, 0.02, d),
+            grommet:     new THREE.CylinderGeometry(0.03, 0.03, 0.03, 10),
+            frontFace:   new THREE.PlaneGeometry(w - 0.08, h - 0.12),
+            door:        new THREE.PlaneGeometry(w - 0.02, h - 0.08),
+            handle:      new THREE.BoxGeometry(0.02, 0.15, 0.02),
+            busbar:      new THREE.BoxGeometry(0.015, h - 0.2, 0.03),
+            tube:        new THREE.CylinderGeometry(0.016, 0.016, h - 0.14, 12),
+            collar:      new THREE.CylinderGeometry(0.023, 0.023, 0.025, 10),
+            topQd:       new THREE.CylinderGeometry(0.020, 0.020, 0.02, 10),
+            branch:      new THREE.CylinderGeometry(0.006, 0.006, 0.05, 8),
+            foot:        new THREE.BoxGeometry(0.03, 0.05, 0.05),
+            dripTray:    new THREE.BoxGeometry(w - 0.04, 0.015, d - 0.06),
+            leakSensor:  new THREE.BoxGeometry(0.04, 0.015, 0.04),
+            trough:      new THREE.BoxGeometry(0.035, h * 0.7, 0.035),
+            ring:        new THREE.TorusGeometry(0.02, 0.003, 6, 10),
+            nvidiaPlate: new THREE.PlaneGeometry(0.18, 0.05),
+            sensor:      new THREE.BoxGeometry(0.02, 0.02, 0.02)
+        };
+
+        cachedRackRes = { mats, geos };
+        return cachedRackRes;
     }
 
-    /**
-     * Creates a detailed 3D Server Rack group.
-     * @param {Object} options Configuration parameters
-     * @returns {THREE.Group} Rack group
-     */
     function createDetailedRack(options = {}) {
         const {
             x = 0,
@@ -107,320 +228,165 @@
             z = 0,
             rotY = 0,
             name = 'Rack-01',
-            type = 'compute', // 'compute', 'switch', 'power'
+            type = 'compute',
             showDoor = true,
-            showManifolds = true,
-            showColdPlates = false
+            showManifolds = true
         } = options;
 
         const isComputeRack = type === 'compute';
-        const isSwitchRack = type === 'switch';
         const isPowerRack = type === 'power';
-
-        const tex = getTextures();
-        const w = 0.6, h = 2.2, d = 1.2;
+        const { mats, geos } = getResources();
+        const w = 0.6, h = 2.2, d = 1.2, t = 0.04;
 
         const group = new THREE.Group();
         group.position.set(x, y + h / 2, z);
         group.rotation.y = rotY;
-        group.userData = { type: 'Rack', name: name, rackRole: type };
+        group.userData = { type: 'Rack', name, rackRole: type };
 
-        // Materials
-        const darkMetal = new THREE.MeshStandardMaterial({ color: 0x0f1115, metalness: 0.7, roughness: 0.5 });
-        const chromeDetail = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.1 });
-        const goldPin = new THREE.MeshStandardMaterial({ color: 0xfbb034, metalness: 1.0, roughness: 0.1 });
-        const ledGreen = new THREE.MeshBasicMaterial({ color: 0x76b900 });
-        const rubberBlack = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.95, metalness: 0.1 });
-        const blankingPanel = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.3, roughness: 0.8 });
-        const copperTube = new THREE.MeshStandardMaterial({ color: 0xc47e4a, metalness: 0.85, roughness: 0.25 });
-        const champagneGold = new THREE.MeshStandardMaterial({ color: 0x8E7F68, metalness: 0.4, roughness: 0.45 });
-        const meshDoorMat = new THREE.MeshStandardMaterial({
-            color: 0x334155, metalness: 0.5, roughness: 0.5,
-            alphaMap: tex.honeycomb, transparent: true, side: THREE.DoubleSide, depthWrite: false
-        });
-        const pipeBlueM = new THREE.MeshStandardMaterial({
-            color: 0x0ea5e9, metalness: 0.6, roughness: 0.3,
-            map: tex.flowBlue, emissive: 0x0c4a6e, emissiveIntensity: 0.5
-        });
-        const pipeRedM = new THREE.MeshStandardMaterial({
-            color: 0xef4444, metalness: 0.6, roughness: 0.3,
-            map: tex.flowRed, emissive: 0x7f1d1d, emissiveIntensity: 0.5
-        });
-        const fitMat = new THREE.MeshStandardMaterial({ color: 0xcbd3da, metalness: 0.7, roughness: 0.35 });
+        // Core cabinet + 4 vertical posts (InstancedMesh)
+        const core = new THREE.Mesh(geos.coreCabinet, mats.darkMetal);
+        group.add(core);
 
-        // 1. Frame vertical posts (4 corners)
-        const t = 0.04;
-        const frameGeoV = new THREE.BoxGeometry(t, h, t);
-        const corners = [
+        const dummy = new THREE.Object3D();
+        const posts = new THREE.InstancedMesh(geos.postV, mats.darkMetal, 4);
+        [
             [-w / 2 + t / 2, d / 2 - t / 2], [w / 2 - t / 2, d / 2 - t / 2],
             [-w / 2 + t / 2, -d / 2 + t / 2], [w / 2 - t / 2, -d / 2 + t / 2]
-        ];
-        corners.forEach(pos => {
-            const post = new THREE.Mesh(frameGeoV, darkMetal);
-            post.position.set(pos[0], 0, pos[1]);
-            group.add(post);
+        ].forEach((pos, idx) => {
+            dummy.position.set(pos[0], 0, pos[1]);
+            dummy.rotation.set(0, 0, 0);
+            dummy.updateMatrix();
+            posts.setMatrixAt(idx, dummy.matrix);
         });
+        posts.instanceMatrix.needsUpdate = true;
+        group.add(posts);
 
-        // 2. Horizontal & Depth braces
-        const hBraceGeo = new THREE.BoxGeometry(w - t * 2, 0.02, 0.02);
-        const dBraceGeo = new THREE.BoxGeometry(0.02, 0.02, d - t * 2);
-        const braceHeights = [-h / 2 + 0.06, -0.3, 0.3, h / 2 - 0.06];
-        braceHeights.forEach(by => {
-            [d / 2 - t / 2, -d / 2 + t / 2].forEach(bz => {
-                const brace = new THREE.Mesh(hBraceGeo, darkMetal);
-                brace.position.set(0, by, bz);
-                group.add(brace);
-            });
-            if (Math.abs(by) > 0.5) {
-                [-w / 2 + t / 2, w / 2 - t / 2].forEach(bx => {
-                    const brace = new THREE.Mesh(dBraceGeo, darkMetal);
-                    brace.position.set(bx, by, 0);
-                    group.add(brace);
-                });
-            }
-        });
-
-        // 3. Side Panels & Roof
-        const sidePanelGeo = new THREE.BoxGeometry(0.005, h - 0.1, d - 0.1);
-        [-w / 2 + 0.005, w / 2 - 0.005].forEach(sx => {
-            const side = new THREE.Mesh(sidePanelGeo, darkMetal);
-            side.position.set(sx, 0, 0);
-            group.add(side);
-        });
-
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(w, 0.02, d), darkMetal);
+        const roof = new THREE.Mesh(geos.roof, mats.darkMetal);
         roof.position.set(0, h / 2 - 0.01, 0);
         group.add(roof);
 
+        const grommets = new THREE.InstancedMesh(geos.grommet, mats.rubberBlack, 4);
         for (let g = 0; g < 4; g++) {
-            const grommet = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.03, 12), rubberBlack);
-            grommet.position.set(-0.15 + (g % 2) * 0.3, h / 2, -0.3 + Math.floor(g / 2) * 0.6);
-            group.add(grommet);
+            dummy.position.set(-0.15 + (g % 2) * 0.3, h / 2, -0.3 + Math.floor(g / 2) * 0.6);
+            dummy.updateMatrix();
+            grommets.setMatrixAt(g, dummy.matrix);
+        }
+        grommets.instanceMatrix.needsUpdate = true;
+        group.add(grommets);
+
+        // Front panel texture (-Z front face)
+        const frontMat = isComputeRack ? mats.frontCompute : (isPowerRack ? mats.frontPower : mats.frontSwitch);
+        const frontPanel = new THREE.Mesh(geos.frontFace, frontMat);
+        frontPanel.position.set(0, 0, -d / 2 + 0.055);
+        frontPanel.rotation.y = Math.PI;
+        group.add(frontPanel);
+
+        if (isPowerRack) {
+            [-0.15, 0, 0.15].forEach(bx => {
+                const busbar = new THREE.Mesh(geos.busbar, mats.copperTube);
+                busbar.position.set(bx, 0, d / 2 - 0.105);
+                group.add(busbar);
+            });
         }
 
-        // 4. Server Nodes & Trays (48U layout)
-        const totalU = 48;
-        const uHeight = (h - 0.12) / totalU;
-        const startY = -h / 2 + 0.06;
-        const trayW = w - 0.08;
-        const trayD = d - 0.15;
-
-        // Front mesh door
+        // Front perforated door (-Z)
         if (showDoor) {
-            const door = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.02, h - 0.08), meshDoorMat);
+            const door = new THREE.Mesh(geos.door, mats.meshDoorMat);
             door.position.set(0, 0, -d / 2 - 0.005);
             door.rotation.y = Math.PI;
             group.add(door);
 
-            const handle = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.15, 0.02), chromeDetail);
+            const handle = new THREE.Mesh(geos.handle, mats.chromeDetail);
             handle.position.set(w / 2 - 0.06, 0, -d / 2 - 0.015);
             group.add(handle);
         }
 
-        // Server modules by role
-        if (isComputeRack) {
-            // Oberon / GB200 NVL72 Compute Nodes (18 nodes across U12 to U46)
-            for (let u = 12; u <= 46; u += 2) {
-                const ty = startY + u * uHeight + uHeight * 0.5;
-                const chassis = new THREE.Mesh(new THREE.BoxGeometry(trayW, uHeight * 1.85, trayD), darkMetal);
-                chassis.position.set(0, ty, 0);
-                group.add(chassis);
-
-                // Champagne Gold front faceplate
-                const frontPlate = new THREE.Mesh(new THREE.BoxGeometry(trayW - 0.02, uHeight * 1.75, 0.012), champagneGold);
-                frontPlate.position.set(0, ty, -trayD / 2 - 0.006);
-                group.add(frontPlate);
-
-                // Quick-disconnect couplings (Chrome + Gold rings)
-                [-0.18, 0.18].forEach((qx, idx) => {
-                    const qd = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.024, 12), chromeDetail);
-                    qd.rotation.x = Math.PI / 2;
-                    qd.position.set(qx, ty, -trayD / 2 - 0.02);
-                    group.add(qd);
-
-                    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.002, 6, 12), idx === 0 ? chromeDetail : goldPin);
-                    ring.position.set(qx, ty, -trayD / 2 - 0.03);
-                    group.add(ring);
-                });
-
-                // Status LEDs
-                for (let l = 0; l < 3; l++) {
-                    const led = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.005, 0.003), ledGreen);
-                    led.position.set(-0.24 + l * 0.012, ty + 0.015, -trayD / 2 - 0.013);
-                    group.add(led);
-                }
-
-                // Extruded aluminum heat sink fins visible on front
-                for (let fin = 0; fin < 8; fin++) {
-                    const finMesh = new THREE.Mesh(new THREE.BoxGeometry(0.003, uHeight * 1.2, 0.015), chromeDetail);
-                    finMesh.position.set(-0.07 + fin * 0.02, ty, -trayD / 2 - 0.014);
-                    group.add(finMesh);
-                }
-            }
-
-            // Power shelf / Switch drawers in lower/upper U
-            for (let u = 0; u < 12; u += 3) {
-                const ty = startY + u * uHeight + uHeight * 1.2;
-                const psu = new THREE.Mesh(new THREE.BoxGeometry(trayW, uHeight * 2.8, trayD), blankingPanel);
-                psu.position.set(0, ty, 0);
-                group.add(psu);
-
-                const face = new THREE.Mesh(new THREE.BoxGeometry(trayW - 0.02, uHeight * 2.7, 0.008), darkMetal);
-                face.position.set(0, ty, -trayD / 2 - 0.004);
-                group.add(face);
-            }
-        } else if (isSwitchRack) {
-            // Switch rack with high density patch cabling
-            for (let u = 0; u < totalU; u += 2) {
-                const ty = startY + u * uHeight + uHeight * 0.5;
-                const chassis = new THREE.Mesh(new THREE.BoxGeometry(trayW, uHeight * 1.8, trayD), darkMetal);
-                chassis.position.set(0, ty, 0);
-                group.add(chassis);
-
-                // Optical port array
-                for (let p = 0; p < 16; p++) {
-                    const port = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.008, 0.005), chromeDetail);
-                    port.position.set(-0.22 + p * 0.028, ty, -trayD / 2 - 0.005);
-                    group.add(port);
-                }
-            }
-
-            // Fiber optic patch harness loops (Blue & Green)
-            const fiberMatBlue = new THREE.LineBasicMaterial({ color: 0x0ea5e9 });
-            const fiberMatGreen = new THREE.LineBasicMaterial({ color: 0x22c55e });
-            for (let u = 2; u <= 44; u += 4) {
-                const ty = startY + u * uHeight;
-                [-0.18, 0.18].forEach((fx, idx) => {
-                    const start = new THREE.Vector3(fx, ty, -trayD / 2 - 0.01);
-                    const control = new THREE.Vector3(fx * 1.4, ty - 0.03, -trayD / 2 - 0.08);
-                    const end = new THREE.Vector3(fx > 0 ? w / 2 - 0.03 : -w / 2 + 0.03, ty - 0.05, -trayD / 2);
-                    const curve = new THREE.QuadraticBezierCurve3(start, control, end);
-                    const fiberGeo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(8));
-                    const fiberLine = new THREE.Line(fiberGeo, idx === 0 ? fiberMatBlue : fiberMatGreen);
-                    group.add(fiberLine);
-                });
-            }
-        } else if (isPowerRack) {
-            // Power / Battery Rack with massive Copper Busbars
-            const busbarW = 0.015, busbarH = h - 0.2, busbarD = 0.03;
-            [-0.15, 0, 0.15].forEach(bx => {
-                const busbar = new THREE.Mesh(new THREE.BoxGeometry(busbarW, busbarH, busbarD), copperTube);
-                busbar.position.set(bx, 0, trayD / 2 - 0.03);
-                group.add(busbar);
-            });
-
-            // Rectifier shelves
-            for (let u = 0; u < totalU; u += 6) {
-                const ty = startY + u * uHeight + uHeight * 2.8;
-                const rect = new THREE.Mesh(new THREE.BoxGeometry(trayW, uHeight * 5.6, trayD), darkMetal);
-                rect.position.set(0, ty, 0);
-                group.add(rect);
-
-                const gr = new THREE.Mesh(new THREE.BoxGeometry(trayW - 0.04, uHeight * 5.2, 0.01), blankingPanel);
-                gr.position.set(0, ty, -trayD / 2 - 0.005);
-                group.add(gr);
-            }
-        }
-
-        // 5. Rear Liquid Manifolds (Stainless Dual Supply / Return Tubes)
+        // Rear Liquid Manifolds (+Z)
         if (showManifolds && isComputeRack) {
-            const manifoldGroup = new THREE.Group();
-            const tubeH = h - 0.35;
-            const tubeR = 0.016;
+            const tubeH = h - 0.14;
             const manifoldZ = d / 2 - 0.05;
 
-            // Supply tube (Blue)
-            const tubeSupply = new THREE.Mesh(new THREE.CylinderGeometry(tubeR, tubeR, tubeH, 16), pipeBlueM);
-            tubeSupply.position.set(-0.12, 0, manifoldZ);
-            manifoldGroup.add(tubeSupply);
+            const tubeSupply = new THREE.Mesh(geos.tube, mats.pipeBlueM);
+            tubeSupply.position.set(-0.12, 0.04, manifoldZ);
+            group.add(tubeSupply);
 
-            // Return tube (Red)
-            const tubeReturn = new THREE.Mesh(new THREE.CylinderGeometry(tubeR, tubeR, tubeH, 16), pipeRedM);
-            tubeReturn.position.set(0.12, 0, manifoldZ);
-            manifoldGroup.add(tubeReturn);
+            const tubeReturn = new THREE.Mesh(geos.tube, mats.pipeRedM);
+            tubeReturn.position.set(0.12, 0.04, manifoldZ);
+            group.add(tubeReturn);
 
-            // Tube end caps & branches
             [-0.12, 0.12].forEach(tx => {
-                const cap = new THREE.Mesh(new THREE.SphereGeometry(tubeR * 1.1, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), fitMat);
-                cap.position.set(tx, tubeH / 2, manifoldZ);
-                manifoldGroup.add(cap);
-
-                // Quick-connect distribution branches extending to nodes
-                for (let s = 0; s < 8; s++) {
-                    const sy = -tubeH / 2 + 0.1 + s * (tubeH / 8);
-                    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.05, 8), fitMat);
-                    branch.rotation.x = Math.PI / 2;
-                    branch.position.set(tx, sy, manifoldZ - 0.025);
-                    manifoldGroup.add(branch);
-                }
-
-                // Floor bracket
-                const foot = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.05), fitMat);
+                const collar = new THREE.Mesh(geos.collar, mats.fitMat);
+                collar.position.set(tx, h / 2 + 0.01, manifoldZ);
+                const topQd = new THREE.Mesh(geos.topQd, mats.chromeDetail);
+                topQd.position.set(tx, h / 2 + 0.07, manifoldZ);
+                const foot = new THREE.Mesh(geos.foot, mats.fitMat);
                 foot.position.set(tx, -tubeH / 2 - 0.025, manifoldZ);
-                manifoldGroup.add(foot);
+                group.add(collar, topQd, foot);
             });
 
-            group.add(manifoldGroup);
+            // 16 distribution branches in 1 InstancedMesh
+            const branches = new THREE.InstancedMesh(geos.branch, mats.fitMat, 16);
+            let bi = 0;
+            [-0.12, 0.12].forEach(tx => {
+                for (let s = 0; s < 8; s++) {
+                    const sy = -tubeH / 2 + 0.1 + s * (tubeH / 8);
+                    dummy.position.set(tx, sy, manifoldZ - 0.025);
+                    dummy.rotation.set(Math.PI / 2, 0, 0);
+                    dummy.updateMatrix();
+                    branches.setMatrixAt(bi++, dummy.matrix);
+                }
+            });
+            branches.instanceMatrix.needsUpdate = true;
+            group.add(branches);
         }
 
-        // 6. Bottom Drip Tray & Leak Sensor
-        const dripTray = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, 0.015, d - 0.06), darkMetal);
+        // Bottom Drip Tray & Leak Sensor
+        const dripTray = new THREE.Mesh(geos.dripTray, mats.darkMetal);
         dripTray.position.set(0, -h / 2 + 0.03, 0);
-        group.add(dripTray);
-
-        const leakSensor = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.015, 0.04), new THREE.MeshStandardMaterial({ color: 0x22d3ee }));
+        const leakSensor = new THREE.Mesh(geos.leakSensor, mats.leakMat);
         leakSensor.position.set(0.1, -h / 2 + 0.04, 0.2);
-        group.add(leakSensor);
+        group.add(dripTray, leakSensor);
 
-        // 7. Cable management troughs & rings at rear
+        // Rear cable management troughs & 10 rings (1 InstancedMesh)
         [-w / 2 + 0.03, w / 2 - 0.03].forEach(cx => {
-            const trough = new THREE.Mesh(new THREE.BoxGeometry(0.035, h * 0.7, 0.035), darkMetal);
+            const trough = new THREE.Mesh(geos.trough, mats.darkMetal);
             trough.position.set(cx, 0.1, d / 2 - 0.06);
             group.add(trough);
-
+        });
+        const rings = new THREE.InstancedMesh(geos.ring, mats.darkMetal, 10);
+        let ri = 0;
+        [-w / 2 + 0.03, w / 2 - 0.03].forEach(cx => {
             for (let r = 0; r < 5; r++) {
-                const ring = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.003, 6, 12), darkMetal);
-                ring.rotation.y = Math.PI / 2;
-                ring.position.set(cx, -0.3 + r * 0.2, d / 2 - 0.06);
-                group.add(ring);
+                dummy.position.set(cx, -0.3 + r * 0.2, d / 2 - 0.06);
+                dummy.rotation.set(0, Math.PI / 2, 0);
+                dummy.updateMatrix();
+                rings.setMatrixAt(ri++, dummy.matrix);
             }
         });
+        rings.instanceMatrix.needsUpdate = true;
+        group.add(rings);
 
-        // 8. Brand Logos & Nameplates
-        const nvidiaPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.05), new THREE.MeshBasicMaterial({ map: tex.nvidiaLogo }));
+        // Outward-facing NVIDIA Logo (-Z)
+        const nvidiaPlate = new THREE.Mesh(geos.nvidiaPlate, mats.nvidiaMat);
         nvidiaPlate.position.set(0, h / 2 - 0.035, -d / 2 - 0.006);
+        nvidiaPlate.rotation.y = Math.PI;
         group.add(nvidiaPlate);
 
         // Temperature sensors
         [
-            { pos: [0, h / 2 - 0.08, d / 2 - 0.03], label: 'OUTLET' },
-            { pos: [0, h / 2 - 0.08, -d / 2 + 0.03], label: 'INLET' }
+            [0, h / 2 - 0.08, d / 2 - 0.03],
+            [0, h / 2 - 0.08, -d / 2 + 0.03]
         ].forEach(sp => {
-            const sensor = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.02), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
-            sensor.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
+            const sensor = new THREE.Mesh(geos.sensor, mats.sensorMat);
+            sensor.position.set(sp[0], sp[1], sp[2]);
             group.add(sensor);
         });
 
-        // Optional Cold Plate CFD Visualization
-        if (showColdPlates && isComputeRack) {
-            const cpGroup = new THREE.Group();
-            const gpuMat = new THREE.MeshStandardMaterial({ color: 0x00bfff, emissive: 0x0055bb, emissiveIntensity: 2.0, transparent: true, opacity: 0.85 });
-            const chipMat = new THREE.MeshStandardMaterial({ color: 0xff3b00, emissive: 0xff1100, emissiveIntensity: 4.0 });
-
-            for (let u = 12; u <= 46; u += 4) {
-                const ty = startY + u * uHeight + uHeight * 0.5;
-                [-0.1, 0.1].forEach(gx => {
-                    const cp = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.012, 0.09), gpuMat);
-                    cp.position.set(gx, ty + 0.01, -0.05);
-                    cpGroup.add(cp);
-
-                    const chip = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.008, 0.095), chipMat);
-                    chip.position.set(gx, ty - 0.004, -0.05);
-                    cpGroup.add(chip);
-                });
-            }
-            group.add(cpGroup);
-        }
+        // Expose top-rear TCS manifold connection ports
+        group.userData.ports = {
+            tcsSupply: new THREE.Vector3(-0.12, h / 2 + 0.08, d / 2 - 0.05),
+            tcsReturn: new THREE.Vector3(0.12, h / 2 + 0.08, d / 2 - 0.05)
+        };
 
         return group;
     }

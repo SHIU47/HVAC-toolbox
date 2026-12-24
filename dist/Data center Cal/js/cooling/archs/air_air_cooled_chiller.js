@@ -14,7 +14,7 @@
         id: 'air_cooled_chiller',
         aliases: [],
         loop: 'air',
-        get optionLabel() { return t('arch.air_cooled_chiller.option', null, '💨 氣冷式冰水主機 (Air-Cooled Chiller / 零耗水)'); },
+        get optionLabel() { return t('arch.air_cooled_chiller.option', null, '氣冷式冰水主機 (Air-Cooled Chiller / 零耗水)'); },
         get cardLabel() { return t('arch.air_cooled_chiller.card', null, '氣冷式冰機'); },
         get pillLabel() { return t('arch.air_cooled_chiller.pill', null, '氣冷冰機'); },
         get dashboardLabel() { return t('arch.air_cooled_chiller.dashboard', null, '氣冷式冰水主機 (Air-Cooled Chiller)'); },
@@ -22,6 +22,7 @@
         terminal: 'crah',
         schematic: 'air_plant',
         params: [
+            root.CoolingArchHelpers.chwPumpingParam('fwChwPsIn_'),
             { key: 'chwSupplyC', default: 12.0, min: 7, max: 25, step: 0.5, unit: '°C' },
             { key: 'chwReturnC', default: 18.0, min: 12, max: 35, step: 0.5, unit: '°C' }
         ],
@@ -60,7 +61,9 @@
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
                         chiller_type: 'air_cooled',
-                        cop_curve: curItem.cop_curve || { type: 'fixed' }
+                        cop_curve: curItem.cop_curve || { type: 'fixed' },
+                        t_chws_design: curItem.t_chws_c,
+                        category: curItem.category
                     };
                     return root.ChillerEngine.deratedCapacityKW(spec, ctx.sys?.chwSupplyC || 12.0, undefined, ctx.designCond.designDb)?.derate_factor ?? 1.0;
                 }
@@ -79,7 +82,8 @@
                     return { model, capKw };
                 },
                 calcQty: () => ({ qty: 2, n1: 2 })
-            }
+            },
+            root.CoolingArchHelpers.pumpEquipment('chw_primary_pump', 'Primary CHW Pump 一次冰水泵（冰機定流量）', (sys) => root.CoolingArchHelpers.usesPrimarySecondary(sys))
         ],
 
         stages: [
@@ -166,24 +170,24 @@
                         id: 'mode1',
                         title: t('topo.rdhxM1', null, 'Mode 1 全自然冷卻'),
                         label: t('topo.m1FullFcLabel', { fullThresh, hours: h_free ? ` — 全年 ${h_free}` : '' }, `Mode 1 全自然冷卻 (DB ≤ ${fullThresh}°C)${h_free ? ` — 全年 ${h_free}` : ''}`),
-                        sub: t('topo.fullFcEconomizerCoil', null, `DB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '0 h'} ｜ 100% 走 Economizer 盤管`),
-                        detail: t('topo.fullFcEconomizerCoil', null, `DB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '0 h'} ｜ 100% 走 Economizer 盤管`),
+                        sub: t('topo.fullFcEconomizerCoil', null, `DB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '—'} ｜ 100% 走 Economizer 盤管`),
+                        detail: t('topo.fullFcEconomizerCoil', null, `DB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '—'} ｜ 100% 走 Economizer 盤管`),
                         tone: 'emerald'
                     },
                     {
                         id: 'mode2',
                         title: t('topo.rdhxM2', null, 'Mode 2 部分預冷'),
                         label: t('topo.rdhxM2Label', { fullThresh, mechThresh, hours: h_partial ? ` — 全年 ${h_partial}` : '' }, `Mode 2 部分預冷 (${fullThresh} < DB < ${mechThresh}°C)${h_partial ? ` — 全年 ${h_partial}` : ''}`),
-                        sub: t('topo.fcCoilPrecoolChiller', null, `${fullThresh} < DB < ${mechThresh}°C ｜ 全年 ${h_partial || '0 h'} ｜ FC 盤管預冷 + 冰機接力`),
-                        detail: t('topo.fcCoilPrecoolChiller', null, `${fullThresh} < DB < ${mechThresh}°C ｜ 全年 ${h_partial || '0 h'} ｜ FC 盤管預冷 + 冰機接力`),
+                        sub: t('topo.fcCoilPrecoolChiller', null, `${fullThresh} < DB < ${mechThresh}°C ｜ 全年 ${h_partial || '—'} ｜ FC 盤管預冷 + 冰機接力`),
+                        detail: t('topo.fcCoilPrecoolChiller', null, `${fullThresh} < DB < ${mechThresh}°C ｜ 全年 ${h_partial || '—'} ｜ FC 盤管預冷 + 冰機接力`),
                         tone: 'amber'
                     },
                     {
                         id: 'mode3',
                         title: t('topo.rdhxM3', null, 'Mode 3 全機械製冷'),
                         label: t('topo.rdhxM3Label', { mechThresh, hours: h_mech ? ` — 全年 ${h_mech}` : '' }, `Mode 3 全機械製冷 (DB ≥ ${mechThresh}°C)${h_mech ? ` — 全年 ${h_mech}` : ''}`),
-                        sub: t('topo.airCompressionCooling', null, `DB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '0 h'} ｜ 氣冷壓縮製冷`),
-                        detail: t('topo.airCompressionCooling', null, `DB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '0 h'} ｜ 氣冷壓縮製冷`),
+                        sub: t('topo.airCompressionCooling', null, `DB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '—'} ｜ 氣冷壓縮製冷`),
+                        detail: t('topo.airCompressionCooling', null, `DB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '—'} ｜ 氣冷壓縮製冷`),
                         tone: 'indigo'
                     }
                 ],
@@ -203,7 +207,7 @@
                         title: t('topo.fcCoilTitle', null, 'Free-Cooling 盤管 (串聯預冷)'),
                         lines: [
                             t('topo.fcCoilFull', { thresh: fullThresh }, `全自然冷卻 DB ≤ ${fullThresh}°C`),
-                            t('topo.fcCoilPartial', { thresh: mechThresh }, `部分預冷 DB < ${mechThresh}°C${(h_free || h_partial) ? ` — 全年 ${h_free || '0 h'}/${h_partial || '0 h'}` : ''}`),
+                            t('topo.fcCoilPartial', { thresh: mechThresh }, `部分預冷 DB < ${mechThresh}°C${(h_free || h_partial) ? ` — 全年 ${h_free || '—'}/${h_partial || '—'}` : ''}`),
                             t('topo.fcCoilDirect', null, '室外低溫乾球直接預冷冰水回水'),
                             t('topo.fcCoilSeries', null, '串聯於蒸發器前段，節省壓縮機功耗')
                         ]

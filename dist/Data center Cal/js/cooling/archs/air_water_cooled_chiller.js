@@ -14,7 +14,7 @@
         id: 'water_cooled_chiller',
         aliases: ['water_cooled_chiller_tower'],
         loop: 'air',
-        get optionLabel() { return t('arch.water_cooled_chiller.option', null, '💧 水冷式冰水主機 + 濕式冷卻塔 (Water-Cooled Chiller)'); },
+        get optionLabel() { return t('arch.water_cooled_chiller.option', null, '水冷式冰水主機 + 濕式冷卻塔 (Water-Cooled Chiller)'); },
         get cardLabel() { return t('arch.water_cooled_chiller.card', null, '水冷式冰機'); },
         get pillLabel() { return t('arch.water_cooled_chiller.pill', null, '水冷冰機'); },
         get dashboardLabel() { return t('arch.water_cooled_chiller.dashboard', null, '水冷式冰水主機 (Water-Cooled Chiller)'); },
@@ -22,6 +22,7 @@
         terminal: 'crah',
         schematic: 'air_plant',
         params: [
+            root.CoolingArchHelpers.chwPumpingParam('fwChwPsIn_'),
             { key: 'chwSupplyC', default: 12.0, min: 7, max: 25, step: 0.5, unit: '°C' },
             { key: 'chwReturnC', default: 18.0, min: 12, max: 35, step: 0.5, unit: '°C' }
         ],
@@ -63,7 +64,9 @@
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
                         chiller_type: 'water_cooled',
-                        cop_curve: curItem.cop_curve || { type: 'fixed' }
+                        cop_curve: curItem.cop_curve || { type: 'fixed' },
+                        t_chws_design: curItem.t_chws_c,
+                        category: curItem.category
                     };
                     return root.ChillerEngine.deratedCapacityKW(spec, ctx.sys?.chwSupplyC || 12.0, T_cewt, ctx.designCond.designDb)?.derate_factor ?? 1.0;
                 }
@@ -85,7 +88,7 @@
                 },
                 derate: (curItem, ctx) => {
                     if (typeof root.CoolingTowerEngine === 'undefined') return 1.0;
-                    const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw };
+                    const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw, rated_wb_c: curItem.wet_bulb_design_c };
                     return root.CoolingTowerEngine.deratedCapacityKW(spec, ctx.designCond.designWb)?.derate_factor ?? 1.0;
                 }
             },
@@ -120,7 +123,8 @@
                     return { model, capKw };
                 },
                 calcQty: () => ({ qty: 2, n1: 2 })
-            }
+            },
+            root.CoolingArchHelpers.pumpEquipment('chw_primary_pump', 'Primary CHW Pump 一次冰水泵（冰機定流量）', (sys) => root.CoolingArchHelpers.usesPrimarySecondary(sys))
         ],
 
         stages: [
@@ -133,7 +137,7 @@
             const db_c = (typeof w === 'object' && w?.db !== undefined) ? w.db : 35.0;
             const chwSupplyC = sys?.chwSupplyC ?? 12.0;
             const chwReturnC = sys?.chwReturnC ?? 18.0;
-            const hxApproach = (typeof root.A === 'function') ? root.A('hx_approach_c') : 1.5;
+            const hxApproach = sys?.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);   // V12 E8：原 hx_approach_c 1.5，合併為一般設計 PHE approach
             const towerApproach = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
             const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
             const tAvail = Number((wb_c + towerApproach + hxApproach).toFixed(1));
@@ -167,7 +171,7 @@
                 isFallbackCop = true;
             }
 
-            const cdwDt = (typeof root.A === 'function') ? root.A('cdw_dt_design_c') : 5.0;
+            const cdwDt = (typeof root.A === 'function') ? root.A('cw_loop_delta_t_c') : 10.0;   // V12 E8：原 cdw_dt_design_c 5 與 cw_loop_delta_t_c 5.5 合併
             const m_cp_cw = (Math.max(1, Q_air) * (1 + 1 / chillerCop)) / cdwDt;
             const condOut = Number((Q_mech > 0 ? (tCewt + (Q_mech + pComp) / m_cp_cw) : tCewt).toFixed(1));
 
@@ -195,7 +199,7 @@
             const chwPre = op?.temps?.chwPre ?? chwSup;
             const designWb = design?.designWb ?? 28.0;
             const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
-            const hxApp = (typeof root.A === 'function') ? root.A('hx_approach_c') : 1.5;
+            const hxApp = sys?.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);
             const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
             const tCw = op?.temps?.condIn ?? Number(Math.max(minCewt, designWb + towerApp).toFixed(1));
             const tCwOut = op?.temps?.condOut ?? Number((tCw + 5.0).toFixed(1));
@@ -221,24 +225,24 @@
                         id: 'mode1',
                         title: t('topo.waterChillerM1', null, 'Mode 1 全板換自然冷卻'),
                         label: t('topo.waterChillerM1Label', { fullThresh, hours: h_free ? ` — 全年 ${h_free}` : '' }, `Mode 1 全板換自然冷卻 (WB ≤ ${fullThresh}°C)${h_free ? ` — 全年 ${h_free}` : ''}`),
-                        sub: t('topo.waterChillerM1Sub', { fullThresh, hours: h_free || '0 h' }, `WB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '0 h'} ｜ 100% 水側省能器 (WSE)`),
-                        detail: t('topo.waterChillerM1Sub', { fullThresh, hours: h_free || '0 h' }, `WB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '0 h'} ｜ 100% 水側省能器 (WSE)`),
+                        sub: t('topo.waterChillerM1Sub', { fullThresh, hours: h_free || '—' }, `WB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '—'} ｜ 100% 水側省能器 (WSE)`),
+                        detail: t('topo.waterChillerM1Sub', { fullThresh, hours: h_free || '—' }, `WB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '—'} ｜ 100% 水側省能器 (WSE)`),
                         tone: 'emerald'
                     },
                     {
                         id: 'mode2',
                         title: t('topo.waterChillerM2', null, 'Mode 2 部分板換預冷'),
                         label: t('topo.waterChillerM2Label', { fullThresh, mechThresh, hours: h_partial ? ` — 全年 ${h_partial}` : '' }, `Mode 2 部分板換預冷 (${fullThresh} < WB < ${mechThresh}°C)${h_partial ? ` — 全年 ${h_partial}` : ''}`),
-                        sub: t('topo.waterChillerM2Sub', { fullThresh, mechThresh, hours: h_partial || '0 h' }, `${fullThresh} < WB < ${mechThresh}°C ｜ 全年 ${h_partial || '0 h'} ｜ WSE 預冷 + 冰機修整`),
-                        detail: t('topo.waterChillerM2Sub', { fullThresh, mechThresh, hours: h_partial || '0 h' }, `${fullThresh} < WB < ${mechThresh}°C ｜ 全年 ${h_partial || '0 h'} ｜ WSE 預冷 + 冰機修整`),
+                        sub: t('topo.waterChillerM2Sub', { fullThresh, mechThresh, hours: h_partial || '—' }, `${fullThresh} < WB < ${mechThresh}°C ｜ 全年 ${h_partial || '—'} ｜ WSE 預冷 + 冰機修整`),
+                        detail: t('topo.waterChillerM2Sub', { fullThresh, mechThresh, hours: h_partial || '—' }, `${fullThresh} < WB < ${mechThresh}°C ｜ 全年 ${h_partial || '—'} ｜ WSE 預冷 + 冰機修整`),
                         tone: 'amber'
                     },
                     {
                         id: 'mode3',
                         title: t('topo.waterChillerM3', null, 'Mode 3 全機械製冷'),
                         label: t('topo.waterChillerM3Label', { mechThresh, hours: h_mech ? ` — 全年 ${h_mech}` : '' }, `Mode 3 全機械製冷 (WB ≥ ${mechThresh}°C)${h_mech ? ` — 全年 ${h_mech}` : ''}`),
-                        sub: t('topo.waterChillerM3Sub', { mechThresh, hours: h_mech || '0 h' }, `WB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '0 h'} ｜ 全額冰機壓縮製冷`),
-                        detail: t('topo.waterChillerM3Sub', { mechThresh, hours: h_mech || '0 h' }, `WB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '0 h'} ｜ 全額冰機壓縮製冷`),
+                        sub: t('topo.waterChillerM3Sub', { mechThresh, hours: h_mech || '—' }, `WB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '—'} ｜ 全額冰機壓縮製冷`),
+                        detail: t('topo.waterChillerM3Sub', { mechThresh, hours: h_mech || '—' }, `WB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '—'} ｜ 全額冰機壓縮製冷`),
                         tone: 'blue'
                     }
                 ],
@@ -384,7 +388,7 @@
 
             // P1-3: Evaporative water consumption includes both building load and compressor power
             const evapFactor = ctx.evapFactor ?? ((typeof root.A === 'function') ? root.A('ct_evap_m3h_per_kw') : 0.00124);
-            const cycles = ctx.cycles ?? (sys.cyclesOfConcentration || 5);
+            const cycles = ctx.cycles ?? (sys.cyclesOfConcentration || ((typeof A === 'function') ? A('ct_cycles') : 5));
             const fwHeatRejKw = Q_kw + compressorKw;
             const evap = fwHeatRejKw * evapFactor;
             const bd = evap / Math.max(1, cycles - 1);

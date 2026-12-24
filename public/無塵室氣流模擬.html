@@ -12,6 +12,9 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/tween.js/18.6.4/tween.umd.js"></script>
+    <script src="./cleanroom-sim/cr3d_models.js"></script>
+    <script src="./cleanroom-sim/cr_presets.js"></script>
+    <script src="./cleanroom-sim/cr_flow.js"></script>
 
     <script>
         tailwind.config = {
@@ -124,67 +127,43 @@
             </button>
         </div>
         <div class="p-6 overflow-y-auto space-y-4 flex-1">
-            <!-- Preset 1 -->
-            <div class="p-4 rounded-xl border border-blue-100 bg-blue-50/40 hover:bg-blue-50 hover:border-blue-300 transition cursor-pointer flex justify-between items-center group" onclick="App.loadPreset('semiconductor')">
+            <div class="flex items-center gap-2 text-[11px] font-extrabold text-slate-500 uppercase tracking-widest"><i class="ph-fill ph-seal-check text-sky-600 text-base"></i> 顧問設計範本 · 含完整機台 / DCC 冰水配管 / 熱羽流</div>
+            <div class="p-4 rounded-xl border border-sky-200 bg-gradient-to-r from-sky-50 to-white hover:border-sky-400 hover:shadow-md transition cursor-pointer flex justify-between items-center group" onclick="App.loadPreset('fab5')">
                 <div class="space-y-1">
                     <div class="flex items-center gap-2">
-                        <span class="font-bold text-slate-800 text-sm">12吋半導體晶圓廠 (300mm Fab)</span>
-                        <span class="bg-blue-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full">ISO 4 / Class 10</span>
+                        <span class="font-bold text-slate-800 text-sm">12 吋晶圓廠 · 三 Bay 製程區</span>
+                        <span class="bg-sky-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full">ISO 5 / Class 100</span>
                     </div>
-                    <p class="text-xs text-slate-500 leading-relaxed">40m×30m 空間，天花板 80% FFU 高覆蓋率垂直單向流，配置下夾層 DCC、雙側回風井、高熱排製程微影/蝕刻設備。</p>
-                    <div class="flex gap-3 text-[11px] font-mono text-slate-500 pt-1">
-                        <span>FFU: 0.45 m/s</span> | <span>ACH: ~360</span> | <span>冷卻: 下夾層 DCC</span>
-                    </div>
+                    <p class="text-xs text-slate-500 leading-relaxed">42m×30m，黃光 / 蝕刻·CVD / 爐管·濕製程三個 Bay，走道+機台區 FFU 全佈、維修走廊 25%；OHT 天車、下夾層乾式真空泵與 Scrubber、雙側 DCC + CHW 主幹管。</p>
+                    <div class="flex gap-3 text-[11px] font-mono text-slate-500 pt-1"><span>FFU: 0.45 m/s</span> | <span>ACH: ~300</span> | <span>DCC: ~1,500 kW</span></div>
                 </div>
-                <button class="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold group-hover:bg-blue-700 transition flex items-center gap-1 shrink-0 ml-4">
+                <button class="px-3.5 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-bold group-hover:bg-sky-700 transition flex items-center gap-1 shrink-0 ml-4">
                     載入 <i class="ph-bold ph-arrow-right"></i>
                 </button>
             </div>
-            <!-- Preset 2 -->
-            <div class="p-4 rounded-xl border border-indigo-100 bg-indigo-50/40 hover:bg-indigo-50 hover:border-indigo-300 transition cursor-pointer flex justify-between items-center group" onclick="App.loadPreset('display')">
+            <div class="p-4 rounded-xl border border-violet-200 bg-gradient-to-r from-violet-50 to-white hover:border-violet-400 hover:shadow-md transition cursor-pointer flex justify-between items-center group" onclick="App.loadPreset('test6')">
                 <div class="space-y-1">
                     <div class="flex items-center gap-2">
-                        <span class="font-bold text-slate-800 text-sm">面板顯示器無塵室 (TFT-LCD / OLED)</span>
-                        <span class="bg-indigo-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full">ISO 6 / Class 1,000</span>
+                        <span class="font-bold text-slate-800 text-sm">封裝測試廠 · ATE 測試 + 封裝</span>
+                        <span class="bg-violet-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full">ISO 6 / Class 1,000</span>
                     </div>
-                    <p class="text-xs text-slate-500 leading-relaxed">50m×35m 大跨距高挑空無塵室 (5.0m)，50% 覆蓋率，長條陣列式塗布機台與搬運天車 (OHT) 淨空預留。</p>
-                    <div class="flex gap-3 text-[11px] font-mono text-slate-500 pt-1">
-                        <span>FFU: 0.38 m/s</span> | <span>ACH: ~120</span> | <span>冷卻: 大容量 DCC</span>
-                    </div>
+                    <p class="text-xs text-slate-500 leading-relaxed">36m×24m，西側 16 台 ATE 測試機 + 預燒爐（PCW 水冷為主），東側打線 / 封膠 / 包裝 / 防潮櫃。實體地坪、側牆低位回風（兩側 + 中央回風夾道），DCC 位於夾道頂部天花靜壓層內。</p>
+                    <div class="flex gap-3 text-[11px] font-mono text-slate-500 pt-1"><span>FFU: 0.45 m/s</span> | <span>ACH: ~160</span> | <span>FFU 覆蓋 ~36%</span></div>
                 </div>
-                <button class="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold group-hover:bg-indigo-700 transition flex items-center gap-1 shrink-0 ml-4">
+                <button class="px-3.5 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-bold group-hover:bg-violet-700 transition flex items-center gap-1 shrink-0 ml-4">
                     載入 <i class="ph-bold ph-arrow-right"></i>
                 </button>
             </div>
-            <!-- Preset 3 -->
-            <div class="p-4 rounded-xl border border-emerald-100 bg-emerald-50/40 hover:bg-emerald-50 hover:border-emerald-300 transition cursor-pointer flex justify-between items-center group" onclick="App.loadPreset('pharma')">
+            <div class="p-4 rounded-xl border border-teal-200 bg-gradient-to-r from-teal-50 to-white hover:border-teal-400 hover:shadow-md transition cursor-pointer flex justify-between items-center group" onclick="App.loadPreset('smt7')">
                 <div class="space-y-1">
                     <div class="flex items-center gap-2">
-                        <span class="font-bold text-slate-800 text-sm">生技製藥 PIC/S GMP 潔淨室</span>
-                        <span class="bg-emerald-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full">Grade B/C</span>
+                        <span class="font-bold text-slate-800 text-sm">SMT 電子組裝廠 · 3 條產線</span>
+                        <span class="bg-teal-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full">ISO 7 / Class 10,000</span>
                     </div>
-                    <p class="text-xs text-slate-500 leading-relaxed">24m×18m 無高架地板實體環氧樹脂地坪，側壁低位回風柱，MAU 新風階梯正壓 (+30 Pa) 防交叉污染設計。</p>
-                    <div class="flex gap-3 text-[11px] font-mono text-slate-500 pt-1">
-                        <span>FFU: 0.40 m/s</span> | <span>ACH: ~65</span> | <span>正壓: +30 Pa</span>
-                    </div>
+                    <p class="text-xs text-slate-500 leading-relaxed">40m×24m，3 條 SMT 線（印刷 / SPI / 置件 ×3 / 10 溫區迴焊 / AOI），迴焊爐排氣罩、ESD 組裝工作站。實體地坪、兩側夾道低位回風，DCC 位於夾道頂部天花靜壓層內。</p>
+                    <div class="flex gap-3 text-[11px] font-mono text-slate-500 pt-1"><span>FFU: 0.45 m/s</span> | <span>ACH: ~90</span> | <span>FFU 覆蓋 ~18%</span></div>
                 </div>
-                <button class="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold group-hover:bg-emerald-700 transition flex items-center gap-1 shrink-0 ml-4">
-                    載入 <i class="ph-bold ph-arrow-right"></i>
-                </button>
-            </div>
-            <!-- Preset 4 -->
-            <div class="p-4 rounded-xl border border-amber-100 bg-amber-50/40 hover:bg-amber-50 hover:border-amber-300 transition cursor-pointer flex justify-between items-center group" onclick="App.loadPreset('optics')">
-                <div class="space-y-1">
-                    <div class="flex items-center gap-2">
-                        <span class="font-bold text-slate-800 text-sm">光學鏡頭精密組裝室</span>
-                        <span class="bg-amber-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full">ISO 7 / Class 10,000</span>
-                    </div>
-                    <p class="text-xs text-slate-500 leading-relaxed">30m×20m 亂流/混合流潔淨室，25% 經濟型 FFU 覆蓋率，著重人員操作桌與局部百級工作站防護。</p>
-                    <div class="flex gap-3 text-[11px] font-mono text-slate-500 pt-1">
-                        <span>FFU: 0.35 m/s</span> | <span>ACH: ~30</span> | <span>經濟型低阻抗</span>
-                    </div>
-                </div>
-                <button class="px-3.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-bold group-hover:bg-amber-700 transition flex items-center gap-1 shrink-0 ml-4">
+                <button class="px-3.5 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-bold group-hover:bg-teal-700 transition flex items-center gap-1 shrink-0 ml-4">
                     載入 <i class="ph-bold ph-arrow-right"></i>
                 </button>
             </div>
@@ -506,7 +485,7 @@
                             </div>
                             <div class="grid grid-cols-2 gap-2">
                                 <div>
-                                    <label class="input-label" style="color:#dc2626">發熱強度(%)</label>
+                                    <label class="input-label" style="color:#dc2626" title="100% = 機台佔地 5 kW/m² 散入室內空氣之顯熱">發熱強度(%) · 100%=5 kW/m²</label>
                                     <input type="number" id="mach_heat" class="input-field" value="0" min="0" max="100" onchange="CAD.updateSel()" style="border-color:#fca5a5;font-weight:bold;">
                                 </div>
                                 <div>
@@ -526,6 +505,7 @@
                             <select id="sel_dcc_layer" class="select-field border-cyan-200 text-cyan-800 font-bold" onchange="CAD.updateSel()">
                                 <option value="subfab">下夾層 (Sub-Fab 側)</option>
                                 <option value="plenum">上夾層 (Plenum 側)</option>
+                                <option value="chase">側牆回風夾道 (Chase 內)</option>
                             </select>
                             <div class="text-[10px] text-cyan-600 mt-1">影響 3D 氣流吸附冷卻判定</div>
                         </div>
@@ -731,6 +711,14 @@
                         </div>
                     </div>
 
+                    <div class="pl-5">
+                        <label class="input-label text-slate-700 text-xs">回風方式 (Return Path)</label>
+                        <select id="ret_mode" class="select-field text-xs font-bold" onchange="App.setReturnMode(this.value)">
+                            <option value="raised">高架地板 + 下夾層回風（ISO 5 以下等級）</option>
+                            <option value="sidewall">實體地坪 + 側牆低位回風（ISO 6–8）</option>
+                        </select>
+                    </div>
+
                     <div class="relative pl-5">
                          <div class="layer-indicator bg-amber-400"></div>
                         <label class="input-label text-amber-600 text-xs">高架地板 (Raised Floor)</label>
@@ -813,6 +801,14 @@
                         <button onclick="Sim3D.setViewMode('slice')" id="btn_mode_slice" class="py-1.5 rounded-lg bg-white/10 text-slate-300 text-xs border border-white/10 hover:bg-white/20 transition">中央切片</button>
                         <button onclick="Sim3D.setViewMode('thermal')" id="btn_mode_thermal" class="py-1.5 rounded-lg bg-white/10 text-slate-300 text-xs border border-white/10 hover:bg-white/20 transition">溫度場</button>
                     </div>
+                    <div class="grid grid-cols-3 gap-x-2 gap-y-0.5 mt-1.5 text-[10px] text-slate-400">
+                        <span><i class="inline-block w-2 h-2 rounded-full mr-1" style="background:#8cccff"></i>室內送風</span>
+                        <span><i class="inline-block w-2 h-2 rounded-full mr-1" style="background:#7380f2"></i>回風</span>
+                        <span><i class="inline-block w-2 h-2 rounded-full mr-1" style="background:#0dd9ff"></i>DCC 冷卻後</span>
+                        <span><i class="inline-block w-2 h-2 rounded-full mr-1" style="background:#ff8c00"></i>MAU 新風</span>
+                        <span><i class="inline-block w-2 h-2 rounded-full mr-1" style="background:#1af259"></i>排氣捕集區</span>
+                        <span><i class="inline-block w-2 h-2 rounded-full mr-1" style="background:#ff6a1a"></i>機台熱羽流</span>
+                    </div>
                 </div>
 
                 <!-- 檢驗工具：煙霧筆 & 黃光室切換 -->
@@ -824,6 +820,9 @@
                         </button>
                         <button onclick="Sim3D.toggleYellowRoom()" id="btn_yellow" class="py-2 rounded-lg bg-white/10 hover:bg-amber-400/20 text-slate-300 hover:text-amber-400 text-xs font-bold border border-white/10 transition flex items-center justify-center gap-1.5">
                             <i class="ph-bold ph-sun text-base"></i> <span>黃光室模式</span>
+                        </button>
+                        <button onclick="Sim3D.togglePlumes()" id="btn_plume" class="col-span-2 py-2 rounded-lg bg-orange-500/30 hover:bg-orange-500/20 text-slate-300 hover:text-orange-300 text-xs font-bold border border-white/10 transition flex items-center justify-center gap-1.5">
+                            <i class="ph-bold ph-fire text-base"></i> <span>機台熱羽流 (局部 Ri)</span>
                         </button>
                     </div>
                 </div>
@@ -898,8 +897,11 @@
                     </div>
                     <div class="flex justify-between items-center text-xs"><span class="text-blue-400">Plenum (上夾層)</span><span class="font-mono font-bold" id="eng_p_plenum">+0 Pa</span></div>
                     <div class="flex justify-between items-center text-xs"><span class="text-emerald-400 font-bold">Cleanroom (無塵室)</span><span class="font-mono font-bold text-emerald-400" id="eng_p_room">+15 Pa</span></div>
-                    <div class="flex justify-between items-center text-xs"><span class="text-amber-400">Sub-Fab (下夾層)</span><span class="font-mono font-bold" id="eng_p_sub">0 Pa</span></div>
+                    <div class="flex justify-between items-center text-xs"><span class="text-amber-400" id="lbl_p_sub">Sub-Fab (下夾層)</span><span class="font-mono font-bold" id="eng_p_sub">0 Pa</span></div>
                     <div class="flex justify-between items-center text-xs"><span class="text-slate-400">Shaft (回風豎井)</span><span class="font-mono font-bold" id="eng_p_shaft">0 Pa</span></div>
+                    <div class="flex justify-between items-center text-xs pt-1 border-t border-slate-200/40"><span class="text-sky-300">FFU 所需靜壓</span><span class="font-mono font-bold text-sky-300" id="eng_ffu_tsp">— Pa</span></div>
+                    <div class="text-[9px] text-slate-500 font-mono" id="eng_dp_detail">—</div>
+                    <div class="text-[9px] text-slate-500">FFU 系統：回風路徑為負壓側，由 FFU 風扇補足；室壓以 MAU−EXH 溢流維持</div>
                 </div>
 
                 <!-- Richardson Number -->
@@ -910,7 +912,7 @@
                         <span class="font-mono font-bold text-blue-400" id="eng_ri">0.00</span>
                     </div>
                     <div class="flex justify-between items-center text-xs">
-                        <span class="text-slate-400">等效溫差 ΔT</span>
+                        <span class="text-slate-400" title="ΔT = Q / (ṁ·cp)，循環風量熱平衡">循環風溫升 ΔT</span>
                         <span class="font-mono text-orange-400 font-bold" id="eng_delta_t">— °C</span>
                     </div>
                     <div class="flex justify-between items-center text-xs">
@@ -938,11 +940,11 @@
                 <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-1">
                     <div class="text-[10px] text-slate-400 font-bold uppercase tracking-wider border-b border-slate-200/40 pb-1">熱負荷 vs DCC 冷卻能力</div>
                     <div class="flex justify-between items-center text-xs">
-                        <span class="text-red-400">機台總發熱</span>
+                        <span class="text-red-400">室內顯熱 機台+FFU</span>
                         <span class="font-mono font-bold text-red-400" id="eng_mach_kw">— kW</span>
                     </div>
                     <div class="flex justify-between items-center text-xs">
-                        <span class="text-cyan-400">DCC 冷卻總量</span>
+                        <span class="text-cyan-400" title="回風 ≤26°C 進盤管、送風 23°C、冰水 14°C；ε-NTU 依面速修正">DCC 能力</span>
                         <span class="font-mono font-bold text-cyan-400" id="eng_dcc_kw">— kW</span>
                     </div>
                     <div class="w-full bg-slate-700 rounded-full h-1.5 mt-1">
@@ -1029,7 +1031,7 @@ const App = {
     ui: { activeTab: 't1', activeLayer: 'ceiling' },
     
     init: () => { 
-        if(App.data.objs.length === 0) App.loadPreset('semiconductor'); 
+        if(App.data.objs.length === 0) App.loadPreset('fab5'); 
         CAD.init(); Section.init(); 
     },
     
@@ -1037,6 +1039,30 @@ const App = {
     closeModal: (id) => document.getElementById(id).classList.add('hidden'),
 
     confirmReset: () => { if(confirm('確定重置專案 (將載入半導體預設配置)？')) { localStorage.removeItem('fab_designer_save'); location.reload(); } },
+    // 回風方式：raised = 高架地板 + 下夾層回風；sidewall = 實體地坪 + 側牆低位回風夾道 (ISO 6–8 非單向流)
+    isSide: () => App.data.returnMode === 'sidewall',
+    readHeights: (H) => {
+        const num = (id, d) => { const v = parseInt(document.getElementById(id).value); return isNaN(v) || v <= 0 ? d : v; };
+        H.u = num('h_upper', 2500); H.r = num('h_room', 4000);
+        if (App.isSide()) { H.f = 0; H.s = 0; } else { H.f = num('h_rf', 800); H.s = num('h_sub', 3500); }
+    },
+    syncReturnUI: () => {
+        const side = App.isSide();
+        const sel = document.getElementById('ret_mode'); if (sel) sel.value = side ? 'sidewall' : 'raised';
+        ['h_rf', 'h_sub'].forEach(id => { const el = document.getElementById(id); if (!el) return; el.disabled = side; el.closest('.relative').style.opacity = side ? 0.35 : 1; });
+        const lb = document.getElementById('lbl_p_sub'); if (lb) lb.innerText = side ? '回風夾道 (Chase)' : 'Sub-Fab (下夾層)';
+        const rs = document.querySelector('input[oninput^="Sim3D.updateParams"]'); if (rs) rs.closest('div').style.display = side ? 'none' : '';   // 無高架地板時不顯示開孔率
+    },
+    setReturnMode: (mode) => {
+        App.data.returnMode = mode;
+        if (mode === 'sidewall') { document.getElementById('h_rf').value = 0; document.getElementById('h_sub').value = 0; App.data.objs.forEach(o => { if (o.type === 'dcc' && o.dccLoc === 'subfab') o.dccLoc = 'chase'; }); }
+        else {
+            if (!(parseInt(document.getElementById('h_rf').value) > 0)) document.getElementById('h_rf').value = 800;
+            if (!(parseInt(document.getElementById('h_sub').value) > 0)) document.getElementById('h_sub').value = 3500;
+            App.data.objs.forEach(o => { if (o.type === 'dcc' && o.dccLoc === 'chase') o.dccLoc = 'subfab'; });
+        }
+        App.readHeights(App.data.heights); App.syncReturnUI(); CAD.pushHistory(); Section.render(); Sim3D.recalcPhysics();
+    },
     confirmClear: () => { if(confirm('清除所有物件？')) { CAD.pushHistory(); App.data.objs=[]; CAD.draw(); CAD.updateList(); } },
     
     toast: (msg, type = 'success') => {
@@ -1076,6 +1102,7 @@ const App = {
                     document.getElementById('h_room').value = App.data.heights.r;
                     document.getElementById('h_rf').value = App.data.heights.f;
                     document.getElementById('h_sub').value = App.data.heights.s;
+                    App.syncReturnUI();
                     CAD.pushHistory();
                     CAD.updateList(); CAD.draw();
                     App.toast('成功匯入專案檔案！');
@@ -1091,104 +1118,22 @@ const App = {
     },
 
     loadPreset: (type) => {
+        if (!window.CR_PRESETS || !CR_PRESETS.has(type)) return;
         App.data.objs = [];
-        let id = Date.now();
-
-        if (type === 'semiconductor') {
-            // 12吋晶圓廠 (300mm Fab): 40m x 30m, 80% FFU 滿佈, 兩側實體回風井, 下夾層進風口貼附式大容量 DCC
-            App.data.w = 40000; App.data.d = 30000;
-            App.data.heights = { u: 2500, r: 4000, f: 800, s: 3500 };
-            document.getElementById('room_w').value = 40; document.getElementById('room_d').value = 30;
-            document.getElementById('ffu_cov').value = 75;
-            document.getElementById('ffu_vel').value = 0.45;
-
-            // 回風井本體 (外側壁 x = -18500 與 +18500, 寬 2000, 深 24000)
-            App.data.objs.push({id: id++, type: 'shaft', layer: 'subfab', x: -18500, y: 0, w: 2000, d: 24000, col: '#64748b'});
-            App.data.objs.push({id: id++, type: 'shaft', layer: 'subfab', x: 18500, y: 0, w: 2000, d: 24000, col: '#64748b'});
-            // 製程機台 (附排氣與熱源)
-            App.data.objs.push({id: id++, type: 'mach', layer: 'room', x: -7000, y: 0, w: 5000, d: 14000, h: 3200, col: '#22c55e', heat: 85, heatPos: 'rear'});
-            App.data.objs.push({id: id++, type: 'mach', layer: 'room', x: 7000, y: 0, w: 5000, d: 14000, h: 2800, col: '#22c55e', heat: 65, heatPos: 'center'});
-            // DCC 乾盤管：精確貼裝在回風井進風面 (x = -17000 與 +17000，緊貼軸心無縫隙)
-            App.data.objs.push({id: id++, type: 'dcc', layer: 'subfab', x: -17000, y: 0, w: 1000, d: 24000, h: 2600, col: '#06b6d4', dccLoc: 'subfab'});
-            App.data.objs.push({id: id++, type: 'dcc', layer: 'subfab', x: 17000, y: 0, w: 1000, d: 24000, h: 2600, col: '#06b6d4', dccLoc: 'subfab'});
-            
-            App.ui.activeLayer = 'ceiling'; CAD.autoLayoutFFU(true);
-            App.data.cut = { p1: {x: -20000, y: 0}, p2: {x: 20000, y: 0} };
-            App.data.objs.push({id: id++, type: 'mau', layer: 'ceiling', x: 0, y: -12500, w: 28000, d: 1800, col: '#f97316', label: 'MAU', h:0, dccLoc:null, mauCMH:12000, outletW:600, outletD:600, outletDir:'down', spacingMode:'auto', spacing:2000, ductH:800, ductType:'main', hasOutlets: false});
-            App.data.objs.push({id: id++, type: 'exhaust', layer: 'subfab', x: 0, y: 12500, w: 28000, d: 1800, col: '#10b981', label: 'EXH', h:0, dccLoc:null, exhCMH:10000, inletW:600, inletD:600, inletDir:'up', spacingMode:'auto', spacing:2000, ductH:800, ductType:'main', hasOutlets: false});
-        }
-        else if (type === 'display') {
-            // 面板廠 (TFT-LCD): 50m x 35m, 挑高 5m, 50% 覆蓋
-            App.data.w = 50000; App.data.d = 35000;
-            App.data.heights = { u: 3000, r: 5000, f: 1000, s: 4000 };
-            document.getElementById('room_w').value = 50; document.getElementById('room_d').value = 35;
-            document.getElementById('ffu_cov').value = 50;
-            document.getElementById('ffu_vel').value = 0.38;
-
-            App.data.objs.push({id: id++, type: 'shaft', layer: 'subfab', x: -23000, y: 0, w: 2500, d: 30000, col: '#64748b'});
-            App.data.objs.push({id: id++, type: 'shaft', layer: 'subfab', x: 23000, y: 0, w: 2500, d: 30000, col: '#64748b'});
-            App.data.objs.push({id: id++, type: 'mach', layer: 'room', x: 0, y: -5000, w: 32000, d: 4000, h: 3000, col: '#22c55e', heat: 50, heatPos: 'whole'});
-            App.data.objs.push({id: id++, type: 'mach', layer: 'room', x: 0, y: 5000, w: 32000, d: 4000, h: 3000, col: '#22c55e', heat: 40, heatPos: 'whole'});
-            // DCC 乾盤管精確貼附回風井內側邊 (shaft x=-23000, w=2500 -> 內側邊 x=-21750, dcc w=1200 -> dcc中心 x=-21150)
-            App.data.objs.push({id: id++, type: 'dcc', layer: 'subfab', x: -21150, y: 0, w: 1200, d: 30000, h: 3000, col: '#06b6d4', dccLoc: 'subfab'});
-            App.data.objs.push({id: id++, type: 'dcc', layer: 'subfab', x: 21150, y: 0, w: 1200, d: 30000, h: 3000, col: '#06b6d4', dccLoc: 'subfab'});
-
-            App.ui.activeLayer = 'ceiling'; CAD.autoLayoutFFU(true);
-            App.data.cut = { p1: {x: -25000, y: 0}, p2: {x: 25000, y: 0} };
-            App.data.objs.push({id: id++, type: 'mau', layer: 'ceiling', x: 0, y: -15000, w: 35000, d: 2000, col: '#f97316', mauCMH:18000, outletW:600, outletD:600, outletDir:'down', spacingMode:'auto', spacing:2500, ductH:900, ductType:'main', hasOutlets: false});
-            App.data.objs.push({id: id++, type: 'exhaust', layer: 'subfab', x: 0, y: 15000, w: 35000, d: 2000, col: '#10b981', exhCMH:15000, inletW:600, inletD:600, inletDir:'up', spacingMode:'auto', spacing:2500, ductH:900, ductType:'main', hasOutlets: false});
-        }
-        else if (type === 'pharma') {
-            // PIC/S GMP 潔淨室: 24m x 18m, 挑高 3.2m, 無高架地板
-            App.data.w = 24000; App.data.d = 18000;
-            App.data.heights = { u: 2000, r: 3200, f: 100, s: 1500 };
-            document.getElementById('room_w').value = 24; document.getElementById('room_d').value = 18;
-            document.getElementById('ffu_cov').value = 45;
-            document.getElementById('ffu_vel').value = 0.40;
-
-            App.data.objs.push({id: id++, type: 'shaft', layer: 'subfab', x: -11000, y: 0, w: 1200, d: 14000, col: '#64748b'});
-            App.data.objs.push({id: id++, type: 'shaft', layer: 'subfab', x: 11000, y: 0, w: 1200, d: 14000, col: '#64748b'});
-            App.data.objs.push({id: id++, type: 'mach', layer: 'room', x: 0, y: 0, w: 6000, d: 8000, h: 2200, col: '#22c55e', heat: 30, heatPos: 'whole'});
-            // DCC 貼附於回風井內側 (shaft x=-11000, w=1200 -> 內側邊 -10400, dcc w=800 -> 中心 -10000)
-            App.data.objs.push({id: id++, type: 'dcc', layer: 'subfab', x: -10000, y: 0, w: 800, d: 14000, h: 1200, col: '#06b6d4', dccLoc: 'subfab'});
-            App.data.objs.push({id: id++, type: 'dcc', layer: 'subfab', x: 10000, y: 0, w: 800, d: 14000, h: 1200, col: '#06b6d4', dccLoc: 'subfab'});
-
-            App.ui.activeLayer = 'ceiling'; CAD.autoLayoutFFU(true);
-            App.data.cut = { p1: {x: -12000, y: 0}, p2: {x: 12000, y: 0} };
-            App.data.objs.push({id: id++, type: 'mau', layer: 'ceiling', x: 0, y: -7500, w: 16000, d: 1200, col: '#f97316', mauCMH:6000, outletW:500, outletD:500, outletDir:'down', spacingMode:'auto', spacing:2000, ductH:600, ductType:'main', hasOutlets: false});
-            App.data.objs.push({id: id++, type: 'exhaust', layer: 'subfab', x: 0, y: 7500, w: 16000, d: 1200, col: '#10b981', exhCMH:4500, inletW:500, inletD:500, inletDir:'up', spacingMode:'auto', spacing:2000, ductH:600, ductType:'main', hasOutlets: false});
-        }
-        else if (type === 'optics') {
-            // 光學鏡頭潔淨室: 30m x 20m, 25% 覆蓋
-            App.data.w = 30000; App.data.d = 20000;
-            App.data.heights = { u: 2200, r: 3500, f: 600, s: 2500 };
-            document.getElementById('room_w').value = 30; document.getElementById('room_d').value = 20;
-            document.getElementById('ffu_cov').value = 25;
-            document.getElementById('ffu_vel').value = 0.35;
-
-            App.data.objs.push({id: id++, type: 'shaft', layer: 'subfab', x: -13800, y: 0, w: 1500, d: 16000, col: '#64748b'});
-            App.data.objs.push({id: id++, type: 'shaft', layer: 'subfab', x: 13800, y: 0, w: 1500, d: 16000, col: '#64748b'});
-            App.data.objs.push({id: id++, type: 'mach', layer: 'room', x: -6000, y: 0, w: 4000, d: 10000, h: 2000, col: '#22c55e', heat: 25, heatPos: 'whole'});
-            App.data.objs.push({id: id++, type: 'mach', layer: 'room', x: 6000, y: 0, w: 4000, d: 10000, h: 2000, col: '#22c55e', heat: 25, heatPos: 'whole'});
-            // DCC 貼附 (shaft x=-13800, w=1500 -> 內側 -13050, dcc w=800 -> 中心 -12650)
-            App.data.objs.push({id: id++, type: 'dcc', layer: 'subfab', x: -12650, y: 0, w: 800, d: 16000, h: 2000, col: '#06b6d4', dccLoc: 'subfab'});
-            App.data.objs.push({id: id++, type: 'dcc', layer: 'subfab', x: 12650, y: 0, w: 800, d: 16000, h: 2000, col: '#06b6d4', dccLoc: 'subfab'});
-
-            App.ui.activeLayer = 'ceiling'; CAD.autoLayoutFFU(true);
-            App.data.cut = { p1: {x: -15000, y: 0}, p2: {x: 15000, y: 0} };
-            App.data.objs.push({id: id++, type: 'mau', layer: 'ceiling', x: 0, y: -8000, w: 20000, d: 1400, col: '#f97316', mauCMH:5000, outletW:600, outletD:600, outletDir:'down', spacingMode:'auto', spacing:2000, ductH:700, ductType:'main', hasOutlets: false});
-            App.data.objs.push({id: id++, type: 'exhaust', layer: 'subfab', x: 0, y: 8000, w: 20000, d: 1400, col: '#10b981', exhCMH:4000, inletW:600, inletD:600, inletDir:'up', spacingMode:'auto', spacing:2000, ductH:700, ductType:'main', hasOutlets: false});
-        }
-
+        App.data.decor = null;
+        App.data.returnMode = 'raised';
+        const name = CR_PRESETS.apply(type);
+        App.syncReturnUI();
         document.getElementById('h_upper').value = App.data.heights.u;
         document.getElementById('h_room').value = App.data.heights.r;
         document.getElementById('h_rf').value = App.data.heights.f;
         document.getElementById('h_sub').value = App.data.heights.s;
-
-        CAD.pushHistory();
-        CAD.updateList(); CAD.draw();
+        const rs = document.querySelector('input[oninput^="Sim3D.updateParams"]');
+        if (rs) rs.value = App.data.sim.ratio;
+        document.getElementById('txt_ratio').innerText = App.data.sim.ratio + '%';
+        CAD.pushHistory(); CAD.updateList(); CAD.draw();
         App.closeModal('modal_templates');
-        App.toast('已成功載入工程範本！');
+        App.toast('已載入顧問設計範本：' + name);
     },
 
     openAuditReport: () => {
@@ -1197,53 +1142,48 @@ const App = {
         const area = (W/1000) * (D/1000);
         const vol  = area * (H.r/1000);
         
-        const ach = document.getElementById('eng_ach') ? document.getElementById('eng_ach').innerText : '0';
-        const iso = document.getElementById('eng_iso') ? document.getElementById('eng_iso').innerText : 'ISO ?';
-        const cmh = document.getElementById('val_cmh') ? document.getElementById('val_cmh').innerText : '0';
-        const mauCmh = document.getElementById('val_mau_cmh') ? document.getElementById('val_mau_cmh').innerText : '0';
-        const exhCmh = document.getElementById('val_exh_cmh') ? document.getElementById('val_exh_cmh').innerText : '0';
-        const machKw = document.getElementById('eng_mach_kw') ? document.getElementById('eng_mach_kw').innerText : '0 kW';
-        const dccKw  = document.getElementById('eng_dcc_kw') ? document.getElementById('eng_dcc_kw').innerText : '0 kW';
-        const dccLoad = document.getElementById('eng_dcc_load_pct') ? document.getElementById('eng_dcc_load_pct').innerText : '0%';
-        const udf = document.getElementById('eng_udf') ? document.getElementById('eng_udf').innerText : '—';
+        const P = Sim3D.phys;
+        const iso = P.isoClass;
 
         document.getElementById('rep_iso').innerText = iso;
         document.getElementById('rep_iso_desc').innerText = (iso === 'ISO 4'||iso==='ISO 5') ? '單向流極高潔淨 (半導體/微影級)' : '混合亂流潔淨室';
-        document.getElementById('rep_ach').innerText = ach;
-        document.getElementById('rep_cmh').innerText = cmh;
+        document.getElementById('rep_ach').innerText = Math.round(P.ACH);
+        document.getElementById('rep_cmh').innerText = Math.round(P.totalCMH).toLocaleString();
         document.getElementById('rep_dims').innerText = `${(W/1000)}m × ${(D/1000)}m (淨面積 ${Math.round(area)} m²)`;
         document.getElementById('rep_vol').innerText = Math.round(vol).toLocaleString();
 
-        document.getElementById('rep_mach_kw').innerText = machKw;
-        document.getElementById('rep_dcc_kw').innerText  = dccKw;
-        document.getElementById('rep_dcc_load').innerText = dccLoad;
+        document.getElementById('rep_mach_kw').innerText = `${Math.round(P.totalMachKW).toLocaleString()} kW（+FFU ${Math.round(P.ffuMotorKW)} kW）`;
+        document.getElementById('rep_dcc_kw').innerText  = P.totalDCCkW > 0 ? `${Math.round(P.totalDCCkW).toLocaleString()} kW` : 'N/A';
+        document.getElementById('rep_dcc_load').innerText = P.totalDCCkW > 0 ? `${P.dccLoadPct.toFixed(1)}%` : 'N/A';
 
-        const ffuCount = App.data.objs.filter(o => o.type === 'ffu').length;
-        const totalCoolKw = parseFloat(machKw) + ffuCount * 0.25;
-        const tonsRT = (totalCoolKw / 3.516).toFixed(1);
+        const tonsRT = (P.totalHeatKW / 3.517).toFixed(1);
         document.getElementById('rep_rt').innerText = tonsRT + ' RT';
 
-        // EC FFU 250W 運行 8760 小時
-        const ffuKWh = Math.round(ffuCount * 0.25 * 8760);
+        // EC FFU：功率依面風速與所需靜壓計算，全年 8760 小時
+        const ffuKWh = Math.round(P.ffuCount * P.ffuUnitW / 1000 * 8760);
         document.getElementById('rep_kwh').innerText = ffuKWh.toLocaleString() + ' kWh/年';
         document.getElementById('rep_cost').innerText = Math.round(ffuKWh * 3.5 / 10000).toLocaleString() + ' 萬元';
         document.getElementById('rep_co2').innerText = (ffuKWh * 0.495 / 1000).toFixed(1) + ' tCO₂e';
 
-        document.getElementById('rep_mau').innerText = mauCmh + ' CMH';
-        document.getElementById('rep_exh').innerText = exhCmh + ' CMH';
-        document.getElementById('rep_udf').innerText = udf.includes('符合') ? '單向流 (UDF)' : '混合流 (Mixing)';
+        document.getElementById('rep_mau').innerText = Math.round(P.totalMauCMH).toLocaleString() + ' CMH';
+        document.getElementById('rep_exh').innerText = Math.round(P.totalExhCMH).toLocaleString() + ' CMH';
+        document.getElementById('rep_udf').innerText = P.isUDF ? '單向流 (UDF)' : '混合流 (Mixing)';
 
         // 規則建議
         const recList = document.getElementById('rep_recommendations');
         recList.innerHTML = '';
         const recs = [];
-        if (parseFloat(dccLoad) > 85) recs.push('⚠️ DCC 乾盤管負載率超過 85%，建議擴充盤管面積或提高送風冰水溫差以防過溫。');
-        if (parseFloat(mauCmh) <= parseFloat(exhCmh)) recs.push('⚠️ MAU 新風量小於或等於 EXH 排氣量，可能造成室內負壓，建議加大新風維持 +15 Pa 正壓階梯。');
-        if (parseFloat(document.getElementById('ffu_cov').value) < 60 && iso.includes('ISO 4')) recs.push('⚠️ 欲維持 ISO 4 潔淨度，建議將天花板 FFU 覆蓋率提高至 75% 以上以確保層流活塞效應。');
+        if (P.totalDCCkW > 0 && P.dccLoadPct > 85) recs.push(P.dccLimit === 'airflow' ? `⚠️ DCC 負載率 ${P.dccLoadPct.toFixed(0)}%：受循環風量限制（回風將超過 26 °C），需提高循環風量或將機台熱改由 PCW / 製程排氣帶走。` : `⚠️ DCC 負載率 ${P.dccLoadPct.toFixed(0)}%：盤管效率不足，增加迎風面積（降低面速提高 ε）或降低冰水進水溫度（需高於露點）。`);
+        if (P.totalDCCkW === 0 && P.totalHeatKW > 0) recs.push('⚠️ 未配置 DCC，室內顯熱無法移除。');
+        if (P.vDCC > 2.5) recs.push(`⚠️ DCC 面速 ${P.vDCC.toFixed(2)} m/s 高於 2.5 m/s，壓損 ${Math.round(P.dpDCC)} Pa 偏高，FFU 需提高靜壓。`);
+        if (!P.pressOK) recs.push('⚠️ MAU 新風量小於或等於 EXH 排氣量，無法維持正壓，建議加大新風維持 +15 Pa。');
+        if (P.deltaT > 5) recs.push(`⚠️ 循環風溫升 ${P.deltaT.toFixed(1)} °C（回風 ${P.tReturn.toFixed(1)} °C）偏高，機台熱宜以 PCW / 製程排氣帶走或提高循環風量。`);
+        if (P.Ri >= 1) recs.push(`⚠️ Ri = ${P.Ri.toFixed(2)} ≥ 1，熱浮力主導，機台上方易形成上升熱羽流破壞單向流。`);
+        if (P.cov < 60 && iso === 'ISO 5') recs.push('⚠️ FFU 覆蓋率低於 60%，ISO 5 區域建議局部提高覆蓋率。');
         if (recs.length === 0) {
-            recs.push('✅ 風量平衡良好，MAU 外氣裕度充足，能穩定維持正壓階梯防止外溢微塵侵入。');
-            recs.push('✅ FFU 面風速與高架地板阻抗匹配良好，氣流自頂至底均勻垂直流下。');
-            recs.push('✅ DCC 盤管散熱裕度大於 20%，能有效克服機台熱尾流與馬達發熱。');
+            recs.push(`✅ MAU−EXH 溢流 ${Math.round(P.leakCMH).toLocaleString()} CMH，可維持 +15 Pa 正壓。`);
+            recs.push(`✅ FFU 所需靜壓 ${Math.round(P.ffuTSP)} Pa，回風路徑阻抗合理。`);
+            recs.push(`✅ DCC 負載率 ${P.dccLoadPct.toFixed(0)}%，冷卻裕度足夠。`);
         }
         recs.forEach(r => {
             const li = document.createElement('li'); li.innerText = r; recList.appendChild(li);
@@ -1634,7 +1574,9 @@ const CAD = {
         let placed = 0;
         for(let r=0; r<rows; r++) {
             for(let c=0; c<cols; c++) {
-                if(Math.random() * 100 > cov) continue;
+                // 決定性均勻分佈（誤差擴散 + 隔列錯位），取代隨機撒點
+                const k = c + ((r % 2) * 0.5);
+                if(Math.floor((k + 1) * cov / 100) === Math.floor(k * cov / 100)) continue;
                 const cx = startX + c * fSize, cy = startY + r * fSize; let hitObj = false;
                 for(let s of exclusionZones) { if(cx-fSize/2 < s.x+s.w/2 && cx+fSize/2 > s.x-s.w/2 && cy-fSize/2 < s.y+s.d/2 && cy+fSize/2 > s.y-s.d/2) { hitObj = true; break; } }
                 if(!hitObj) { App.data.objs.push({ id: Date.now() + Math.random(), type: 'ffu', layer: 'ceiling', x: cx, y: cy, w: fSize, d: fSize, col: '#60a5fa' }); placed++; }
@@ -1740,6 +1682,14 @@ const CAD = {
                         inPts.forEach(ip => { const ps = CAD.toScreen(ip.x, ip.y); ctx.strokeStyle = '#059669'; ctx.lineWidth = o.ductType==='branch'?1:2; ctx.fillStyle = 'rgba(167,243,208,0.7)'; ctx.fillRect(ps.x - iwS/2, ps.y - idS/2, iwS, idS); ctx.strokeRect(ps.x - iwS/2, ps.y - idS/2, iwS, idS); const aw = Math.min(iwS, idS) * 0.32; ctx.fillStyle = '#10b981'; ctx.beginPath(); ctx.moveTo(ps.x, ps.y - aw*0.5); ctx.lineTo(ps.x - aw*0.45, ps.y + aw*0.4); ctx.lineTo(ps.x + aw*0.45, ps.y + aw*0.4); ctx.closePath(); ctx.fill(); });
                         ctx.restore();
                     }
+                }
+                if(o.type === 'mach' && o.label && CAD.scale * Math.min(o.w, o.d) > 16) {
+                    // 機台名稱（沿長邊書寫，字級隨縮放）
+                    ctx.save(); ctx.translate(p.x, p.y); if (sd > sw * 1.2) ctx.rotate(-Math.PI / 2);
+                    const fz = Math.max(8, Math.min(13, Math.min(sw, sd) * 0.32));
+                    ctx.font = `bold ${fz}px "Noto Sans TC", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                    ctx.fillStyle = '#14532d'; ctx.globalAlpha = isActive ? 0.9 : 0.35; ctx.fillText(o.label, 0, 0, Math.max(sw, sd) - 6);
+                    ctx.restore();
                 }
                 if(CAD.selected === o) {
                     ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2.5; ctx.strokeRect(p.x-sw/2-2, p.y-sd/2-2, sw+4, sd+4); ctx.fillStyle = '#ffffff'; 
@@ -1851,10 +1801,7 @@ const Section = {
     },
     render: () => {
         const ctx = Section.ctx; if(!ctx) return; const H = App.data.heights;
-        H.u = parseInt(document.getElementById('h_upper').value) || 2500; 
-        H.r = parseInt(document.getElementById('h_room').value) || 4000; 
-        H.f = parseInt(document.getElementById('h_rf').value) || 800; 
-        H.s = parseInt(document.getElementById('h_sub').value) || 3500;
+        App.readHeights(H);
         
         const w = ctx.canvas.clientWidth, h = ctx.canvas.clientHeight; ctx.clearRect(0,0,w,h);
         const msg = document.getElementById('sec_msg');
@@ -1867,7 +1814,7 @@ const Section = {
         const totalH = H.u + H.r + H.f + H.s; 
         const pad = 50; 
         const scale = Math.min((h - pad*2)/totalH, (w - pad*2)/cutLen); 
-        const Ox = (w - cutLen*scale)/2; const Oy = h - (h - totalH*scale)/2; 
+        const Ox = (w - cutLen*scale)/2; const Oy = h - (h - totalH*scale)/2 - (H.f + H.s)*scale; // Oy = EL ±0
 
         // 1. 繪製各樓層背景
         const drawLayer = (bottomY, height, col, label, elLabel) => { 
@@ -1880,12 +1827,19 @@ const Section = {
             ctx.fillText(height + ' mm', Ox + cutLen*scale - 12, sy + 18); 
             // 標高線 (Elevation EL.)
             ctx.fillStyle = '#94a3b8'; ctx.font = '10px monospace';
-            ctx.fillText(elLabel, Ox - 12, sy + 4);
-            ctx.beginPath(); ctx.moveTo(Ox - 8, sy); ctx.lineTo(Ox, sy); ctx.stroke();
+            // 標高標註於該層樓板底面（elLabel 即底面標高）
+            ctx.fillText(elLabel, Ox - 12, sy + sh + 4);
+            ctx.beginPath(); ctx.moveTo(Ox - 8, sy + sh); ctx.lineTo(Ox, sy + sh); ctx.stroke();
         };
 
+        const side = App.isSide(), DSg = Sim3D.DESIGN;
+        if (!side) {
         drawLayer(-(H.f+H.s), H.s, '#f8fafc', '下夾層 (Sub-Fab)', `EL. -${((H.f+H.s)/1000).toFixed(2)}m`); 
         drawLayer(-H.f, H.f, '#fefce8', '高架地板區 (Raised Floor)', `EL. -${(H.f/1000).toFixed(2)}m`); 
+        } else {
+            ctx.fillStyle = '#94a3b8'; ctx.fillRect(Ox, Oy, cutLen*scale, 6);             // 實體地坪
+            ctx.fillStyle = '#64748b'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left'; ctx.fillText('實體地坪 (導電 PVC) · 側牆低位回風', Ox + 12, Oy + 20);
+        }
         drawLayer(0, H.r, '#ffffff', '無塵室作業區 (Cleanroom)', 'EL. ±0.00m'); 
         drawLayer(H.r, H.u, '#eff6ff', '上夾層靜壓箱 (Plenum)', `EL. +${(H.r/1000).toFixed(2)}m`);
 
@@ -1896,7 +1850,7 @@ const Section = {
                 let objBottomY = 0; let objH = 0; let col = o.col;
                 if (o.type === 'mach') { objBottomY = 0; objH = o.h || 2500; } 
                 else if (o.type === 'ffu') { objBottomY = H.r; objH = 350; } 
-                else if (o.type === 'dcc') { if(o.dccLoc === 'subfab') objBottomY = -(H.f+H.s); else objBottomY = H.r + 200; objH = o.h || 2400; } 
+                else if (o.type === 'dcc') { if(o.dccLoc === 'chase') objBottomY = H.r + 30; else if(o.dccLoc === 'subfab') objBottomY = -(H.f+H.s); else objBottomY = H.r + 200; objH = o.h || 2400; } 
                 else if (o.type === 'shaft') { objBottomY = -(H.f + H.s); objH = H.s + H.f + H.r + H.u; col = '#64748b'; }
                 else if (o.type === 'pillar') { objBottomY = -(H.f + H.s); objH = H.s + H.f + H.r + H.u; } 
                 else if (o.type === 'obs') { if(o.layer === 'subfab') objBottomY = -(H.f + H.s) + (H.s/2) - (o.h/2); else if(o.layer === 'room') objBottomY = 0; else if(o.layer === 'ceiling') objBottomY = H.r + (H.u/2) - (o.h/2); objH = o.h || 1000; } 
@@ -1907,6 +1861,20 @@ const Section = {
                 const screenY = Oy - (objBottomY + objH) * scale; const drawH = objH * scale;
                 
                 if(o.type === 'shaft') {
+                    if (side) {
+                        // 回風夾道剖面：下段低位回風百葉、上段牆板，頂部開口通上夾層
+                        const x0 = screenX - drawW/2, yTop = Oy - (H.r + H.u) * scale;
+                        ctx.fillStyle = '#64748b'; ctx.globalAlpha = 0.25; ctx.fillRect(x0, yTop, drawW, (H.r + H.u) * scale);
+                        const gy0 = Oy - DSg.grilleBot * scale, gy1 = Oy - (DSg.grilleBot + DSg.grilleH) * scale;
+                        ctx.globalAlpha = 0.85; ctx.fillStyle = '#475569';
+                        [x0, x0 + drawW - 4].forEach(wx => { ctx.fillRect(wx, Oy - H.r * scale, 4, gy1 - (Oy - H.r * scale)); ctx.fillRect(wx, gy0, 4, Oy - gy0); });
+                        ctx.strokeStyle = '#475569'; ctx.lineWidth = 1; ctx.globalAlpha = 1;
+                        [x0, x0 + drawW - 4].forEach(wx => { for (let yy = gy1 + 2; yy < gy0; yy += 3) { ctx.beginPath(); ctx.moveTo(wx, yy); ctx.lineTo(wx + 4, yy + 2); ctx.stroke(); } });
+                        ctx.fillStyle = '#334155'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center';
+                        if (drawW > 24) ctx.fillText('CHASE', screenX, Oy - H.r * scale * 0.75);
+                        ctx.fillStyle = '#0369a1'; ctx.fillText('RA', screenX, gy1 - 4);
+                        return;
+                    }
                     // 回風井剖面：無塵室層實體牆、下夾層回風口、上夾層送風口
                     ctx.fillStyle = '#64748b'; ctx.globalAlpha = 0.4;
                     ctx.fillRect(screenX - drawW/2, screenY, drawW, drawH);
@@ -1941,15 +1909,17 @@ const Section = {
             ctx.stroke();
         }
         // 下夾層流向兩側回風道箭頭 (Sub-Fab to Shaft Return)
-        const subMidY = Oy + ((H.f + H.s*0.5) * scale);
+        const subMidY = side ? Oy - (DSg.grilleBot + DSg.grilleH / 2) * scale : Oy + ((H.f + H.s*0.5) * scale);
         ctx.strokeStyle = '#06b6d4';
         ctx.beginPath(); ctx.moveTo(Ox + cutLen*scale*0.4, subMidY); ctx.lineTo(Ox + cutLen*scale*0.08, subMidY); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(Ox + cutLen*scale*0.6, subMidY); ctx.lineTo(Ox + cutLen*scale*0.92, subMidY); ctx.stroke();
 
-        // 兩側回風道向上氣流 (Shaft Upflow)
+        // 回風豎井向上氣流 (Shaft Upflow) — 畫在剖面實際切到的豎井位置
         ctx.strokeStyle = '#3b82f6';
-        ctx.beginPath(); ctx.moveTo(Ox + cutLen*scale*0.05, Oy + (H.f+H.s*0.8)*scale); ctx.lineTo(Ox + cutLen*scale*0.05, Oy - (H.r+H.u*0.8)*scale); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(Ox + cutLen*scale*0.95, Oy + (H.f+H.s*0.8)*scale); ctx.lineTo(Ox + cutLen*scale*0.95, Oy - (H.r+H.u*0.8)*scale); ctx.stroke();
+        const shaftXs = App.data.objs.filter(o => o.type === 'shaft').map(o => Section.project({x:o.x, y:o.y}, p1, p2)).filter(pr => pr.t > 0 && pr.t < 1).map(pr => Ox + pr.t * cutLen * scale);
+        (shaftXs.length ? shaftXs : [Ox + cutLen*scale*0.05, Ox + cutLen*scale*0.95]).forEach(sx => {
+            ctx.beginPath(); ctx.moveTo(sx, Oy + (H.f+H.s*0.8)*scale); ctx.lineTo(sx, Oy - (H.r+H.u*0.8)*scale); ctx.stroke();
+        });
 
         // 上夾層靜壓箱擴散 (Plenum Distribution)
         const pleMidY = Oy - ((H.r + H.u*0.5) * scale);
@@ -2001,13 +1971,21 @@ const Sim3D = {
             btn.classList.add('bg-amber-500/30', 'text-amber-300', 'border-amber-400');
             if(Sim3D.hemiLight) Sim3D.hemiLight.color.setHex(0xfbbf24);
             if(Sim3D.dirLight) Sim3D.dirLight.color.setHex(0xf59e0b);
+            if(window.CR3D) CR3D.setYellow(true);
             App.toast('微影黃光室模式已啟用 (589nm 濾波)', 'info');
         } else {
             btn.classList.remove('bg-amber-500/30', 'text-amber-300', 'border-amber-400');
             if(Sim3D.hemiLight) Sim3D.hemiLight.color.setHex(0x6699cc);
             if(Sim3D.dirLight) Sim3D.dirLight.color.setHex(0xffffff);
+            if(window.CR3D) CR3D.setYellow(false);
             App.toast('回到標準 5000K 潔淨室採光', 'info');
         }
+    },
+    togglePlumes: () => {
+        Sim3D.showPlumes = Sim3D.showPlumes === false;
+        const btn = document.getElementById('btn_plume');
+        if (btn) btn.classList.toggle('bg-orange-500/30', Sim3D.showPlumes);
+        if (window.CR3D) CR3D.setPlumes(Sim3D.showPlumes);
     },
     toggleSmokeWand: () => {
         Sim3D.isSmokeWandActive = !Sim3D.isSmokeWandActive;
@@ -2056,100 +2034,131 @@ const Sim3D = {
         });
     },
 
+    // ════════════════════════════════════════════════════════════════
+    // 工程決策計算引擎 (FFU 風扇系統 · 熱平衡 · 壓力階梯)
+    //   設計假設（集中於此，方便審查）：
+    //   - 無塵室設計正壓 +15 Pa（由 MAU − EXH 溢流量維持，對走廊/外部）
+    //   - FFU：ULPA 初阻 120 Pa @0.45 m/s（∝ v），EC 風扇+馬達總效率 45%
+    //   - 高架地板：薄穿孔板 Idelchik 損失係數 ζ = (0.707√(1−φ) + 1 − φ)² / φ²（以接近風速計）
+    //   - 回風溫度上限 26 °C（DCC 能力以此計）
+    //   - DCC 乾盤管：4 排乾式，ΔP = 35 Pa × (v/2.5)^1.8；ε-NTU（Cr→0）以 ε = 0.60 @2.5 m/s 標定，NTU ∝ v^-0.5；冰水進水 14 °C，送風 23 °C
+    //   - 回風豎井：入口+出口+轉向合計 ζ = 2.5
+    //   - 側牆回風：低位回風百葉 H 900 mm (離地 100)，有效開孔 60%，ζ = 1.5（以開孔風速計）；建議面風速 ≤ 2.5 m/s
+    // ════════════════════════════════════════════════════════════════
+    DESIGN: { grilleH: 900, grilleBot: 100, grilleFree: 0.6, grilleZeta: 1.5, machKwPerM2: 5, pRoom: 15, tSupply: 23, tReturnMax: 26, tChws: 14, dccEps: 0.60, dccDpRef: 35, dccVRef: 2.5, ulpaDpRef: 120, ffuEta: 0.45, shaftZeta: 2.5, rho: 1.2, cp: 1.006 },
+    phys: null,
+
     recalcPhysics: () => {
+        const DS = Sim3D.DESIGN;
         const H = App.data.heights; const W = App.data.w, D = App.data.d;
         const ffuLocs  = App.data.objs.filter(o => o.type === 'ffu');
         const dccLocs  = App.data.objs.filter(o => o.type === 'dcc');
         const machLocs = App.data.objs.filter(o => o.type === 'mach');
+        const shaftLocs = App.data.objs.filter(o => o.type === 'shaft');
+        const rho = DS.rho, cp = DS.cp;
 
-        const FFU_W = 1.2, FFU_D = 1.2;
-        const ffuArea  = ffuLocs.length * FFU_W * FFU_D;
+        // ── 風量 ──
+        const ffuArea  = ffuLocs.reduce((s, o) => s + (o.w / 1000) * (o.d / 1000), 0);
         const roomArea = (W / 1000) * (D / 1000);
         const cov      = roomArea > 0 ? Math.min((ffuArea / roomArea) * 100, 100) : 0;
-
         const ffuVel   = parseFloat(document.getElementById('ffu_vel').value) || 0.45;
         const totalCMS = ffuArea * ffuVel;
         const totalCMH = totalCMS * 3600;
-
         let totalMauCMH = 0, totalExhCMH = 0;
         App.data.objs.forEach(o => {
             if (o.type === 'mau')     totalMauCMH += (parseFloat(o.mauCMH) || 0);
             if (o.type === 'exhaust') totalExhCMH += (parseFloat(o.exhCMH) || 0);
         });
-
-        let dccArea = 0;
-        dccLocs.forEach(o => { dccArea += (o.w / 1000) * ((o.h || 2400) / 1000); });
-        const vDCC = dccArea > 0 ? totalCMS / dccArea : 0;
-
-        const rho = 1.2;
-        const dpFFU_filter = 120 * (ffuVel / 0.45);
-        const dpFFU_frame  = 0.5 * rho * ffuVel * ffuVel * 5;
-        const dpFFU_dist   = 30;
-        const dpFFU = dpFFU_filter + dpFFU_frame + dpFFU_dist;
-
-        const ratioDec = App.data.sim.ratio / 100;
-        const vRF  = roomArea > 0 ? totalCMS / (roomArea * ratioDec) : 0;
-        const dpRF  = 0.5 * rho * vRF  * vRF  * 2.5;
-        const dpDCC = 0.5 * rho * vDCC * vDCC * 50;
-
-        const pRoom   = 15;
-        const pPlenum = pRoom + dpFFU;
-        const pSub    = pRoom - dpRF;
-        const pShaft  = pSub  - dpDCC;
-
         const roomVol = roomArea * (H.r / 1000);
         const ACH = roomVol > 0 ? totalCMH / roomVol : 0;
 
-        let isoClass, isoBasis;
-        if      (ACH >= 400 && cov >= 75) { isoClass = "ISO 4"; isoBasis = "ACH≥400 & Cov≥75%"; }
-        else if (ACH >= 200 && cov >= 50) { isoClass = "ISO 5"; isoBasis = "ACH≥200 & Cov≥50%"; }
-        else if (ACH >= 80  && cov >= 25) { isoClass = "ISO 6"; isoBasis = "ACH≥80 & Cov≥25%";  }
-        else if (ACH >= 20)               { isoClass = "ISO 7"; isoBasis = "ACH≥20 (ISO 14644-1)"; }
-        else if (ACH >= 5)                { isoClass = "ISO 8"; isoBasis = "ACH≥5";               }
-        else                              { isoClass = "ISO 9"; isoBasis = "ACH<5";               }
+        // ── 壓力階梯：FFU 系統（回風路徑全為負壓側，FFU 風扇補足）──
+        const leakCMH = totalMauCMH - totalExhCMH;          // 正壓溢流量
+        const pressOK = leakCMH > 0;
+        const pRoom = pressOK ? DS.pRoom : 0;
+        const phi = Math.max(0.05, Math.min(0.95, App.data.sim.ratio / 100));
+        const zetaRF = Math.pow(0.707 * Math.sqrt(1 - phi) + 1 - phi, 2) / (phi * phi);
+        const vFloor = roomArea > 0 ? totalCMS / roomArea : 0;
+        const dpRF = zetaRF * 0.5 * rho * vFloor * vFloor;
+        // DCC 迎風面 = 長邊 × 高（薄邊為盤管厚度）
+        const dccFace = dccLocs.reduce((s, o) => s + (Math.max(o.w, o.d) / 1000) * ((o.h || 2400) / 1000), 0);
+        const vDCC = dccFace > 0 ? totalCMS / dccFace : 0;
+        const dpDCC = vDCC > 0 ? DS.dccDpRef * Math.pow(vDCC / DS.dccVRef, 1.8) : 0;
+        const shaftArea = shaftLocs.reduce((s, o) => s + (o.w / 1000) * (o.d / 1000), 0);
+        const vShaft = shaftArea > 0 ? totalCMS / shaftArea : 0;
+        const dpShaft = DS.shaftZeta * 0.5 * rho * vShaft * vShaft;
+        const side = App.isSide();
+        let grilleArea = 0;                                 // 側牆回風口毛面積 = 夾道朝室內面長 × 回風口高
+        if (side) shaftLocs.forEach(o => {
+            const alongZ = o.d >= o.w, L = (alongZ ? o.d : o.w) / 1000, c = alongZ ? o.x : o.y, t = alongZ ? o.w : o.d, lim = (alongZ ? W : D) / 2 - 50;
+            [-1, 1].forEach(sg => { if (Math.abs(c + sg * t / 2) < lim) grilleArea += L * DS.grilleH / 1000; });
+        });
+        const vGrille  = grilleArea > 0 ? totalCMS / grilleArea : 0;
+        const dpGrille = side ? DS.grilleZeta * 0.5 * rho * Math.pow(vGrille / DS.grilleFree, 2) : 0;
+        const pSub    = side ? pRoom - dpGrille : pRoom - dpRF;
+        const pShaft  = pSub - dpDCC;
+        const pPlenum = pShaft - dpShaft;
+        const dpFilter = DS.ulpaDpRef * (ffuVel / 0.45) + 0.5 * rho * ffuVel * ffuVel * 5;
+        const ffuTSP  = dpFilter + (pRoom - pPlenum);       // FFU 所需全靜壓
+        const ffuUnitCMS = 1.2 * 1.2 * ffuVel;
+        const ffuUnitW = ffuUnitCMS * ffuTSP / DS.ffuEta;
 
-        let totalHeatPct = 0, machCount = 0;
-        machLocs.forEach(o => { totalHeatPct += (parseFloat(o.heat) || 0); machCount++; });
-        const avgHeatPct  = machCount > 0 ? totalHeatPct / machCount : 20;
-        const deltaT_eff  = 2.0 + avgHeatPct * 0.06;
+        // ── 熱平衡 ──
+        let totalMachKW = 0;
+        machLocs.forEach(o => {
+            const floorArea  = (o.w / 1000) * (o.d / 1000);
+            const heatDensity = (parseFloat(o.heat) || 0) / 100 * Sim3D.DESIGN.machKwPerM2;   // 100% = 5 kW/m² 機台佔地散入室內之顯熱（其餘由 PCW/製程排氣帶走）
+            totalMachKW += floorArea * heatDensity;
+        });
+        const ffuMotorKW  = ffuLocs.length * ffuUnitW / 1000;
+        const totalHeatKW = totalMachKW + ffuMotorKW;
+        const mDot = rho * totalCMS;                          // kg/s
+        const deltaT = mDot > 0 ? totalHeatKW / (mDot * cp) : 0;   // 循環風升溫 (熱平衡)
+        const tReturn = DS.tSupply + deltaT;
+        // DCC 能力：回風上限 26 °C 進盤管、送風 23 °C
+        //   Q = ṁcp · min(Tret,max − Tsup, ε(Tret,max − Tchws))  → 受循環風量或盤管效率限制
+        //   盤管面積越大 → 面速越低 → NTU 越高 → ε 越高
+        const ntuRef = -Math.log(1 - DS.dccEps);
+        const dccNTU = vDCC > 0 ? ntuRef * Math.pow(vDCC / DS.dccVRef, -0.5) : 0;
+        const dccEps = 1 - Math.exp(-dccNTU);
+        const dccDT = Math.min(DS.tReturnMax - DS.tSupply, dccEps * (DS.tReturnMax - DS.tChws));
+        const dccLimit = (DS.tReturnMax - DS.tSupply) <= dccEps * (DS.tReturnMax - DS.tChws) ? 'airflow' : 'coil';
+        const totalDCCkW = dccLocs.length > 0 ? mDot * cp * dccDT : 0;
+        const dccLoadPct = totalDCCkW > 0 ? (totalHeatKW / totalDCCkW) * 100 : 0;
+        const isHeatOK   = totalDCCkW === 0 || dccLoadPct <= 90;
+
+        // ── 熱浮力 Ri = gβΔT·L / v² ──
         const L_room = H.r / 1000;
-        const Ri = ffuVel > 0 ? (9.81 * (1 / 295) * deltaT_eff * L_room) / (ffuVel * ffuVel) : 999;
-
+        const beta = 1 / (273.15 + DS.tSupply);
+        const Ri = ffuVel > 0 ? (9.81 * beta * deltaT * L_room) / (ffuVel * ffuVel) : 999;
         let convMode, convClass;
         if      (Ri < 0.1) { convMode = "強制對流 (Forced)";       convClass = "font-bold text-blue-400"; }
         else if (Ri < 1.0) { convMode = "混合對流 (Mixed)";        convClass = "font-bold text-amber-400"; }
         else               { convMode = "浮力主導 (Buoyancy) ⚠️";  convClass = "font-bold text-red-400"; }
 
+        // ── 潔淨度推估（IEST-RP-CC012 / ISO 14644-4 換氣與面風速參考範圍）──
+        let isoClass, isoBasis;
+        if      (cov >= 90 && ffuVel >= 0.3)  { isoClass = "ISO 4"; isoBasis = "UDF Cov≥90% & v≥0.3 m/s"; }
+        else if (cov >= 60 && ACH >= 240)     { isoClass = "ISO 5"; isoBasis = "ACH≥240 & Cov≥60%"; }
+        else if (ACH >= 150)                  { isoClass = "ISO 6"; isoBasis = "ACH 150–240"; }
+        else if (ACH >= 60)                   { isoClass = "ISO 7"; isoBasis = "ACH 60–90+"; }
+        else if (ACH >= 10)                   { isoClass = "ISO 8"; isoBasis = "ACH 10–48"; }
+        else                                  { isoClass = "ISO 9"; isoBasis = "ACH<10"; }
+
+        // 紊流強度：覆蓋率經驗值 + 浮力修正（估算）
         const TI_base     = cov >= 80 ? 5 : cov >= 60 ? 10 : cov >= 40 ? 18 : 28;
         const TI_buoyancy = Math.min(20, Ri * 6);
         const TI          = Math.min(50, Math.round(TI_base + TI_buoyancy));
+        let tiLabel;
+        if      (TI < 10) tiLabel = TI + "% (層流 Laminar)";
+        else if (TI < 25) tiLabel = TI + "% (混合 Mixed)";
+        else              tiLabel = TI + "% (紊流 Turbulent)";
 
-        let tiLabel, tiBarColor;
-        if      (TI < 10) { tiLabel = TI + "% (層流 Laminar)";    tiBarColor = "bg-green-400"; }
-        else if (TI < 25) { tiLabel = TI + "% (混合 Mixed)";      tiBarColor = "bg-amber-400"; }
-        else              { tiLabel = TI + "% (紊流 Turbulent)";   tiBarColor = "bg-red-400"; }
-
-        let totalMachKW = 0;
-        machLocs.forEach(o => {
-            const floorArea  = (o.w / 1000) * (o.d / 1000);
-            const heatDensity = (parseFloat(o.heat) || 0) / 100 * 30;
-            totalMachKW += floorArea * heatDensity;
-        });
-        const ffuMotorHeat = ffuLocs.length * 0.25;
-        const totalHeatKW  = totalMachKW + ffuMotorHeat;
-
-        let totalDCCkW = 0;
-        dccLocs.forEach(o => {
-            const faceArea = (o.w / 1000) * ((o.h || 2400) / 1000);
-            totalDCCkW += rho * faceArea * 1.5 * 1.006 * 7 * 0.9;
-        });
-        const dccLoadPct = totalDCCkW > 0 ? (totalHeatKW / totalDCCkW) * 100 : 0;
-        const isHeatOK   = totalDCCkW === 0 || dccLoadPct <= 90;
-
-        let udfText, udfClass;
-        if      (cov >= 75 && ACH >= 200) { udfText = "✅ 符合單向流 (UDF)";      udfClass = "font-bold text-green-400"; }
-        else if (cov >= 50)               { udfText = "⚠️ 部分單向流";            udfClass = "font-bold text-amber-400"; }
-        else                              { udfText = "❌ 混合流 (Mixing Flow)";   udfClass = "font-bold text-red-400"; }
+        const isUDF = cov >= 75 && ACH >= 200;
+        Sim3D.phys = { cov, ffuVel, totalCMS, totalCMH, totalMauCMH, totalExhCMH, leakCMH, pressOK, ACH, roomArea, roomVol,
+            pRoom, pSub, pShaft, pPlenum, dpRF, dpDCC, dpShaft, dpFilter, ffuTSP, ffuUnitW, ffuCount: ffuLocs.length,
+            vFloor, vDCC, vShaft, dccFace, dccEps, dccLimit, totalMachKW, ffuMotorKW, totalHeatKW, deltaT, tReturn, totalDCCkW, dccLoadPct, isHeatOK,
+            Ri, isoClass, isUDF, TI, side, grilleArea, vGrille, dpGrille };
 
         const safelySet      = (id, v) => { const el = document.getElementById(id); if(el) el.innerText = v; };
         const safelySetWidth = (id, w) => { const el = document.getElementById(id); if(el) el.style.width = w; };
@@ -2165,12 +2174,21 @@ const Sim3D = {
 
         const fmt = v => (v >= 0 ? '+' : '') + Math.round(v) + ' Pa';
         safelySet('eng_p_plenum', fmt(pPlenum));
-        safelySet('eng_p_room',   fmt(pRoom));
+        safelySet('eng_p_room',   pressOK ? fmt(pRoom) : '≤ 0 Pa');
         safelySet('eng_p_sub',    fmt(pSub));
         safelySet('eng_p_shaft',  fmt(pShaft));
+        safelySet('eng_ffu_tsp',  `${Math.round(ffuTSP)} Pa · ${Math.round(ffuUnitW)} W/台`);
+        safelySet('eng_dp_detail', side ? `回風口 ${dpGrille.toFixed(1)} (${vGrille.toFixed(2)} m/s) · DCC ${Math.round(dpDCC)} (${vDCC.toFixed(2)} m/s) · 夾道 ${Math.round(dpShaft)} Pa` : `地板 ${dpRF.toFixed(1)} · DCC ${Math.round(dpDCC)} (${vDCC.toFixed(2)} m/s) · 豎井 ${Math.round(dpShaft)} Pa`);
+        const bal = document.getElementById('eng_balance_status');
+        if (bal) {
+            if (!pressOK) { bal.className = 'text-red-400 text-[10px] font-bold'; bal.innerHTML = '<i class="ph-fill ph-warning-circle"></i> MAU ≤ EXH 負壓'; }
+            else if (side && vGrille > 2.5) { bal.className = 'text-amber-400 text-[10px] font-bold'; bal.innerHTML = `<i class="ph-fill ph-warning"></i> 回風口面速 ${vGrille.toFixed(1)} m/s 偏高`; }
+            else if (vDCC > 2.5) { bal.className = 'text-amber-400 text-[10px] font-bold'; bal.innerHTML = `<i class="ph-fill ph-warning"></i> DCC 面速 ${vDCC.toFixed(1)} m/s 偏高`; }
+            else { bal.className = 'text-emerald-400 text-[10px] font-bold'; bal.innerHTML = `<i class="ph-fill ph-check-circle"></i> 溢流 ${Math.round(leakCMH).toLocaleString()} CMH`; }
+        }
 
         safelySet('eng_ri',       Ri.toFixed(2));
-        safelySet('eng_delta_t',  deltaT_eff.toFixed(1) + ' °C');
+        safelySet('eng_delta_t',  `${deltaT.toFixed(1)} °C · 回風 ${tReturn.toFixed(1)}°C`);
         safelySet('eng_conv_mode', convMode);
         safelySetClass('eng_conv_mode', convClass);
 
@@ -2179,10 +2197,11 @@ const Sim3D = {
         safelySet('eng_turb', tiLabel);
         safelySetWidth('bar_turb', TI + '%');
 
-        safelySet('eng_mach_kw',     totalMachKW.toFixed(1) + ' kW');
-        safelySet('eng_dcc_kw',      totalDCCkW.toFixed(1)  + ' kW');
+        safelySet('eng_mach_kw',     `${totalMachKW.toFixed(0)} + ${ffuMotorKW.toFixed(0)} kW`);
+        safelySet('eng_dcc_kw',      totalDCCkW.toFixed(0) + ' kW');
         safelySetWidth('bar_heat', Math.min(dccLoadPct, 100) + '%');
-        safelySet('eng_dcc_load_pct', totalDCCkW === 0 ? 'N/A (無DCC)' : dccLoadPct.toFixed(1) + '%');
+        safelySetClass('bar_heat', `${dccLoadPct > 90 ? 'bg-red-400' : dccLoadPct > 75 ? 'bg-amber-400' : 'bg-green-400'} h-1.5 rounded-full transition-all`);
+        safelySet('eng_dcc_load_pct', totalDCCkW === 0 ? 'N/A (無DCC)' : `${dccLoadPct.toFixed(1)}% · ${dccLimit === 'airflow' ? '風量限制' : '盤管限制'} · ε ${dccEps.toFixed(2)}`);
         const hwEl = document.getElementById('eng_heat_warn');
         if (hwEl) hwEl.classList.toggle('hidden', isHeatOK);
     },
@@ -2192,10 +2211,7 @@ const Sim3D = {
         const con = document.getElementById('three_target'); con.innerHTML = '';
         
         const H = App.data.heights;
-        H.u = parseInt(document.getElementById('h_upper').value) || 2500; 
-        H.r = parseInt(document.getElementById('h_room').value) || 4000; 
-        H.f = parseInt(document.getElementById('h_rf').value) || 800; 
-        H.s = parseInt(document.getElementById('h_sub').value) || 3500;
+        App.readHeights(H);
         const W = App.data.w, D = App.data.d;
 
         const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0a0f1d); 
@@ -2269,8 +2285,7 @@ const Sim3D = {
             mesh.userData = { layer: layerName, originY: mesh.position.y }; 
             scene.add(mesh); Sim3D.meshes.push(mesh); 
         };
-        addZone(-(H.f+H.s), H.s, 0x1e293b, 0.20, 'subfab'); 
-        addZone(-H.f, H.f, 0xfef08a, 0.12, 'rf'); 
+        if (!App.isSide()) { addZone(-(H.f+H.s), H.s, 0x1e293b, 0.20, 'subfab'); addZone(-H.f, H.f, 0xfef08a, 0.12, 'rf'); }
         addZone(0, H.r, 0xffffff, 0.04, 'room'); 
         addZone(H.r, H.u, 0x3b82f6, 0.08, 'plenum'); 
 
@@ -2281,9 +2296,19 @@ const Sim3D = {
         };
         _addEdge(W, H.r,       D, H.r/2,             0x94a3b8, 0.25);
         _addEdge(W, H.u,       D, H.r + H.u/2,       0x60a5fa, 0.20);
-        _addEdge(W, H.f + H.s, D, -(H.f + H.s)/2,   0x475569, 0.20);
+        if (!App.isSide()) _addEdge(W, H.f + H.s, D, -(H.f + H.s)/2,   0x475569, 0.20);
 
         // 高架地板穿孔格柵 (Raised Floor Perforated Visual)
+        const add3 = (obj, layer) => { obj.userData = { layer, originY: obj.position.y }; scene.add(obj); Sim3D.meshes.push(obj); return obj; };
+        if (window.CR3D) {
+            CR3D.reset();
+            scene.environment = CR3D.envMap(ren);
+            const fl = CR3D.buildFloors(W, D, H, { solid: App.isSide() });
+            add3(fl.room, 'room');
+            fl.sub.position.y = -(H.f + H.s); add3(fl.sub, 'subfab');
+            add3(CR3D.buildCeiling(W, D, H), 'plenum');
+            add3(CR3D.buildWalls(W, D, H), 'room');
+        } else {
         const rfGrid = new THREE.GridHelper(Math.max(W,D), 50, 0xf59e0b, 0x334155);
         rfGrid.position.y = 0; rfGrid.userData = { layer: 'room', originY: 0 };
         scene.add(rfGrid); Sim3D.meshes.push(rfGrid);
@@ -2292,8 +2317,9 @@ const Sim3D = {
         const ceilingGrid = new THREE.GridHelper(Math.max(W,D), 40, 0x60a5fa, 0x1e293b);
         ceilingGrid.position.y = H.r; ceilingGrid.userData = { layer: 'plenum', originY: H.r };
         scene.add(ceilingGrid); Sim3D.meshes.push(ceilingGrid);
+        }
 
-        const ffuLocs = [], shafts = [], machines = [], obstacles = [], dccsSub = [], dccsPlenum = [], mauDucts = [], exhaustDucts = [];
+        const ffuLocs = [], shafts = [], machines = [], obstacles = [], dccsSub = [], dccsPlenum = [], mauDucts = [], exhaustDucts = [], dccPending = [], dccsChase = [];
 
         // 遍歷所有物件進行 3D 擬真渲染
         App.data.objs.forEach(o => {
@@ -2301,6 +2327,7 @@ const Sim3D = {
             
             if(o.type === 'ffu') { 
                 h=300; y=H.r + h/2; ffuLocs.push(o); layerName = 'plenum';
+                if (window.CR3D) return;   // 由 CR3D.buildFFUs 以 InstancedMesh 一次建立
                 // 擬真 FFU 單元：邊框與高效率濾網面
                 const ffuGroup = new THREE.Group();
                 const ffuBox = new THREE.Mesh(new THREE.BoxGeometry(o.w, h, o.d), new THREE.MeshLambertMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.85 }));
@@ -2315,6 +2342,12 @@ const Sim3D = {
                 // 擬真半導體製程機台 (Process Tool Group)
                 h = o.h || 2500; y = h/2; layerName = 'room';
                 machines.push({x:o.x, z:o.y, w:o.w, d:o.d, h:h, heat: o.heat||0, heatPos: o.heatPos||'whole'});
+                if (window.CR3D) {
+                    const t = CR3D.buildTool(o, H);
+                    add3(t.room, 'room');
+                    if (t.sub) add3(t.sub, 'subfab');
+                    return;
+                }
                 
                 const toolGroup = new THREE.Group();
                 // 1. 主機身 (不鏽鋼銀灰)
@@ -2358,7 +2391,9 @@ const Sim3D = {
                 h=o.h || 2400; layerName = o.dccLoc === 'plenum' ? 'plenum' : 'subfab';
                 let dccData = {x:o.x, z:o.y, w:o.w, d:o.d, h:h, yCenter:0, id:o.id};
                 if(o.dccLoc === 'plenum') { y = H.r + 200 + h/2; dccData.yCenter = y; dccsPlenum.push(dccData); } 
+                else if(o.dccLoc === 'chase') { y = H.r + 30 + h/2; dccData.yCenter = y; dccsChase.push(dccData); layerName = 'plenum'; }   // 夾道頂部、靜壓層內
                 else { y = -(H.f + H.s) + h/2; dccData.yCenter = y; dccsSub.push(dccData); }
+                if (window.CR3D && o.dccLoc !== 'plenum') { dccPending.push(o); return; }   // 熱負荷算完後再建 (需配管管徑)
 
                 const dccGroup = new THREE.Group();
                 // 盤管主體鰭片組
@@ -2439,6 +2474,7 @@ const Sim3D = {
                 shafts.push(o); 
                 layerName = 'global'; 
 
+                if (App.isSide() && window.CR3D) { add3(CR3D.buildChase(o, H, W, D, { h: Sim3D.DESIGN.grilleH, bot: Sim3D.DESIGN.grilleBot }), 'global'); return; }
                 const shaftGroup = new THREE.Group();
 
                 // A. 無塵室與高架地板層封閉實體彩鋼夾心牆體 (Solid Cleanroom Wall)
@@ -2500,12 +2536,35 @@ const Sim3D = {
 
         Sim3D.recalcPhysics(); 
 
+        if (window.CR3D) {
+            const P = Sim3D.phys;
+            if (ffuLocs.length) add3(CR3D.buildFFUs(ffuLocs, H), 'plenum');
+            // DCC 冷量依迎風面積分配；冰水管以 ΔT 5 K 選管徑
+            const faceOf = o => Math.max(o.w, o.d) * (o.h || 2400);
+            const faceSum = App.data.objs.filter(o => o.type === 'dcc').reduce((s, o) => s + faceOf(o), 0) || 1;
+            dccPending.forEach(o => {
+                const capKW = (P ? P.totalDCCkW : 0) * faceOf(o) / faceSum;
+                if (o.dccLoc !== 'chase') { add3(CR3D.buildDCC(o, H, { capKW }), 'subfab'); return; }
+                // 夾道頂部盤管：上游 (來風側) = 夾道中心方向
+                const sh = shafts.find(s => Math.abs(o.x - s.x) <= s.w / 2 + 50 && Math.abs(o.y - s.y) <= s.d / 2 + 50);
+                const alongZ = o.d >= o.w, up = sh ? Math.sign(alongZ ? sh.x - o.x : sh.y - o.y) || null : null;
+                add3(CR3D.buildDCC(o, H, { capKW, plenum: true, chase: true, up, ySlab: H.u - 60, y0: H.r + 30 }), 'plenum');
+            });
+            const plumes = add3(CR3D.buildPlumes(machines, H, P), 'room');
+            CR3D.plumeGroup = plumes; plumes.visible = Sim3D.showPlumes !== false;
+            const dec = CR3D.buildDecor(App.data.decor, H);
+            add3(dec.room, 'room'); add3(dec.ceil, 'room');
+            CR3D.setYellow(!!Sim3D.isYellowRoom);
+        }
+
         // ════════════════════════════════════════════════════════════════
         // 核心粒子引擎 — 嚴格維持原版動力學模型與動態呈現方式
         // ════════════════════════════════════════════════════════════════
         let pCount = ffuLocs.length * 80; 
         if(pCount < 1200) pCount = 1200; 
         if(pCount > 15000) pCount = 15000;
+        const flowMode = !!window.CRFlow;
+        if (flowMode) pCount = Math.min(16000, Math.max(8000, ffuLocs.length * 100));   // 流場追蹤：顆粒小、數量多
         
         const posArr = new Float32Array(pCount * 3); 
         const colArr = new Float32Array(pCount * 3); 
@@ -2535,13 +2594,39 @@ const Sim3D = {
             colArr[i*3]=0.2; colArr[i*3+1]=0.5; colArr[i*3+2]=1.0;
         }
 
+        // 質量守恆流場 + 粒子追蹤 (cr_flow.js；側牆回風 / 高架地板回風)
+        let flow = null, fst = null;
+        if (flowMode) {
+            const P = Sim3D.phys || {}, sinks = [];
+            const exhs = App.data.objs.filter(o => o.type === 'exhaust');
+            let qRoom = 0;
+            exhs.filter(o => o.layer === 'room' && o.ductType !== 'main').forEach(o => {
+                const pts = CAD.computeOutlets(o), q = (o.exhCMH || 4500) / 3600 / Math.max(1, pts.length);
+                pts.forEach(pt => { sinks.push({ x: pt.x, y: (o.ductH || 800) / 2, z: pt.y, q }); qRoom += q; });
+            });
+            // 其餘製程排氣由機台本體抽出 (依發熱面積分配)
+            const rest = Math.max(0, (P.totalExhCMH || 0) / 3600 - qRoom), hot = machines.filter(m => m.heat > 0);
+            if (rest > 0 && hot.length) { const hs = hot.reduce((s, m) => s + m.heat * m.w * m.d, 0); hot.forEach(m => sinks.push({ x: m.x, y: m.h + 250, z: m.z, q: rest * m.heat * m.w * m.d / hs })); }
+            const t0 = performance.now();
+            flow = CRFlow.build({ W, D, H, mode: App.isSide() ? 'side' : 'raised', Qmau: (P.totalMauCMH || 0) / 3600, vFFU: P.ffuVel || parseFloat(document.getElementById('ffu_vel').value) || 0.45,
+                ffus: ffuLocs, chases: shafts, machines, roomSinks: sinks, kwPerM2: Sim3D.DESIGN.machKwPerM2,
+                pillars: App.data.objs.filter(o => o.type === 'pillar').map(o => ({ x: o.x, z: o.y, w: o.w, d: o.d })),
+                coils: App.data.objs.filter(o => o.type === 'dcc' && o.dccLoc === 'chase').map(o => ({ x: o.x, y: o.y, w: o.w, d: o.d, h: o.h || 1200, y0: H.r + 30 })),
+                subCoils: App.isSide() ? [] : App.data.objs.filter(o => o.type === 'dcc' && o.dccLoc === 'subfab').map(o => ({ x: o.x, y: o.y, w: o.w, d: o.d, h: o.h || 2400, y0: -(H.f + H.s) })),
+                mau: App.data.objs.filter(o => o.type === 'mau').map(o => ({ x: o.x, y: o.y, w: o.w, d: o.d, yb: (o.elev != null && !isNaN(o.elev)) ? o.elev : H.r + H.u - (o.ductH || 800) })),
+                grille: { bot: Sim3D.DESIGN.grilleBot, h: Sim3D.DESIGN.grilleH } });
+            Sim3D.flowMs = performance.now() - t0;
+            if (flow) { const nTr = Math.round(pCount * 0.12); fst = CRFlow.createParticles(flow, pCount - nTr, nTr); CRFlow.render(flow, fst, posArr, colArr, App.data.sim.viewMode || 'particle'); }
+        }
+        Sim3D.flow = flow; Sim3D.fst = fst;
+
         const geo = new THREE.BufferGeometry(); 
         geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3)); 
         geo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
         
         const pMat = new THREE.PointsMaterial({ 
-            vertexColors: true, size: 175, transparent: true, opacity: 0.82, 
-            sizeAttenuation: true, blending: THREE.AdditiveBlending, depthWrite: false 
+            vertexColors: true, size: flowMode ? Math.min(130, Math.max(80, Math.max(W, D) * 0.0027)) : 175, transparent: true, opacity: flowMode ? 0.95 : 0.82, map: flowMode ? (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, '#fff'); gr.addColorStop(0.5, 'rgba(255,255,255,0.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })() : null, 
+            sizeAttenuation: true, blending: flowMode ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false 
         });
         const particles = new THREE.Points(geo, pMat); 
         scene.add(particles);
@@ -2566,7 +2651,7 @@ const Sim3D = {
         const smokeMesh = new THREE.Points(smokeGeo, smokeMat);
         scene.add(smokeMesh);
 
-        let _sf = 0;
+        let _sf = 0; const _sv = [0, 0, 0];
         const animate = () => {
             Sim3D.frameId = requestAnimationFrame(animate); 
             if(window.TWEEN) TWEEN.update(); 
@@ -2576,27 +2661,28 @@ const Sim3D = {
 
             if(++_sf % 45 === 0) { 
                 let _tv = 0; 
-                for(let _i=0;_i<pCount;_i++) _tv+=Math.sqrt(meta[_i].vx**2+meta[_i].vy**2+meta[_i].vz**2); 
+                if (flow) _tv = fst.spd * 1000 * pCount; else for(let _i=0;_i<pCount;_i++) _tv+=Math.sqrt(meta[_i].vx**2+meta[_i].vy**2+meta[_i].vz**2); 
                 const _pc=document.getElementById('stat_pcount'),_pv=document.getElementById('stat_avgvel'); 
                 if(_pc) _pc.textContent=pCount.toLocaleString(); 
                 if(_pv) _pv.textContent=Math.round(_tv/pCount).toLocaleString(); 
             }
 
             const ffuVel = parseFloat(document.getElementById('ffu_vel').value) || 0.45;
-            const _avgHeatPct = machines.length > 0 ? machines.reduce((s,m)=>s+(m.heat||0),0)/machines.length : 20;
-            const _deltaT = 2.0 + _avgHeatPct * 0.06;
-            const _Ri = ffuVel > 0 ? (9.81 * (1/295) * _deltaT * (H.r/1000)) / (ffuVel * ffuVel) : 999;
-            const isForcedConvection = _Ri < 1.0;
+            const isForcedConvection = !Sim3D.phys || Sim3D.phys.Ri < 1.0;
             
             const pa = particles.geometry.attributes.position.array; 
             const ca = particles.geometry.attributes.color.array;
             const floorY = -(H.f + H.s); 
             const viewMode = App.data.sim.viewMode || 'particle';
+            const sideRet = App.isSide(), gTop = Sim3D.DESIGN.grilleBot + Sim3D.DESIGN.grilleH;
 
             // ════════════════════════════════════════════════════════════
             // 核心物理粒子狀態更新迴圈 (100% 保持原有動力呈現)
             // ════════════════════════════════════════════════════════════
-            for(let i = 0; i < pCount; i++) {
+            if (flow) {
+                CRFlow.step(flow, fst, { timeScale: dtScale, TI: Sim3D.phys ? Sim3D.phys.TI : 20 });
+                CRFlow.render(flow, fst, pa, ca, viewMode);
+            } else for(let i = 0; i < pCount; i++) {
                 let x = pa[i*3], y = pa[i*3+1], z = pa[i*3+2]; 
                 const m = meta[i]; 
                 let r=0.2, g=0.5, b=1.0; 
@@ -2711,7 +2797,38 @@ const Sim3D = {
                         m.az += (Math.random()-0.5) * 300;
                         m.heat *= 0.8;
                     }
-                    if(y < 0){ m.state='rf'; }
+                    if (sideRet) {
+                        // 側牆低位回風：下吹氣流觸地後橫向掃向最近夾道之回風口，越近地面牽引越強
+                        const zoneH = H.r * 0.45;
+                        if (y < zoneH && shafts.length) {
+                            if (!m.target || !m.target.chase) {
+                                let best = null, bd = Infinity;
+                                for (const s of shafts) {
+                                    const alongZ = s.d >= s.w, c = alongZ ? s.x : s.y, t = alongZ ? s.w : s.d, lim = (alongZ ? W : D) / 2 - 50;
+                                    for (const sg of [-1, 1]) {
+                                        const fc = c + sg * t / 2; if (Math.abs(fc) >= lim) continue;
+                                        const along = alongZ ? Math.max(s.y - s.d/2 + 200, Math.min(s.y + s.d/2 - 200, z)) : Math.max(s.x - s.w/2 + 200, Math.min(s.x + s.w/2 - 200, x));
+                                        const fx = alongZ ? fc : along, fz = alongZ ? along : fc;
+                                        const d2 = (fx - x) * (fx - x) + (fz - z) * (fz - z);
+                                        if (d2 < bd) { bd = d2; best = { x: fx, z: fz, obj: s, alongZ, sg, chase: true }; }
+                                    }
+                                }
+                                m.target = best;
+                            }
+                            if (m.target) {
+                                const kk = 1 - y / zoneH;
+                                const dx = m.target.x - x, dz = m.target.z - z, d = Math.sqrt(dx*dx + dz*dz) || 1;
+                                const spd = 300 + 1200 * kk + 600000 / (d + 400);
+                                m.vx += ((dx/d) * spd - m.vx) * 0.12 * kk; m.vz += ((dz/d) * spd - m.vz) * 0.12 * kk;
+                                if (d < 250 && y < gTop) {
+                                    m.state = 'shaft'; m.shaftObj = m.target.obj; m.cooled = false;
+                                    if (m.target.alongZ) x = m.target.x - m.target.sg * 150; else z = m.target.z - m.target.sg * 150;
+                                    m.target = null; m.vx = 0; m.vz = 0;
+                                }
+                            }
+                        }
+                        if (y < 40) { y = 40; m.vy = Math.abs(m.vy) * 0.1; }
+                    } else if(y < 0){ m.state='rf'; }
                 } else if(m.state === 'rf') { 
                     if(y<-H.f){ m.state='sub'; m.cooled=false; m.target=null; m.vy=-200; } else m.vy=-80; 
                 } else if(m.state === 'sub') {
@@ -2749,11 +2866,12 @@ const Sim3D = {
                     }
                 } else if(m.state === 'shaft') {
                     m.vy=800+Math.random()*600;
+                    if (sideRet && !m.cooled && dccsChase.length && y > gTop) m.cooled = true;   // 穿越夾道內 DCC
                     if(m.shaftObj){ const s=m.shaftObj; const relX=x-s.x,relZ=z-s.y; if(relX<-s.w/2){x=s.x-s.w/2;m.vx=Math.abs(m.vx)*0.5+50;} else if(relX>s.w/2){x=s.x+s.w/2;m.vx=-Math.abs(m.vx)*0.5-50;} if(relZ<-s.d/2){z=s.y-s.d/2;m.vz=Math.abs(m.vz)*0.5+50;} else if(relZ>s.d/2){z=s.y+s.d/2;m.vz=-Math.abs(m.vz)*0.5-50;} m.vx+=(Math.random()-0.5)*10; m.vz+=(Math.random()-0.5)*10; }
                     if(y>H.r+Math.random()*H.u){ m.state='plenum'; m.shaftObj=null; if(dccsPlenum.length>0 && m.freshness < 0.1) m.cooled=false; }
                 } else if(m.state === 'exhaust_capture') {
                     if(m.target) {
-                        const ddx=m.target.x-x, ddz=m.target.z-z, ddy=m.target.y-y; const ddd=Math.sqrt(ddx*ddx+ddz*ddy+ddy*ddy)+1; const spd = 400 + 800000/(ddd+50); m.vx=(ddx/ddd)*spd; m.vz=(ddz/ddd)*spd; m.vy=(ddy/ddd)*spd;
+                        const ddx=m.target.x-x, ddz=m.target.z-z, ddy=m.target.y-y; const ddd=Math.sqrt(ddx*ddx+ddz*ddz+ddy*ddy)+1; const spd = 400 + 800000/(ddd+50); m.vx=(ddx/ddd)*spd; m.vz=(ddz/ddd)*spd; m.vy=(ddy/ddd)*spd;
                         if(ddd < 150) { m.state = 'in_exhaust'; m.timer = 15; x = m.target.x; y = m.target.y; z = m.target.z; const pSpd = 1200; m.vx = 0; m.vy = 0; m.vz = 0; if(m.target.dir === 'up') m.vy = -pSpd; else if(m.target.dir === 'down') m.vy = pSpd; else if(m.target.dir === 'north') m.vz = pSpd; else if(m.target.dir === 'south') m.vz = -pSpd; else if(m.target.dir === 'east') m.vx = -pSpd; else if(m.target.dir === 'west') m.vx = pSpd; else m.vy = -pSpd; }
                     } else { m.state='sub'; }
                 } else if(m.state === 'in_exhaust') {
@@ -2816,8 +2934,13 @@ const Sim3D = {
                 for(let s=0; s<smokeCount; s++) {
                     if(smokeMeta[s].life > 0) {
                         smokeMeta[s].life -= 0.012;
-                        let sx = spa[s*3], sy = spa[s*3+1], sz = smokeMeta[s*3+2];
+                        let sx = spa[s*3], sy = spa[s*3+1], sz = spa[s*3+2];
                         
+                        if (flow) {           // 同一流場平流 + 紊流擴散
+                            CRFlow.smokeVel(flow, sx, sy, sz, _sv, Sim3D.phys ? Sim3D.phys.TI / 100 : 0.2);
+                            const k = 1000 * CRFlow.SPEED / 60 * dtScale;
+                            spa[s*3] += _sv[0] * k; spa[s*3+1] += _sv[1] * k; spa[s*3+2] += _sv[2] * k;
+                        } else {
                         // 機台避障與渦流
                         for(let mach of machines) {
                             if(sy < mach.h + 100 && sy > 0 && Math.abs(sx-mach.x) < mach.w/2 + 100 && Math.abs(sz-mach.z) < mach.d/2 + 100) {
@@ -2829,6 +2952,7 @@ const Sim3D = {
                         spa[s*3]   += smokeMeta[s].vx * 0.16;
                         spa[s*3+1] += smokeMeta[s].vy * 0.16;
                         spa[s*3+2] += smokeMeta[s].vz * 0.16;
+                        }
 
                         const alpha = Math.max(0, smokeMeta[s].life);
                         sca[s*3]   = 1.0 * alpha; 

@@ -14,7 +14,7 @@
         id: 'cooling_tower_hx',
         aliases: [],
         loop: 'liquid',
-        get optionLabel() { return t('arch.cooling_tower_hx.option', null, '🔷 密閉式冷卻水塔 (Closed-Circuit Cooling Tower / 100% 蒸發自然冷卻・零冰機)'); },
+        get optionLabel() { return t('arch.cooling_tower_hx.option', null, '密閉式冷卻水塔 (Closed-Circuit Cooling Tower / 100% 蒸發自然冷卻・零冰機)'); },
         get cardLabel() { return t('arch.cooling_tower_hx.card', null, '密閉式冷卻水塔 (零冰機)'); },
         get pillLabel() { return t('arch.cooling_tower_hx.pill', null, '閉式塔'); },
         get dashboardLabel() { return t('arch.cooling_tower_hx.dashboard', null, '密閉式冷卻水塔 (Closed-Circuit Cooling Tower)'); },
@@ -22,7 +22,7 @@
         terminal: 'cdu',
         schematic: 'single_loop',
         params: [
-            { key: 'ctApproachC', default: 6.0, min: 2, max: 12, step: 0.5, unit: '°C' },
+            { key: 'ctApproachC', default: 5.0, min: 2, max: 12, step: 0.5, unit: '°C' },
             {
                 key: 'hasPhe',
                 panel: 'custom',
@@ -58,9 +58,11 @@
                 get label() { return t('equip.closed_tower', null, 'Closed-Circuit Cooling Tower 密閉式冷卻水塔'); },
                 category: 'CoolingTower',
                 catalog: 'cooling_tower',
+                // V10-A2：密閉式架構只列密閉式（閉式盤管）型號；型錄有 tower_type 的以它為準，舊通用型號依名稱判斷
+                catalogFilter: (c) => c && (c.tower_type ? c.tower_type === 'closed_tower' : /closed|FXV|CXV/i.test(String(c.model || ''))),
                 role: 'heat_rejection',
                 resolver: 'tower',
-                defaultModelIndex: 1,
+                defaultModelIndex: 0,
                 defaultUnitCapKw: 1000,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
@@ -69,7 +71,7 @@
                 },
                 derate: (curItem, ctx) => {
                     if (typeof root.CoolingTowerEngine === 'undefined') return 1.0;
-                    const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw };
+                    const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw, rated_wb_c: curItem.wet_bulb_design_c };
                     return root.CoolingTowerEngine.deratedCapacityKW(spec, ctx.designCond.designWb)?.derate_factor ?? 1.0;
                 }
             },
@@ -83,7 +85,8 @@
                 defaultUnitCapKw: 5.5,
                 requiredKw: (ctx) => ctx.hydKw || 5.5,
                 calcQty: () => ({ qty: 3, n1: 3 })
-            }
+            },
+            root.CoolingArchHelpers.pumpEquipment('rej_pump', 'Heat Rejection Loop Pump 排熱側循環泵', (sys) => root.CoolingArchHelpers.archHasPhe(root.CoolingArchRegistry.get('cooling_tower_hx'), sys))
         ],
 
         stages: [
@@ -92,7 +95,7 @@
 
         operatingPoint(sys, w, equip) {
             const wb_c = (typeof w === 'number') ? w : (w?.wb ?? 20.0);
-            const ctApp = sys?.ctApproachC ?? 6.0;
+            const ctApp = sys?.ctApproachC ?? ((typeof root.A === 'function') ? root.A('design_rej_approach_c') : 5.0);
             const hasPhe = (sys?.hasPhe !== undefined && sys?.hasPhe !== null) ? !!sys.hasPhe : false;
             const pheApp = hasPhe ? (sys?.pheApproachC ?? 2.0) : 0.0;
             const tSup = sys?.fwsSupplyC ?? 40.0;
@@ -120,7 +123,7 @@
         topology(sys, op, design, extra) {
             const equip = extra?.equip || design?.equip;
             if (!op) op = this.operatingPoint(sys, { db: design?.designDb ?? 35.0, wb: design?.designWb ?? 28.0 }, equip, { design });
-            const ctApp = sys?.ctApproachC ?? 6.0;
+            const ctApp = sys?.ctApproachC ?? ((typeof root.A === 'function') ? root.A('design_rej_approach_c') : 5.0);
             const hasPhe = op?.hasPhe !== undefined ? op.hasPhe : ((sys?.hasPhe !== undefined && sys?.hasPhe !== null) ? !!sys.hasPhe : false);
             const fullThresh = op?.thresholds?.full ?? ((op?.temps?.fwsSup ?? 40.0) - ctApp - (hasPhe ? (sys?.pheApproachC ?? 2.0) : 0.0));
 
@@ -131,7 +134,7 @@
                     title: 'Compute Data Hall',
                     lines: [
                         t('topo.coldPlateLiq', null, 'Cold Plate 晶片液冷'),
-                        t('topo.chipWaterTemp', { sup: sys?.secSupplyC ?? 45, ret: sys?.secReturnC ?? 57 }, `晶片水溫: ${sys?.secSupplyC ?? 45} ⇄ ${sys?.secReturnC ?? 57}°C`)
+                        t('topo.chipWaterTemp', { sup: sys?.secSupplyC ?? ((typeof A === 'function') ? A('design_tcs_supply_c') : 45), ret: sys?.secReturnC ?? ((typeof A === 'function') ? A('design_tcs_return_c') : 55) }, `晶片水溫: ${sys?.secSupplyC ?? ((typeof A === 'function') ? A('design_tcs_supply_c') : 45)} ⇄ ${sys?.secReturnC ?? ((typeof A === 'function') ? A('design_tcs_return_c') : 55)}°C`)
                     ]
                 },
                 {
@@ -262,7 +265,7 @@
             const ctStage = CoolingStages.get('closed_tower');
             const ctRes = ctStage.simulate({
                 ...ctx,
-                approach_c: sys.ctApproachC ?? 6.0,
+                approach_c: sys.ctApproachC ?? ((typeof root.A === 'function') ? root.A('design_rej_approach_c') : 5.0),
                 devices: ctx.equip?.cooling_tower
             });
 

@@ -32,7 +32,7 @@
             .replace(/ASHRAE 手冊；影響排放水量/g, 'ASHRAE Handbook; affects blowdown water')
             .replace(/保守懲罰假設/g, 'Conservative penalty assumption')
             .replace(/HI 標準中型端吸泵/g, 'HI Standard End-Suction Pump')
-            .replace(/概估值，正式設計需依管路壓損計算（可用本站「水管風管壓損計算」工具）/g, 'Estimated baseline; detailed design per hydraulic calculation')
+            .replace(/概估值，正式設計需依管路壓損計算（可用本站「HydroFlow Studio」工具）/g, 'Estimated baseline; detailed design per hydraulic calculation')
             .replace(/公司內規（可調）/g, 'Internal guidelines (adjustable)')
             .replace(/ASHRAE 典型冰機排熱 = 冷凍噸/g, 'ASHRAE typical chiller heat rejection = RT')
             .replace(/園區集中冷站合約典型/g, 'District cooling contract typical')

@@ -6,9 +6,18 @@ const loaderText = document.getElementById('loader-text');
 
 // Module titles for loading indicator
 const moduleNames = {
-    'whitespace': 'GB200 液冷機房 (IT Load Space)',
+    'whitespace': 'Vera Rubin 液冷機房 (IT Load Space)',
     'mep-room': '關鍵機電灰區 (Power Room)',
-    'chiller-plant': '冰水動力中心 (Cooling Plant)'
+    'chiller-plant': '冰水動力中心 (Cooling Plant)',
+    'dsx-pod': 'DSX POD (模組化 AI 機房)'
+};
+
+// Module entry paths
+const modulePaths = {
+    'whitespace': './whitespace/whitespace.html',
+    'mep-room': './mep-room/mep-room.html',
+    'chiller-plant': './chiller-plant/chiller-plant.html',
+    'dsx-pod': './DSX-POD-Demo/index.html'
 };
 
 // Telemetry cache to prevent values from disappearing when switching views
@@ -43,7 +52,8 @@ function switchModule(moduleKey) {
     loaderText.innerText = `正在連結 ${moduleNames[moduleKey]}...`;
     loader.classList.add('active');
 
-    const targetSrc = `./${moduleKey}/${moduleKey}.html?v=` + Date.now();
+    const basePath = modulePaths[moduleKey] || `./${moduleKey}/${moduleKey}.html`;
+    const targetSrc = `${basePath}?v=` + Date.now();
     iframe.src = targetSrc;
 }
 
@@ -68,9 +78,10 @@ iframe.addEventListener('load', () => {
 // Map MEP scenarios to human-readable strings and styles
 const mepScenarios = {
     'normal': { text: '正常供電 (2N Grid Secured)', color: '#22c55e' },
-    'utilityFail': { text: '市電中斷! (UPS Battery Discharge)', color: '#ef4444' },
+    'feederLoss': { text: '市電 A 失電，母聯投入', color: '#f59e0b' },
+    'utilityFail': { text: '市電全停！800 VDC 電池放電中', color: '#ef4444' },
     'generator': { text: '發電機供電中 (Standby EDG Supplying)', color: '#f97316' },
-    'bypass': { text: '旁路維修模式', color: '#fbbf24' }
+    'bypass': { text: 'SST-A 維修，B 側單獨供電', color: '#fbbf24' }
 };
 
 // Listen to postMessage telemetry from the three modules

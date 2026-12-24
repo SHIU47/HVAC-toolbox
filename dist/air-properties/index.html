@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<script>
+(function(_0x5a0c86,_0x50a565){var _0x2849e3={_0xb823bf:0x1b7,_0x4099bd:0x1b8,_0x53ed1b:0x1b1,_0x230bcd:0x1c0,_0xab280a:0x1bf,_0x21eed0:0x1ba,_0x553cf7:0x1b9},_0x222a75=_0x45a4,_0x48bc70=_0x5a0c86();while(!![]){try{var _0x7bce82=parseInt(_0x222a75(_0x2849e3._0xb823bf))/0x1+parseInt(_0x222a75(0x1b6))/0x2+parseInt(_0x222a75(_0x2849e3._0x4099bd))/0x3*(-parseInt(_0x222a75(_0x2849e3._0x53ed1b))/0x4)+parseInt(_0x222a75(_0x2849e3._0x230bcd))/0x5+parseInt(_0x222a75(_0x2849e3._0xab280a))/0x6+parseInt(_0x222a75(_0x2849e3._0x21eed0))/0x7+-parseInt(_0x222a75(_0x2849e3._0x553cf7))/0x8;if(_0x7bce82===_0x50a565)break;else _0x48bc70['push'](_0x48bc70['shift']());}catch(_0x53a195){_0x48bc70['push'](_0x48bc70['shift']());}}}(_0x5d94,0xa111e),(function(){var _0x19ecd9={_0x155b24:0x1be,_0xc9e85a:0x1b4,_0x48d15d:0x1b0},_0x32f635={_0x500555:0x1b0},_0x6c5bb4=_0x45a4;document[_0x6c5bb4(0x1bd)](_0x6c5bb4(0x1b2),function(_0x47c89f){var _0x1d200b=_0x6c5bb4;_0x47c89f[_0x1d200b(_0x32f635._0x500555)]();}),document['addEventListener'](_0x6c5bb4(0x1bc),function(_0x4aecb6){var _0x543e41=_0x6c5bb4;if(_0x4aecb6[_0x543e41(0x1b3)]===_0x543e41(0x1b5)||_0x4aecb6[_0x543e41(_0x19ecd9._0x155b24)]&&_0x4aecb6[_0x543e41(_0x19ecd9._0xc9e85a)]&&['i','I','j','J','c','C','k','K'][_0x543e41(0x1bb)](_0x4aecb6[_0x543e41(0x1b3)])||_0x4aecb6[_0x543e41(_0x19ecd9._0x155b24)]&&['u','U','s','S'][_0x543e41(0x1bb)](_0x4aecb6[_0x543e41(0x1b3)]))return _0x4aecb6[_0x543e41(_0x19ecd9._0x48d15d)](),_0x4aecb6['stopPropagation'](),![];});}()));function _0x45a4(_0x27a119,_0x2474c5){_0x27a119=_0x27a119-0x1b0;var _0x5d944a=_0x5d94();var _0x45a4ab=_0x5d944a[_0x27a119];return _0x45a4ab;}function _0x5d94(){var _0x4ec4bd=['699738NbQlsG','1289717zRnuuM','3DqJvly','14159704jiHzeL','2061654BUeioM','includes','keydown','addEventListener','ctrlKey','7890504MEerLY','2322130KGBCvC','preventDefault','5135652KhTdAf','contextmenu','key','shiftKey','F12'];_0x5d94=function(){return _0x4ec4bd;};return _0x5d94();}
+</script>
+    <script src="../security.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>空氣性質分析</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <div class="brand">
+                <div class="logo" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h11a3 3 0 1 0-3-3M3 16h15a3 3 0 1 1-3 3M3 12h18"/></svg>
+                </div>
+                <div>
+                    <h1><span data-i18n="appTitle">空氣性質分析</span><span class="ver">V3.0</span></h1>
+                    <p data-i18n="appSub">濕空氣狀態點 · A → B 處理負荷 · 空氣線圖</p>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="shell">
+        <aside class="card panel" id="panel" aria-label="Inputs"></aside>
+        <main class="main">
+            <div class="banner" id="banner" role="alert" hidden></div>
+            <div id="view" class="main"></div>
+        </main>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+
+    <script src="./js/psychro.js"></script>
+    <script src="./js/chart.js"></script>
+    <script src="./js/i18n.js"></script>
+    <script src="./js/app.js"></script>
+</body>
+</html>

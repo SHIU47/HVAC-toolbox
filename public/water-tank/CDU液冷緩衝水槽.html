@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CDU 供水緩衝水槽 — 暫態熱緩衝與 3D 混合選型計算書</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <style>
     :root {
@@ -1037,7 +1038,7 @@
       <div class="card panel tbl-card">
         <div class="panel-h"><h3>候選容積敏感度比較</h3><span id="optsCaption"></span></div>
         <div class="tbl-wrap"><table class="tb">
-          <thead><tr><th>候選容積</th><th>有效容積</th><th>外形 Ø &times; 高</th><th>停留時間</th><th>峰值 Model A</th><th>峰值 Model B</th><th>峰值 Model C</th><th>溫度餘裕（基準）</th><th>熱恢復時間</th><th>選型狀態</th></tr></thead>
+          <thead><tr><th>候選容積</th><th>有效容積</th><th>外形 Ø &times; 高</th><th>停留時間</th><th>峰值 Model A</th><th>峰值 Model B</th><th>峰值 Model C</th><th>溫度餘裕（基準）</th><th>熱恢復時間</th><th>篩選結果</th><th>選型狀態</th></tr></thead>
           <tbody id="optsBody"></tbody>
         </table></div>
       </div>
@@ -1089,6 +1090,7 @@
 'use strict';
 
 /* ===================== 計算引擎 ===================== */
+window.SurgeTankEngine = null;
 const SurgeTankEngine = (() => {
   const FLUIDS = {
     pg25: { name: '丙二醇 25%', rho: 1012, cp: 3.95, beta: 4.5e-4 },   // beta：40–45 °C 體積膨脹係數近似值 (1/K)
@@ -1487,9 +1489,39 @@ const SurgeTankEngine = (() => {
     };
   }
 
-  function selectTank(raw, tank) {
+  // 候選規格篩選：硬性條件（選型基準溫升、混合不分層 Ri < 1）＋ 熱恢復時間（可恢復時須在允許時間內）
+  function screenOption(ev, tank) {
+    const reasons = [];
+    if (!ev.thermalPass) reasons.push('溫升超標');
+    if (tank.needTank && ev.size + EPS < tank.vRequired) reasons.push('小於設計需求');
+    if (ev.recoveryTime === 'warn') reasons.push('熱恢復超時');
+    if (ev.mix && ev.mix.riStatus === 'fail') reasons.push('Ri ≥ 1 分層');
+    return { ok: reasons.length === 0, reasons };
+  }
+  function nextCandidate(v) {
+    if (v + EPS < MAX_CANDIDATE) return CANDIDATE_VOLUMES.find(x => x > v + EPS);
+    return Math.ceil(v / EXT_STEP + EPS) * EXT_STEP > v + EPS ? Math.ceil(v / EXT_STEP + EPS) * EXT_STEP : v + EXT_STEP;
+  }
+  /* 自動選型：自設計需求的最小候選起往上搜尋（至 4 倍設計需求），取第一個通過全部篩選者
+     · 加大水槽可縮短 Model A 熱恢復時間（門檻能量 ρ·cp·V·ΔT_thr 變大），故恢復時間不足時往上找
+     · Ri 與混合時間隨容積變差，若最小規格已分層則加大無效 → 退回最小候選並由檢核標示       */
+  function autoSelect(ctx, tank) {
+    const first = tank.autoSize, limit = Math.max(first, tank.vRequired * 4);
+    const tried = [];
+    for (let v = first, k = 0; v !== undefined && v <= limit + EPS && k < 40; v = nextCandidate(v), k++) {
+      const sc = screenOption(evaluateTank(ctx, v), tank);
+      tried.push({ size: v, reasons: sc.reasons });
+      if (sc.ok) return { size: v, first, tried, screened: true };
+    }
+    return { size: first, first, tried, screened: false };
+  }
+  function selectTank(raw, tank, ctx) {
     if (raw.sizeChoice === 'custom') return { mode: 'custom', size: raw.customSize, candidatePass: true, extended: false };
-    if (raw.sizeChoice === 'auto') return { mode: 'auto', size: tank.autoSize, candidatePass: true, extended: tank.extended };
+    if (raw.sizeChoice === 'auto') {
+      if (!tank.needTank || !ctx) return { mode: 'auto', size: tank.autoSize, candidatePass: true, extended: tank.extended, first: tank.autoSize, tried: [], screened: true };
+      const a = autoSelect(ctx, tank);
+      return { mode: 'auto', size: a.size, candidatePass: true, extended: isExtended(a.size), first: a.first, tried: a.tried, screened: a.screened };
+    }
     return { mode: 'manual', size: raw.sizeChoice, candidatePass: isCandidate(raw.sizeChoice), extended: false };
   }
 
@@ -1514,13 +1546,16 @@ const SurgeTankEngine = (() => {
     const ctx = { u, tr, p, tank, flowM3s, flow, cap, fluid, catchUp, dTjet: tr.maxDeficitKw / flow.mcpEvt };
     const nozzle = pickNozzle(flowM3s, u.nozzleDN);
     const eductorDpKPa = MIX.EDUCTOR_K * fluid.rho * u.jetVel * u.jetVel / 2 / 1000;
-    const selection = selectTank(u, tank);
+    const selection = selectTank(u, tank, ctx);
     const sel = evaluateTank(ctx, selection.size || 0);
     sel.nominal = selection.size;
     const base = selection.size || tank.autoSize;
-    let sizes = base > 0 ? CANDIDATE_VOLUMES.filter(s => s >= base / 4 - EPS && s <= Math.max(base * 4, 0.2) + EPS) : [];
-    if (base > 0 && !sizes.some(s => Math.abs(s - base) < EPS)) sizes = sizes.concat(base).sort((a, b) => a - b);
-    const options = sizes.map(s => evaluateTank(ctx, s));
+    const lo = Math.min(base, tank.autoSize || base);
+    let sizes = base > 0 ? CANDIDATE_VOLUMES.filter(s => s >= lo / 4 - EPS && s <= Math.max(base * 4, 0.2) + EPS) : [];
+    [base, tank.autoSize].forEach(v => { if (v > 0 && !sizes.some(s => Math.abs(s - v) < EPS)) sizes.push(v); });
+    sizes.sort((a, b) => a - b);
+    const options = sizes.map(s => s === selection.size ? sel : evaluateTank(ctx, s));
+    options.forEach(o => { o.screen = screenOption(o, tank); });
     const candidate = selection.extended ? 'warn' : !selection.candidatePass ? 'fail' : selection.mode === 'custom' ? 'info' : 'pass';
     const hasTank = (selection.size || 0) > 0;
     const thermal = tr.sustained ? 'fail' : hasTank ? (sel.thermalPass ? 'pass' : 'fail') : (peakNoTank <= u.tempMax + EPS ? 'pass' : 'fail');
@@ -1560,7 +1595,7 @@ const SurgeTankEngine = (() => {
     };
   }
 
-  return { FLUIDS, CANDIDATE_VOLUMES, MAX_CANDIDATE, EXT_STEP, EPS, MIX, NOZZLE_DN, pickNozzle, CONFIG_N, solveModelC, requiredVeffC, profile, buildProfile, solveTransient, solveModelB, requiredVeffB, solveTank, evaluateTank, selectTank, recoveryCapacity, tankDims, pickCandidate, isCandidate, isExtended, calcUnit, eventFlowFrac, validateInput, validate: validateInput, calculate };
+  return { screenOption, autoSelect, FLUIDS, CANDIDATE_VOLUMES, MAX_CANDIDATE, EXT_STEP, EPS, MIX, NOZZLE_DN, pickNozzle, CONFIG_N, solveModelC, requiredVeffC, profile, buildProfile, solveTransient, solveModelB, requiredVeffB, solveTank, evaluateTank, selectTank, recoveryCapacity, tankDims, pickCandidate, isCandidate, isExtended, calcUnit, eventFlowFrac, validateInput, validate: validateInput, calculate };
 })();
 
 /* ===================== Three.js 3D 強制湍流混合緩衝槽模擬器 ===================== */
@@ -2535,6 +2570,16 @@ function buildChecks(r) {
     v: `設計需求 ${fx(r.tank.vRequired, 2)} m³ > 內建上限 ${fx(r.tank.maxCandidateVolume)} m³，自動以 ${fx(SurgeTankEngine.EXT_STEP)} m³ 進位為 ${fx(sel.size, 2)} m³`, d: '此為暫態模擬用之工程建議規格，請向水槽廠商確認可製作的標準尺寸，或考慮改用多座並聯' });
   else if (!sel.candidatePass) c.push({ id: 'chk-candidate', s: 'fail', t: '選定容積不在候選庫', v: `${fx(sel.size, 3)} m³`, d: '請改選候選容積或使用「自訂」' });
   else if (sel.mode === 'custom') c.push({ id: 'chk-candidate', s: 'info', t: '自訂設備容積', v: `${fx(sel.size, 3)} m³（非內建候選）`, d: '請確認為實際設備的標稱容積規格' });
+  if (sel.mode === 'auto' && hasTank && sel.tried && sel.tried.length) {
+    const up = sel.size > sel.first + 1e-9;
+    c.push({ id: 'chk-autosel', s: sel.screened ? (up ? 'info' : 'pass') : 'warn', t: '自動選型篩選',
+      v: up ? `設計需求最小候選 ${fx(sel.first, 3)} m³ 不符（${sel.tried[0].reasons.join('、')}），加大至 ${fx(sel.size, 3)} m³`
+        : sel.screened ? `${fx(sel.size, 3)} m³ 同時符合溫升、熱恢復時間與混合條件`
+          : `搜尋至 ${fx(sel.tried[sel.tried.length - 1].size, 3)} m³ 仍無規格全部符合，維持最小候選 ${fx(sel.size, 3)} m³`,
+      d: up ? '加大水槽可提高恢復門檻能量（ρ·cp·V·ΔT_thr），縮短熱恢復時間；若不希望加大，可提高 CDU 可用冷量、加快冷量反應或放寬允許恢復時間'
+        : sel.screened ? '篩選條件：選型基準溫升 ≤ 上限、熱恢復時間 ≤ 允許值（可恢復時）、Richardson 數 < 1'
+          : `未通過原因：${sel.tried[sel.tried.length - 1].reasons.join('、')}；加大水槽無法解決，請調整 CDU 冷量反應、可用冷量或噴射混合條件` });
+  }
   if (hasTank && s.belowRequired) c.push({ id: 'chk-size', s: s.thermalPass ? 'warn' : 'fail', t: '選定容積小於設計需求',
     v: `${fx(sel.size, 3)} m³ < 設計需求 ${fx(r.tank.vRequired, 3)} m³`, d: s.thermalPass ? '未扣設計餘裕時仍在上限內，但已吃掉安全餘裕' : '請改用較大容積或設回「自動」' });
 
@@ -2971,12 +3016,12 @@ function render(result) {
   const ic = { pass: 'OK', warn: '!', fail: 'X', info: 'i', na: '-' };
   $('checkList').innerHTML = checks.map(c => `<li class="chk ${c.s}" id="${c.id}"><span class="dot">${ic[c.s]}</span><div><div class="chk-t">${esc(c.t)}<span class="lvl">${LV[c.s]}</span></div><div class="chk-v">${esc(c.v)}</div><div class="chk-d">${esc(c.d)}</div></div></li>`).join('');
   setText('checkSummary', `${checks.filter(c => c.s === 'pass').length} 通過 · ${warns.length} 需確認${fails.length ? ` · ${fails.length} 不通過` : ''}`);
-  setText('optsCaption', `設計需求 ${fx(t.vRequired, 3)} m³ · 點擊任一列可套用該規格`);
+  setText('optsCaption', `設計需求 ${fx(t.vRequired, 3)} m³ · 自動選型 = 同時符合溫升（Model ${r.basis}）、熱恢復時間、混合不分層的最小候選 · 點擊任一列可套用`);
   $('optsBody').innerHTML = r.options.length ? r.options.map(o => {
     const cur = Math.abs(o.size - (sel.size || -1)) < 1e-9;
     return `<tr class="${cur ? 'cur' : ''}" tabindex="0" role="button" aria-selected="${cur}" aria-label="套用 ${fx(o.size, 2)} m³ 候選容積" onclick="pickSize(${o.size})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();pickSize(${o.size})}">` +
-      `<td>${fx(o.size, 2)} m³</td><td>${fx(o.vTankEff, 3)} m³</td><td>${fx(o.dims.D, 2)} × ${fx(o.dims.H, 2)} m</td><td>${f1(o.residenceSec)} s</td><td${r.basis === 'A' ? ' style="font-weight:700"' : ''}>${tempTxt(o.peakA)}</td><td${r.basis === 'B' ? ' style="font-weight:700"' : ''}>${tempTxt(o.peakB)}</td><td${r.basis === 'C' ? ' style="font-weight:700"' : ''}>${tempTxt(o.peakC)}</td><td>${Number.isFinite(o.thermalMarginK) ? f1(o.thermalMarginK) + ' K' : '—'}</td><td>${secTxt(o.recoverySec)}</td><td>${optionStatus(r, o)}</td></tr>`;
-  }).join('') : '<tr><td colspan="10">不需水槽</td></tr>';
+      `<td>${fx(o.size, 2)} m³</td><td>${fx(o.vTankEff, 3)} m³</td><td>${fx(o.dims.D, 2)} × ${fx(o.dims.H, 2)} m</td><td>${f1(o.residenceSec)} s</td><td${r.basis === 'A' ? ' style="font-weight:700"' : ''}>${tempTxt(o.peakA)}</td><td${r.basis === 'B' ? ' style="font-weight:700"' : ''}>${tempTxt(o.peakB)}</td><td${r.basis === 'C' ? ' style="font-weight:700"' : ''}>${tempTxt(o.peakC)}</td><td>${Number.isFinite(o.thermalMarginK) ? f1(o.thermalMarginK) + ' K' : '—'}</td><td>${secTxt(o.recoverySec)}</td><td class="why">${o.screen.ok ? '<span style="color:var(--pass);font-weight:700">符合</span>' : o.screen.reasons.map(x => `<span style="color:${x === '熱恢復超時' ? 'var(--warn)' : 'var(--fail)'}">${x}</span>`).join('<br>')}</td><td>${optionStatus(r, o)}</td></tr>`;
+  }).join('') : '<tr><td colspan="11">不需水槽</td></tr>';
   $('calcSteps').innerHTML = buildSteps(r).map((x, i) => `<li><span class="n">${i + 1}</span><div><div class="st-t">${x[0]}</div><code>${x[1]}</code></div></li>`).join('');
 }
 
@@ -3068,9 +3113,9 @@ function buildWorkbook(r) {
   const TBvals = times.map(t => u.tempSupply + s.modelB.xAt(t));
 
   const rows = [];
-  const line = (cells, key) => rows.push({ key, cells });
-  const inp = (key, label, v, unit, note) => line([label, v, unit, note || ''], key);
-  const calc = (key, label, f, v, unit, note) => line([label, { f, v }, unit, note || ''], key);
+  const line = (cells, key, kind) => rows.push({ key, cells, kind: kind || (rows.length === 0 ? 'title' : (cells[1] === '數值' || cells[1] === '結果') ? 'head' : 'judge') });
+  const inp = (key, label, v, unit, note) => line([label, v, unit, note || ''], key, 'in');
+  const calc = (key, label, f, v, unit, note) => line([label, { f, v }, unit, note || ''], key, 'calc');
   line(['CDU 供水緩衝水槽 — 計算書', '', '', '']);
   line(['一、輸入', '數值', '單位', '說明']);
   inp('capU', '單台 CDU 額定容量', raw.cduCap, 'kW', '輸入永遠為單台基準');
@@ -3256,19 +3301,225 @@ function buildWorkbook(r) {
   XLSX.utils.book_append_sheet(wb, wsCalc, 'Calculation');
   XLSX.utils.book_append_sheet(wb, wsT, 'Transient');
   XLSX.utils.book_append_sheet(wb, wsA, 'Assumptions');
-  return { wb, addr, times };
+  return { wb, addr, times, rows };
 }
 
-function exportToExcel() {
+/* ---------- Excel 樣式層（ExcelJS）：沿用上方經 XlsxEval 交叉核對的 SheetJS 公式內容，只加上版面與格式 ----------
+   · 藍字黃底 = 使用者輸入；紫字 = 瀏覽器求解器數值（Model B/C、恢復時刻，非 Excel 公式）；黑字 = Excel 公式
+   · PASS / WARNING / FAIL 以條件式格式著色，於 Excel 修改輸入重算後顏色同步更新                         */
+const XS = {
+  font: 'Microsoft JhengHei', navy: 'FF0F172A', slate: 'FF334155', accent: 'FF0284C7', accentSoft: 'FFE0F2FE',
+  line: 'FFCBD5E1', lineSoft: 'FFE2E8F0', head: 'FFF1F5F9', zebra: 'FFF8FAFC', muted: 'FF64748B', white: 'FFFFFFFF',
+  input: 'FF1D4ED8', inputFill: 'FFFFFBEB', engine: 'FF6D28D9', engineFill: 'FFF5F3FF', sel: 'FFDCFCE7',
+  st: { PASS: ['FF15803D', 'FFDCFCE7'], WARNING: ['FFB45309', 'FFFEF3C7'], FAIL: ['FFDC2626', 'FFFEE2E2'], 'N/A': ['FF64748B', 'FFF1F5F9'] }
+};
+const xsFill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+const xsBorder = (argb = XS.lineSoft) => { const b = { style: 'thin', color: { argb } }; return { top: b, left: b, bottom: b, right: b }; };
+const xsFont = (o = {}) => Object.assign({ name: XS.font, size: 10, color: { argb: XS.navy } }, o);
+function xsSheet(wb, name, widths, landscape, tab) {
+  const ws = wb.addWorksheet(name, {
+    properties: { tabColor: { argb: tab || XS.accent } },
+    views: [{ showGridLines: false }],
+    pageSetup: { paperSize: 9, orientation: landscape ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      margins: { left: 0.5, right: 0.5, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 } },
+    headerFooter: { oddFooter: '&L&8CDU 供水緩衝水槽計算書 · HVAC-Pro&R&8第 &P / &N 頁' }
+  });
+  ws.columns = widths.map(w => ({ width: w }));
+  return ws;
+}
+function xsTitle(ws, row, nCols, text) {
+  for (let c = 1; c <= nCols; c++) { const x = ws.getCell(row, c); x.fill = xsFill(XS.navy); }
+  const t = ws.getCell(row, 1);
+  t.value = text; t.font = xsFont({ size: 15, bold: true, color: { argb: XS.white } }); t.alignment = { vertical: 'middle', indent: 1 };
+  ws.getRow(row).height = 32;
+}
+function xsHeadRow(ws, row, nCols) {
+  for (let c = 1; c <= nCols; c++) {
+    const x = ws.getCell(row, c);
+    x.font = xsFont({ bold: true, size: 10, color: { argb: XS.white } }); x.fill = xsFill(XS.accent);
+    x.alignment = { vertical: 'middle', horizontal: c === 1 ? 'left' : 'center', wrapText: true, indent: c === 1 ? 1 : 0 };
+  }
+  ws.getRow(row).height = 22;
+}
+function xsStatusCF(ws, ref) {
+  ws.addConditionalFormatting({ ref, rules: Object.keys(XS.st).map((k, i) => ({
+    type: 'containsText', operator: 'containsText', text: k, priority: i + 1,
+    style: { font: { bold: true, color: { argb: XS.st[k][0] } }, fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: XS.st[k][1] } } }
+  })) });
+}
+// SheetJS 儲存格 → ExcelJS 值（公式保留並附快取結果）
+function xsCopy(sjWs, addr, dst) {
+  const c = sjWs[addr];
+  if (!c) return null;
+  dst.value = c.f ? { formula: c.f, result: c.v } : c.v;
+  if (c.z) dst.numFmt = c.z;
+  return c;
+}
+
+function buildStyledWorkbook(r, built) {
+  const { wb: sj, rows } = built;
+  const raw = r.raw, s = r.sel, sel = r.selection;
+  const XJS = typeof ExcelJS !== 'undefined' ? ExcelJS : (typeof window !== 'undefined' ? window.ExcelJS : null);
+  const wb = new XJS.Workbook();
+  wb.creator = 'HVAC-Pro'; wb.created = new Date();
+  const range = ws => XLSX.utils.decode_range(ws['!ref']);
+  const enc = (R, C) => XLSX.utils.encode_cell({ r: R, c: C });
+
+  /* ---- Summary ---- */
+  const sjS = sj.Sheets.Summary, rgS = range(sjS);
+  const wS = xsSheet(wb, 'Summary', [36, 58], false, XS.navy);
+  for (let R = 0; R <= rgS.e.r; R++) {
+    const a = wS.getCell(R + 1, 1), b = wS.getCell(R + 1, 2);
+    const ca = xsCopy(sjS, enc(R, 0), a); xsCopy(sjS, enc(R, 1), b);
+    if (R === 0) { xsTitle(wS, 1, 2, ca ? ca.v : ''); continue; }
+    if (!ca) { wS.getRow(R + 1).height = 8; continue; }
+    a.font = xsFont({ bold: true, color: { argb: XS.slate } }); a.fill = xsFill(XS.head);
+    a.alignment = { vertical: 'middle', indent: 1, wrapText: true };
+    b.font = xsFont(); b.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true, indent: 1 };
+    if (typeof (sjS[enc(R, 1)] || {}).v === 'number' && !b.numFmt) b.numFmt = '#,##0.###';
+    [a, b].forEach(x => { x.border = xsBorder(); });
+    const lab = String(ca.v);
+    if (/選定單槽標稱容積|加水槽後供水最高（選型基準）|設計需求 m³/.test(lab)) { b.font = xsFont({ bold: true, size: 12, color: { argb: XS.accent } }); a.fill = xsFill(XS.accentSoft); }
+    wS.getRow(R + 1).height = 19;
+  }
+  xsStatusCF(wS, `B2:B${rgS.e.r + 1}`);
+
+  /* ---- Calculation ---- */
+  const sjC = sj.Sheets.Calculation;
+  const wC = xsSheet(wb, 'Calculation', [46, 17, 12, 58], false, XS.accent);
+  let inInputs = true, zebra = 0;
+  rows.forEach((row, i) => {
+    const R = i + 1;
+    const cells = [1, 2, 3, 4].map(c => wC.getCell(R, c));
+    const src = cells.map((x, k) => xsCopy(sjC, enc(i, k), x));
+    if (row.kind === 'title') { xsTitle(wC, R, 4, src[0] ? src[0].v : ''); return; }
+    if (row.kind === 'head') {
+      if (i > 1) inInputs = false;
+      xsHeadRow(wC, R, 4); zebra = 0; return;
+    }
+    const [a, b, c, d] = cells;
+    a.font = xsFont(); a.alignment = { vertical: 'middle', wrapText: true, indent: 1 };
+    c.font = xsFont({ size: 9, color: { argb: XS.muted } }); c.alignment = { horizontal: 'center', vertical: 'middle' };
+    d.font = xsFont({ size: 9, color: { argb: XS.muted } }); d.alignment = { vertical: 'middle', wrapText: true };
+    b.alignment = { horizontal: 'right', vertical: 'middle' };
+    if (row.kind === 'in' && inInputs) { b.font = xsFont({ bold: true, color: { argb: XS.input } }); b.fill = xsFill(XS.inputFill); }
+    else if (row.kind === 'in') { b.font = xsFont({ bold: true, color: { argb: XS.engine } }); b.fill = xsFill(XS.engineFill); if (!d.value) d.value = '瀏覽器求解器數值'; }
+    else if (row.kind === 'judge') { a.font = xsFont({ bold: true }); b.alignment = { horizontal: 'center', vertical: 'middle' }; }
+    else b.font = xsFont();
+    if (row.kind !== 'in' && zebra++ % 2) [a, c, d].forEach(x => { x.fill = xsFill(XS.zebra); });
+    if (typeof (src[1] || {}).v === 'string') b.alignment = { horizontal: 'center', vertical: 'middle' };
+    cells.forEach(x => { x.border = xsBorder(); });
+    wC.getRow(R).height = Math.max(19, 13 * Math.ceil(String(d.value || '').length / 52));
+  });
+  xsStatusCF(wC, `B2:B${rows.length}`);
+  wC.views = [{ state: 'frozen', ySplit: 1, showGridLines: false }];
+
+  /* ---- Transient ---- */
+  const sjT = sj.Sheets.Transient, rgT = range(sjT), nT = rgT.e.r + 1, nCT = rgT.e.c + 1;
+  const wT = xsSheet(wb, 'Transient', [10, 12, 13, 17, 14, 14, 14, 16, 14, 10, 11], true, 'FF10B981');
+  const fmtT = ['0.00', '#,##0.0', '#,##0.0', '#,##0.0', '#,##0', '#,##0', '0.00', '0.00', '0.00', '@', '0'];
+  for (let R = 0; R < nT; R++) for (let C = 0; C < nCT; C++) {
+    const x = wT.getCell(R + 1, C + 1);
+    xsCopy(sjT, enc(R, C), x);
+    if (R === 0) continue;
+    x.numFmt = fmtT[C]; x.font = xsFont(); x.border = xsBorder(); x.alignment = { horizontal: 'center', vertical: 'middle' };
+    if (R % 2 === 0) x.fill = xsFill(XS.zebra);
+  }
+  xsHeadRow(wT, 1, nCT); wT.getRow(1).height = 34;
+  if (nT > 1) {
+    wT.addConditionalFormatting({ ref: `G2:I${nT}`, rules: [{ type: 'colorScale', priority: 1,
+      cfvo: [{ type: 'num', value: raw.tempSupply }, { type: 'num', value: (raw.tempSupply + raw.tempMax) / 2 }, { type: 'num', value: raw.tempMax }],
+      color: [{ argb: 'FFBAE6FD' }, { argb: 'FFFDE68A' }, { argb: 'FFFCA5A5' }] }] });
+    wT.addConditionalFormatting({ ref: `D2:D${nT}`, rules: [{ type: 'dataBar', priority: 2, cfvo: [{ type: 'min' }, { type: 'max' }], color: { argb: 'FFF97316' }, gradient: true }] });
+    wT.addConditionalFormatting({ ref: `A2:K${nT}`, rules: [
+      { type: 'expression', priority: 3, formulae: ['$J2=TRUE'], style: { font: { bold: true, color: { argb: 'FFB45309' } } } },
+      { type: 'expression', priority: 4, formulae: ['$K2=1'], style: { font: { bold: true, color: { argb: 'FF15803D' } } } }] });
+  }
+  wT.views = [{ state: 'frozen', ySplit: 1, xSplit: 1, showGridLines: false }];
+  wT.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: nCT } };
+
+  /* ---- Options（候選容積篩選，瀏覽器求解結果） ---- */
+  const wO = xsSheet(wb, 'Options', [12, 12, 15, 11, 13, 13, 13, 12, 14, 22, 18], true, 'FFF59E0B');
+  xsTitle(wO, 1, 11, `候選容積篩選與比較（Model ${r.basis} 選型；設計需求 ${fx(r.tank.vRequired, 3)} m³）`);
+  wO.mergeCells(2, 1, 2, 11);
+  const cap = wO.getCell(2, 1);
+  cap.value = `自動選型 = 同時符合「選型基準溫升 ≤ ${fx(raw.tempMax, 1)} °C」「熱恢復時間 ≤ ${fx(raw.recoveryMaxSec, 1)} s（可恢復時）」「Richardson 數 < 1」之最小候選容積；本表為瀏覽器暫態求解數值。` +
+    (sel.mode === 'auto' && sel.first && sel.size > sel.first + 1e-9 ? `　最小候選 ${fx(sel.first, 3)} m³ 因「${sel.tried[0].reasons.join('、')}」加大至 ${fx(sel.size, 3)} m³。` : '');
+  cap.font = xsFont({ size: 9, color: { argb: XS.muted } }); cap.alignment = { wrapText: true, vertical: 'middle', indent: 1 };
+  wO.getRow(2).height = 30;
+  const oh = ['候選容積\nm³', '有效容積\nm³', '外形 Ø × 高\nm', '停留時間\ns', '峰值 A\n°C', '峰值 B\n°C', '峰值 C\n°C', '溫度餘裕\nK', '熱恢復時間\ns', '篩選結果', '狀態'];
+  oh.forEach((t, k) => { wO.getCell(3, k + 1).value = t; });
+  xsHeadRow(wO, 3, 11); wO.getRow(3).height = 32;
+  const num = v => Number.isFinite(v) ? v : '持續上升';
+  r.options.forEach((o, i) => {
+    const R = 4 + i, cur = Math.abs(o.size - (sel.size || -1)) < 1e-9;
+    const vals = [o.size, o.vTankEff, o.dims ? `${fx(o.dims.D, 2)} × ${fx(o.dims.H, 2)}` : '—', o.residenceSec, num(o.peakA), num(o.peakB), num(o.peakC),
+      Number.isFinite(o.thermalMarginK) ? o.thermalMarginK : '—', o.recoverySec === null ? '—' : Number.isFinite(o.recoverySec) ? o.recoverySec : '無法恢復',
+      o.screen.ok ? '符合' : o.screen.reasons.join('、'), cur ? (sel.mode === 'auto' ? '自動選定' : '目前選用') : ''];
+    const fm = ['#,##0.###', '#,##0.000', '@', '#,##0.0', '0.00', '0.00', '0.00', '0.00', '#,##0.0', '@', '@'];
+    vals.forEach((v, k) => {
+      const x = wO.getCell(R, k + 1);
+      x.value = v; x.numFmt = fm[k]; x.border = xsBorder(); x.alignment = { horizontal: 'center', vertical: 'middle', wrapText: k === 9 };
+      x.font = xsFont({ bold: cur || (k === 4 + 'ABC'.indexOf(r.basis)), color: { argb: o.screen.ok ? XS.navy : 'FF94A3B8' } });
+      if (cur) x.fill = xsFill(XS.sel);
+    });
+    const sc = wO.getCell(R, 10);
+    sc.font = xsFont({ bold: true, color: { argb: o.screen.ok ? XS.st.PASS[0] : o.screen.reasons.every(z => z === '熱恢復超時') ? XS.st.WARNING[0] : XS.st.FAIL[0] } });
+    wO.getRow(R).height = 20;
+  });
+  wO.views = [{ state: 'frozen', ySplit: 3, showGridLines: false }];
+
+  /* ---- Assumptions ---- */
+  const sjA = sj.Sheets.Assumptions, rgA = range(sjA);
+  const wA = xsSheet(wb, 'Assumptions', [22, 110], true, XS.slate);
+  for (let R = 0; R <= rgA.e.r; R++) {
+    const a = wA.getCell(R + 1, 1), b = wA.getCell(R + 1, 2);
+    const ca = xsCopy(sjA, enc(R, 0), a), cb = xsCopy(sjA, enc(R, 1), b);
+    if (R === 0) { xsTitle(wA, 1, 2, ca ? ca.v : ''); continue; }
+    if (!ca) continue;
+    a.font = xsFont({ bold: true, color: { argb: XS.slate } }); a.fill = xsFill(XS.head); a.alignment = { vertical: 'top', indent: 1, wrapText: true };
+    b.font = xsFont({ size: 9.5 }); b.alignment = { vertical: 'top', wrapText: true };
+    [a, b].forEach(x => { x.border = xsBorder(); });
+    wA.getRow(R + 1).height = Math.max(20, 14 * Math.ceil(String(cb ? cb.v : '').length / 72));
+  }
+  const nA = rgA.e.r + 2;
+  [['儲存格顏色', '藍字黃底 = 使用者輸入（可在 Excel 修改，黑字公式自動重算）；紫字淡紫底 = 瀏覽器求解器數值（Model B/C、熱恢復時刻，Excel 不重算）；PASS／WARNING／FAIL 以條件式格式著色'],
+    ['自動選型篩選', '自設計需求最小候選往上搜尋至 4 倍設計需求，取第一個同時符合選型基準溫升、熱恢復時間（可恢復時）與 Ri < 1 之規格；加大水槽可縮短熱恢復時間，但 Ri 與混合時間隨容積變差']].forEach(([k, v], i) => {
+    const a = wA.getCell(nA + i, 1), b = wA.getCell(nA + i, 2);
+    a.value = k; b.value = v;
+    a.font = xsFont({ bold: true, color: { argb: XS.slate } }); a.fill = xsFill(XS.head); a.alignment = { vertical: 'top', indent: 1 };
+    b.font = xsFont({ size: 9.5 }); b.alignment = { vertical: 'top', wrapText: true };
+    [a, b].forEach(x => { x.border = xsBorder(); });
+    wA.getRow(nA + i).height = 30;
+  });
+  return wb;
+}
+
+async function exportToExcel() {
   if (typeof XLSX === 'undefined') { toast('Excel 元件尚未載入，請確認網路後再試'); return; }
   const r = lastResult; if (!r || !r.valid) { toast('請先修正輸入再匯出'); return; }
   if (r.tr.sustained) { toast('CDU 最大可用冷量小於負載，能量無上限，無法匯出計算書'); return; }
-  const { wb } = buildWorkbook(r);
-  const mism = XlsxEval.crossCheck(wb);
+  const built = buildWorkbook(r);
+  const mism = XlsxEval.crossCheck(built.wb);
   if (mism.length) { console.error('Excel 交叉核對不一致', mism); toast(`Excel 與瀏覽器結果有 ${mism.length} 處不一致，已停止匯出`); return; }
-  const base = safeFileName($('projectName').value) || 'CDU_Buffer_Tank';
-  XLSX.writeFile(wb, `${base}_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  toast('Excel 已匯出，4 個工作表已與瀏覽器結果交叉核對一致');
+  const fname = `${safeFileName($('projectName').value) || 'CDU_Buffer_Tank'}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  const XJS = typeof ExcelJS !== 'undefined' ? ExcelJS : (typeof window !== 'undefined' ? window.ExcelJS : null);
+  if (!XJS) {   // 樣式元件未載入時，退回無格式版本（公式內容相同）
+    XLSX.writeFile(built.wb, fname);
+    toast('Excel 已匯出（樣式元件未載入，為無格式版本）');
+    return;
+  }
+  try {
+    const buf = await buildStyledWorkbook(r, built).xlsx.writeBuffer();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = fname; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('Excel 已匯出：5 個工作表，公式已與瀏覽器結果交叉核對一致');
+  } catch (e) {
+    console.error(e);
+    toast('Excel 匯出失敗：' + e.message);
+  }
 }
 
 /* ---------- 內建回歸測試與工程驗算 Modal ---------- */

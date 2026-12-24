@@ -20,8 +20,8 @@ const MIME_TYPES = {
 };
 
 const server = http.createServer((req, res) => {
-    // 解碼網址以支援中文檔名 (e.g. PCW計算.html)
-    const decodedUrl = decodeURIComponent(req.url);
+    // 解碼網址並忽略查詢參數以支援中文檔名與版本號 (e.g. PCW計算.html?v=8)
+    const decodedUrl = decodeURIComponent(req.url.split('?')[0]);
     let filePath = path.join(DIST_DIR, decodedUrl === '/' ? 'index.html' : decodedUrl);
     
     // 安全檢查：防目錄遍歷

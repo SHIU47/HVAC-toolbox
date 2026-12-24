@@ -4,16 +4,16 @@ const PORT = 3000;
 
 function calculatePUE(data) {
   const itLoad = data.whitespaceLoad || 1200;
-  const chillerPower = data.chillerPower || (itLoad * 0.12);
+  const chillerPower = data.chillerPower || (itLoad * 0.021);
   
   // 原本 app.js 的多組件 PUE 熱工模型公式
-  const upsLoss = itLoad * 0.0417; // 96% 效率
-  const distLoss = itLoad * 0.015; // 1.5% 配電損失
-  const crahFan = itLoad * 0.2 * 0.06; // CRAH 負荷
-  const cduPower = 2.0; // CDU 功耗
-  const pumpPower = itLoad * 0.03; // 幫浦轉速功耗
-  const towerPower = itLoad * 0.01; // 水塔風扇功耗
-  const infraPower = 50.0; // 標準輔助功耗
+  const upsLoss = itLoad * 0.0173; // 800 VDC 架構：SST 轉換損失（取代舊 UPS 96%）
+  const distLoss = itLoad * 0.0086; // 直流匯流排 0.2% + 直流備援櫃
+  const crahFan = itLoad * 0.0034; // 風牆風機（僅約 10% 熱走空氣側）
+  const cduPower = itLoad * 0.0055; // CDU 二次側泵
+  const pumpPower = itLoad * 0.0063; // 廠務水泵
+  const towerPower = itLoad * 0.009; // 水塔/乾冷器風扇
+  const infraPower = 10.0; // 照明與其他
   
   const totalPower = itLoad + upsLoss + distLoss + crahFan + cduPower + chillerPower + pumpPower + towerPower + infraPower;
   const calculatedPUE = itLoad > 0 ? (totalPower / itLoad) : 1.0;

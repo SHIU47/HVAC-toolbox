@@ -14,7 +14,7 @@
         id: 'dry_cooler_trim',
         aliases: ['dry_cooler_hx'],
         loop: 'liquid',
-        get optionLabel() { return t('arch.dry_cooler_trim.option', null, '🟡 乾冷器 + 串聯修整冰機 (NVIDIA DSX 混合三模式 / 推薦標準)'); },
+        get optionLabel() { return t('arch.dry_cooler_trim.option', null, '乾冷器 + 串聯修整冰機 (NVIDIA DSX 混合三模式 / 推薦標準)'); },
         get cardLabel() { return t('arch.dry_cooler_trim.card', null, '乾冷器 + Trim 冰機 (NVIDIA DSX)'); },
         get pillLabel() { return t('arch.dry_cooler_trim.pill', null, '乾冷器+Trim'); },
         get dashboardLabel() { return t('arch.dry_cooler_trim.dashboard', null, '乾冷器 + 修整冰機 (Dry Cooler + Trim Chiller)'); },
@@ -126,11 +126,15 @@
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
                         chiller_type: 'water_cooled',
-                        cop_curve: curItem.cop_curve || { type: 'fixed' }
+                        cop_curve: curItem.cop_curve || { type: 'fixed' },
+                        t_chws_design: curItem.t_chws_c,
+                        category: curItem.category
                     };
                     return root.ChillerEngine.deratedCapacityKW(spec, opPeak.tChws, opPeak.tCewt, peakDb)?.derate_factor ?? 1.0;
                 }
-            }
+            },
+            root.CoolingArchHelpers.pumpEquipment('rej_pump', 'Heat Rejection Loop Pump 排熱側循環泵', (sys) => root.CoolingArchHelpers.archHasPhe(root.CoolingArchRegistry.get('dry_cooler_trim'), sys)),
+            root.CoolingArchHelpers.pumpEquipment('chw_pump', 'Trim CHW Pump Trim 冰機冰水泵')
         ],
 
         stages: [
@@ -249,24 +253,24 @@
                         id: 'mode1',
                         title: t('topo.m1FullFc', null, 'Mode 1 全自然冷卻'),
                         label: t('topo.m1FullFcLabel', { fullThresh, hours: h1 ? ` — 全年 ${h1}` : '' }, `Mode 1 全自然冷卻 (DB ≤ ${fullThresh}°C)${h1 ? ` — 全年 ${h1}` : ''}`),
-                        sub: t('topo.m1FullFcSub', { fullThresh, hours: h1 || '0 h' }, `DB ≤ ${fullThresh}°C ｜ 全年 ${h1 || '0 h'} ｜ 100% 走 Economizer`),
-                        detail: t('topo.m1FullFcSub', { fullThresh, hours: h1 || '0 h' }, `DB ≤ ${fullThresh}°C ｜ 全年 ${h1 || '0 h'} ｜ 100% 走 Economizer`),
+                        sub: t('topo.m1FullFcSub', { fullThresh, hours: h1 || '—' }, `DB ≤ ${fullThresh}°C ｜ 全年 ${h1 || '—'} ｜ 100% 走 Economizer`),
+                        detail: t('topo.m1FullFcSub', { fullThresh, hours: h1 || '—' }, `DB ≤ ${fullThresh}°C ｜ 全年 ${h1 || '—'} ｜ 100% 走 Economizer`),
                         tone: 'emerald'
                     },
                     {
                         id: 'mode2',
                         title: t('topo.m2Trim', null, 'Mode 2 串聯預冷 + Trim 修整'),
                         label: t('topo.m2TrimLabel', { fullThresh, mechThresh, hours: h2 ? ` — 全年 ${h2}` : '' }, `Mode 2 串聯預冷 + Trim 修整 (${fullThresh} < DB < ${mechThresh}°C)${h2 ? ` — 全年 ${h2}` : ''}`),
-                        sub: t('topo.m2TrimSub', { fullThresh, mechThresh, hours: h2 || '0 h', tPre }, `${fullThresh} < DB < ${mechThresh}°C ｜ 全年 ${h2 || '0 h'} ｜ 預冷至 ${tPre}°C → Trim 冰機`),
-                        detail: t('topo.m2TrimSub', { fullThresh, mechThresh, hours: h2 || '0 h', tPre }, `${fullThresh} < DB < ${mechThresh}°C ｜ 全年 ${h2 || '0 h'} ｜ 預冷至 ${tPre}°C → Trim 冰機`),
+                        sub: t('topo.m2TrimSub', { fullThresh, mechThresh, hours: h2 || '—', tPre }, `${fullThresh} < DB < ${mechThresh}°C ｜ 全年 ${h2 || '—'} ｜ 預冷至 ${tPre}°C → Trim 冰機`),
+                        detail: t('topo.m2TrimSub', { fullThresh, mechThresh, hours: h2 || '—', tPre }, `${fullThresh} < DB < ${mechThresh}°C ｜ 全年 ${h2 || '—'} ｜ 預冷至 ${tPre}°C → Trim 冰機`),
                         tone: 'amber'
                     },
                     {
                         id: 'mode3',
                         title: t('topo.m3Condenser', null, 'Mode 3 乾冷器僅排冷凝熱'),
                         label: t('topo.m3CondenserLabel', { mechThresh, hours: h3 ? ` — 全年 ${h3}` : '' }, `Mode 3 乾冷器僅排冷凝熱 (DB ≥ ${mechThresh}°C)${h3 ? ` — 全年 ${h3}` : ''}`),
-                        sub: t('topo.m3CondenserSub', { mechThresh, hours: h3 || '0 h' }, `DB ≥ ${mechThresh}°C ｜ 全年 ${h3 || '0 h'} ｜ 乾冷器僅排冷凝熱`),
-                        detail: t('topo.m3CondenserSub', { mechThresh, hours: h3 || '0 h' }, `DB ≥ ${mechThresh}°C ｜ 全年 ${h3 || '0 h'} ｜ 乾冷器僅排冷凝熱`),
+                        sub: t('topo.m3CondenserSub', { mechThresh, hours: h3 || '—' }, `DB ≥ ${mechThresh}°C ｜ 全年 ${h3 || '—'} ｜ 乾冷器僅排冷凝熱`),
+                        detail: t('topo.m3CondenserSub', { mechThresh, hours: h3 || '—' }, `DB ≥ ${mechThresh}°C ｜ 全年 ${h3 || '—'} ｜ 乾冷器僅排冷凝熱`),
                         tone: 'red'
                     }
                 ],
@@ -277,7 +281,7 @@
                         title: 'Compute Data Hall',
                         lines: [
                             t('topo.coldPlateLiq', null, 'Cold Plate 晶片液冷'),
-                            t('topo.chipWaterTemp', { sup: sys?.secSupplyC ?? 45, ret: sys?.secReturnC ?? 57 }, `晶片水溫: ${sys?.secSupplyC ?? 45} ⇄ ${sys?.secReturnC ?? 57}°C`)
+                            t('topo.chipWaterTemp', { sup: sys?.secSupplyC ?? ((typeof A === 'function') ? A('design_tcs_supply_c') : 45), ret: sys?.secReturnC ?? ((typeof A === 'function') ? A('design_tcs_return_c') : 55) }, `晶片水溫: ${sys?.secSupplyC ?? ((typeof A === 'function') ? A('design_tcs_supply_c') : 45)} ⇄ ${sys?.secReturnC ?? ((typeof A === 'function') ? A('design_tcs_return_c') : 55)}°C`)
                         ]
                     },
                     {

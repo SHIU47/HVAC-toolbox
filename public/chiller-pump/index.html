@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <script src="../security.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chiller Pump Studio — 冰機水泵選型與曲線</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./css/app.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+    <header class="hero">
+        <div class="hero-inner">
+            <div class="brand">
+                <div class="logo" aria-hidden="true">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 12c0-3 2-5 5-5M12 12c3 0 5 2 5 5M12 12c0 3-2 5-5 5M12 12c-3 0-5-2-5-5"/></svg>
+                </div>
+                <div>
+                    <h1><span data-i18n="appTitle">Chiller Pump Studio</span><span class="ver">V4.0</span></h1>
+                    <p data-i18n="appSub">冰水 / 冷卻水泵選型 · 泵曲線 · 系統曲線 · NPSH · 馬達</p>
+                </div>
+            </div>
+            <div class="sum" aria-live="polite">
+                <div class="sum-tile"><div class="k"><i style="background:#93C5FD"></i><span data-i18n="sumChw">冰水泵</span></div><div class="v"><span id="sumChw">—</span><small>kW</small></div></div>
+                <div class="sum-tile"><div class="k"><i style="background:#6EE7B7"></i><span data-i18n="sumCw">冷卻水泵</span></div><div class="v"><span id="sumCw">—</span><small>kW</small></div></div>
+                <div class="sum-tile"><div class="k" data-i18n="sumTot">水泵總耗電</div><div class="v"><span id="sumTot">—</span><small>kW</small></div></div>
+                <div class="sum-tile strong"><div class="k" data-i18n="sumKwRt">單位噸耗電</div><div class="v"><span id="sumKwRt">—</span><small>kW/RT</small></div></div>
+            </div>
+        </div>
+    </header>
+
+    <div class="shell">
+        <!-- ================= 輸入面板 ================= -->
+        <aside class="card panel" aria-label="Inputs">
+            <div class="panel-sec">
+                <div class="sec-h"><span class="dot"></span><span data-i18n="secChiller">主機條件</span></div>
+                <div class="field">
+                    <label for="g-rt" data-i18n="rt">冰機總容量</label>
+                    <div class="iw lg"><input id="g-rt" data-g="rt" type="number" step="any" inputmode="decimal"><span class="u">USRT</span></div>
+                </div>
+                <div class="f2">
+                    <div class="field">
+                        <label for="g-chillerType" data-i18n="chillerType">主機類型</label>
+                        <div class="iw"><select id="g-chillerType" data-g="chillerType">
+                            <option value="centrifugal" data-i18n="ctCent">離心式 1.15</option>
+                            <option value="screw" data-i18n="ctScrew">螺桿式 1.20</option>
+                            <option value="scroll" data-i18n="ctScroll">渦卷式 1.25</option>
+                            <option value="absorption" data-i18n="ctAbs">雙效吸收式 1.85</option>
+                            <option value="aircooled" data-i18n="ctAir">氣冷式 (無CW)</option>
+                        </select></div>
+                    </div>
+                    <div class="field">
+                        <label for="g-cwFactor" data-i18n="cwFactor">冷凝熱係數</label>
+                        <div class="iw"><input id="g-cwFactor" data-g="cwFactor" type="number" step="0.05" inputmode="decimal"><span class="u">× RT</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-sec">
+                <div class="loop-switch" role="tablist" aria-label="Loop">
+                    <button type="button" class="loop-btn" data-loop="chw" role="tab"><span class="t" data-i18n="loopChw">冰水泵 CHW</span><span class="s" id="lsChw">—</span></button>
+                    <button type="button" class="loop-btn" data-loop="cw" role="tab"><span class="t" data-i18n="loopCw">冷卻水泵 CW</span><span class="s" id="lsCw">—</span></button>
+                </div>
+            </div>
+
+            <div class="panel-sec">
+                <div class="sec-h"><span class="dot"></span><span data-i18n="secDesign">設計條件</span></div>
+                <div class="f2">
+                    <div class="field"><label for="l-dt" data-i18n="dt">溫差 ΔT</label><div class="iw"><input id="l-dt" data-l="dt" type="number" step="any" inputmode="decimal"><span class="u">°C</span></div></div>
+                    <div class="field"><label for="l-temp" data-i18n="temp">泵送水溫</label><div class="iw"><input id="l-temp" data-l="temp" type="number" step="any" inputmode="decimal"><span class="u">°C</span></div></div>
+                    <div class="field"><label for="l-head" data-i18n="head">設計揚程</label><div class="iw"><input id="l-head" data-l="head" type="number" step="any" inputmode="decimal"><span class="u">m</span></div></div>
+                    <div class="field"><label for="l-headMargin" data-i18n="headMargin">揚程裕度</label><div class="iw"><input id="l-headMargin" data-l="headMargin" type="number" step="any" inputmode="decimal"><span class="u">%</span></div></div>
+                </div>
+                <div class="field">
+                    <label for="l-hStatic" data-i18n="hStatic">靜揚程 / 控制壓差偏置</label>
+                    <div class="iw"><input id="l-hStatic" data-l="hStatic" type="number" step="any" inputmode="decimal"><span class="u">m</span></div>
+                    <span class="hint" data-i18n="hStaticHint">系統曲線 H = H₀ + k·Q²。密閉冰水迴路填差壓設定值；開放冷卻塔填揚水高差。</span>
+                </div>
+            </div>
+
+            <div class="panel-sec">
+                <div class="sec-h"><span class="dot"></span><span data-i18n="secPump">水泵選型</span></div>
+                <div class="types" id="types"></div>
+                <div class="f2">
+                    <div class="field"><label for="l-duty" data-i18n="duty">運轉台數</label><div class="iw"><input id="l-duty" data-l="duty" type="number" min="1" step="1" inputmode="numeric"><span class="u" data-i18n="unitSet">台</span></div></div>
+                    <div class="field"><label for="l-standby" data-i18n="standby">備用台數</label><div class="iw"><input id="l-standby" data-l="standby" type="number" min="0" step="1" inputmode="numeric"><span class="u" data-i18n="unitSet">台</span></div></div>
+                    <div class="field"><label for="l-rpmMode" data-i18n="rpm">轉速 (60Hz)</label><div class="iw"><select id="l-rpmMode" data-l="rpmMode">
+                        <option value="auto" data-i18n="rpmAuto">自動</option>
+                        <option value="3500">3500 rpm · 2P</option>
+                        <option value="1750">1750 rpm · 4P</option>
+                        <option value="1160">1160 rpm · 6P</option>
+                    </select></div></div>
+                    <div class="field"><label for="l-selPct" data-i18n="selPct">設計點 / BEP</label><div class="iw"><input id="l-selPct" data-l="selPct" type="number" step="any" inputmode="decimal"><span class="u">%</span></div></div>
+                </div>
+                <div class="field">
+                    <span class="lbl" data-i18n="effMode">BEP 效率</span>
+                    <div class="seg" data-seg="effMode">
+                        <button type="button" data-v="auto" data-i18n="effAuto">依型式估算</button>
+                        <button type="button" data-v="manual" data-i18n="effManual">型錄輸入</button>
+                    </div>
+                    <div class="iw" id="wrap-effManual"><input id="l-effManual" data-l="effManual" type="number" step="any" inputmode="decimal"><span class="u">%</span></div>
+                </div>
+            </div>
+
+            <div class="panel-sec">
+                <div class="sec-h"><span class="dot"></span><span data-i18n="secOp">運轉控制</span></div>
+                <div class="toggle">
+                    <div><div class="tt" data-i18n="vfd">變頻器 VFD</div><div class="ts" data-i18n="vfdHint">相似定律：Q∝n、H∝n²、P∝n³</div></div>
+                    <label class="sw"><input type="checkbox" id="l-vfd" data-l="vfd" aria-label="VFD"><span></span></label>
+                </div>
+                <div class="field" id="wrap-speed">
+                    <div class="seg" data-seg="speedMode">
+                        <button type="button" data-v="design" data-i18n="spDesign">追設計點</button>
+                        <button type="button" data-v="manual" data-i18n="spManual">手動轉速</button>
+                    </div>
+                    <div class="range" id="wrap-speedPct">
+                        <input type="range" id="l-speedRange" min="30" max="110" step="1" aria-label="Speed %">
+                        <div class="iw"><input id="l-speedPct" data-l="speedPct" type="number" step="any" inputmode="decimal"><span class="u">%</span></div>
+                    </div>
+                </div>
+                <div class="field"><label for="l-hours" data-i18n="hours">年運轉時數</label><div class="iw"><input id="l-hours" data-l="hours" type="number" step="any" inputmode="decimal"><span class="u">h/yr</span></div></div>
+            </div>
+
+            <div class="panel-sec">
+                <div class="sec-h"><span class="dot"></span><span data-i18n="secSuction">吸入條件 · NPSH</span></div>
+                <div class="seg" data-seg="suction">
+                    <button type="button" data-v="open" data-i18n="sucOpen">開放水池</button>
+                    <button type="button" data-v="closed" data-i18n="sucClosed">密閉加壓</button>
+                </div>
+                <div class="f2" id="wrap-open">
+                    <div class="field"><label for="l-zs" data-i18n="zs">水位高於泵中心</label><div class="iw"><input id="l-zs" data-l="zs" type="number" step="any" inputmode="decimal"><span class="u">m</span></div></div>
+                    <div class="field"><label for="l-hfs" data-i18n="hfs">吸入管損失</label><div class="iw"><input id="l-hfs" data-l="hfs" type="number" step="any" inputmode="decimal"><span class="u">m</span></div></div>
+                </div>
+                <div class="field" id="wrap-closed"><label for="l-pSuction" data-i18n="pSuction">泵入口壓力 (錶壓)</label><div class="iw"><input id="l-pSuction" data-l="pSuction" type="number" step="any" inputmode="decimal"><span class="u">bar g</span></div></div>
+                <div class="field"><label for="l-altitude" data-i18n="altitude">海拔高度</label><div class="iw"><input id="l-altitude" data-l="altitude" type="number" step="any" inputmode="decimal"><span class="u">m</span></div></div>
+            </div>
+        </aside>
+
+        <!-- ================= 結果 ================= -->
+        <main class="main">
+            <div id="banner" class="banner fail" role="alert" hidden></div>
+
+            <div id="emptyState" class="card" hidden>
+                <div class="empty">
+                    <div class="big-ic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h11a3 3 0 1 0-3-3M3 16h15a3 3 0 1 1-3 3M3 12h18"/></svg></div>
+                    <b style="color:var(--ink);font-size:15px" data-i18n="airTitle">氣冷式主機無冷卻水系統</b>
+                    <span data-i18n="airDesc">冷凝熱直接排至空氣，不需要冷卻水泵。請切回冰水泵檢視。</span>
+                </div>
+            </div>
+
+            <div id="results">
+                <div class="kpis" id="kpis"></div>
+
+                <div class="row" style="margin-top:18px">
+                    <section class="card">
+                        <div class="card-head">
+                            <div class="card-title"><span class="ic loop"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M6 8c4 0 8 2 13 10"/></svg></span><span data-i18n="chHQ">泵曲線 × 系統曲線</span></div>
+                            <span class="card-sub" id="hqSub"></span>
+                        </div>
+                        <div class="chart" id="chartHQ"></div>
+                        <div class="legend" id="legHQ"></div>
+                    </section>
+
+                    <section class="card v3d-card">
+                        <div class="card-head">
+                            <div class="card-title"><span class="ic violet"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></svg></span><span data-i18n="v3dTitle">3D 水泵模型</span></div>
+                            <div class="v3d-tools">
+                                <button type="button" class="tbtn" id="btnCut" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg><span data-i18n="cut">剖視</span></button>
+                                <button type="button" class="tbtn" id="btnSpin" aria-pressed="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span data-i18n="spin">環繞</span></button>
+                                <button type="button" class="tbtn" id="btnReset" aria-label="Reset view"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+                            </div>
+                        </div>
+                        <div class="v3d" id="v3d"><div class="v3d-badges" id="v3dBadges"></div></div>
+                    </section>
+                </div>
+
+                <div class="row" style="margin-top:18px">
+                    <section class="card">
+                        <div class="card-head">
+                            <div class="card-title"><span class="ic pink"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg></span><span data-i18n="chPerf">單台性能曲線</span></div>
+                            <div class="seg" data-chart-tab style="width:240px">
+                                <button type="button" data-v="perf" aria-pressed="true" data-i18n="tabPerf">效率 / 功率</button>
+                                <button type="button" data-v="npsh" aria-pressed="false">NPSH</button>
+                            </div>
+                        </div>
+                        <div class="chart sm" id="chartP"></div>
+                        <div class="legend" id="legP"></div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div class="card-title"><span class="ic emerald"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span><span data-i18n="chkTitle">工程檢核</span></div>
+                            <span class="card-sub" id="chkSum"></span>
+                        </div>
+                        <div class="checks" id="checks"></div>
+                    </section>
+                </div>
+
+                <div style="margin-top:18px;display:grid;gap:18px">
+                    <section class="card" id="plCard">
+                        <div class="card-head">
+                            <div class="card-title"><span class="ic amber"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.3 17a9 9 0 1 1 17.4 0"/></svg></span><span data-i18n="plTitle">變頻部分負載表</span></div>
+                            <span class="card-sub" data-i18n="plSub">沿系統曲線，所有運轉泵同步調速</span>
+                        </div>
+                        <div class="tbl-wrap"><table class="tbl" id="plTable"></table></div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head">
+                            <div class="card-title"><span class="ic sky"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/></svg></span><span data-i18n="dsTitle">選型資料表</span></div>
+                        </div>
+                        <div class="ds-grid" id="dsGrid"></div>
+                    </section>
+                </div>
+
+                <section class="card" style="margin-top:18px">
+                    <div class="card-head"><div class="card-title"><span class="ic indigo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/></svg></span><span data-i18n="notesTitle">計算依據</span></div></div>
+                    <ul class="notes" id="notes"></ul>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <script src="./js/engine.js"></script>
+    <script src="./js/chart.js"></script>
+    <script src="./js/studio3d.js"></script>
+    <script src="./js/pump3d.js"></script>
+    <script src="./js/i18n.js"></script>
+    <script src="./js/app.js"></script>
+</body>
+</html>
