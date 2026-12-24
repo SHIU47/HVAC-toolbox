@@ -98,11 +98,11 @@
                 key: 'adiabatic_tower',
                 get label() { return t('equip.adiabatic_tower', null, 'Adiabatic Tower 絕熱噴淋冷卻塔'); },
                 category: 'AdiabaticTower',
-                catalog: 'cooling_tower',
+                catalog: 'dry_cooler',
                 role: 'heat_rejection',
                 resolver: 'tower',
-                defaultModelIndex: 1,
-                defaultUnitCapKw: 1000,
+                defaultModel: 'BAC Trillium 2000kW Closed-Loop',
+                defaultUnitCapKw: 2000,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
                     const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 1000)));

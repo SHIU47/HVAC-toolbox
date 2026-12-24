@@ -21,14 +21,14 @@
     // V10：新專案預設設計水溫（集中於 assumptions.js）
     const DT = (key, fb) => (typeof A === 'function') ? A(key) : fb;
     const defaultLiquidTemps = () => {
-        const sup = DT('design_tcs_supply_c', 45.0), ret = DT('design_tcs_return_c', 55.0), app = DT('design_cdu_approach_c', 4.0);
+        const sup = DT('design_tcs_supply_c', 41.0), ret = DT('design_tcs_return_c', 51.0), app = DT('design_cdu_approach_c', 4.0);
         return {
             secSupplyC: sup, secReturnC: ret, cduApproachC: app,
             fwsSupplyC: Number((sup - app).toFixed(2)), fwsReturnC: Number((ret - app).toFixed(2)),
             dryCoolerApproachC: DT('design_rej_approach_c', 5.0), pheApproachC: DT('design_phe_approach_c', 2.0)
         };
     };
-    const defaultAirTemps = () => ({ chwSupplyC: DT('design_chw_supply_c', 22.0), chwReturnC: DT('design_chw_return_c', 32.0) });
+    const defaultAirTemps = () => ({ chwSupplyC: DT('design_chw_supply_c', 20.0), chwReturnC: DT('design_chw_return_c', 30.0) });
 
     const MONTH_HOURS = [744, 672, 744, 720, 744, 720, 744, 744, 720, 744, 720, 744]; // 合計 8760
     const MONTH_START = [];
@@ -844,7 +844,7 @@
             const out = {
                 linkTemps: sc?.linkTemps !== false,
                 liquid: {
-                    secSupplyC: n(L.secSupplyC, DT('design_tcs_supply_c', 45.0)), secReturnC: n(L.secReturnC, DT('design_tcs_return_c', 55.0)), cduApproachC: n(L.cduApproachC, DT('design_cdu_approach_c', 4.0)),
+                    secSupplyC: n(L.secSupplyC, DT('design_tcs_supply_c', 41.0)), secReturnC: n(L.secReturnC, DT('design_tcs_return_c', 51.0)), cduApproachC: n(L.cduApproachC, DT('design_cdu_approach_c', 4.0)),
                     dryCoolerApproachC: n(L.dryCoolerApproachC, DT('design_rej_approach_c', 5.0)), pheApproachC: n(L.pheApproachC, DT('design_phe_approach_c', 2.0)),
                     // V10-A4：密閉式水塔用的 approach（與乾冷器 approach 分開）；預設取架構參數預設值
                     ctApproachC: n(L.ctApproachC, (() => {
@@ -853,7 +853,7 @@
                         return (p && Number.isFinite(Number(p.default))) ? Number(p.default) : 6.0;
                     })())
                 },
-                air: { chwSupplyC: n(Ai.chwSupplyC, DT('design_chw_supply_c', 22.0)), chwReturnC: n(Ai.chwReturnC, DT('design_chw_return_c', 32.0)) }
+                air: { chwSupplyC: n(Ai.chwSupplyC, DT('design_chw_supply_c', 20.0)), chwReturnC: n(Ai.chwReturnC, DT('design_chw_return_c', 30.0)) }
             };
             out.liquid.outdoorFluid = (L.outdoorFluid === 'glycol') ? 'glycol' : 'water';   // V12 E2
             return out;

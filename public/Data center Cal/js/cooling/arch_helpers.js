@@ -76,9 +76,9 @@
      * Trim 架構固定有一次 / 二次兩組換熱器。修正舊邏輯「hasPhe 未設定即視為有 PHE」。
      */
     function archHasPhe(archDesc, sys) {
-        if (archDesc?.flags?.requiresPhe) return true;
+        if (archDesc?.flags?.requiresPhe || archDesc?.flags?.isTrim) return true;
+        if (archDesc?.flags?.supportsWse && sys?.enableWse === true) return true;
         if (sys && sys.hasPhe !== undefined && sys.hasPhe !== null) return !!sys.hasPhe;
-        if (archDesc?.flags?.isTrim) return true;
         const p = (archDesc?.params || []).find(x => x.key === 'hasPhe');
         return p ? !!p.default : false;
     }

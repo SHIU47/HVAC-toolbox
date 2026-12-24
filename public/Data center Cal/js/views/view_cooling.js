@@ -2287,7 +2287,7 @@ ${inputsHtml}
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                         <span>${_t('cooling.presetLabel', null, '快速套用：')}</span>
-                        <button class="${btn}" onclick="ViewCooling.applySitePreset('general')">${_t('cooling.presetGeneral', null, '一般設計（晶片 45/55、approach 4／5／2、冰水 22/32）')}</button>
+                        <button class="${btn}" onclick="ViewCooling.applySitePreset('general')">${_t('cooling.presetGeneral', null, '一般設計（晶片 41/51、approach 4／5／2、冰水 20/30）')}</button>
                         <button class="${btn}" onclick="ViewCooling.applySitePreset('nvidia')">${_t('cooling.presetNvidiaRef', null, 'NVIDIA 參考（晶片 45/57）')}</button>
                     </div>
                 </div>
@@ -2298,6 +2298,7 @@ ${inputsHtml}
                         <span class="text-lg leading-none text-slate-400">→</span>
                         ${node(_t('cooling.nodeCrah', null, 'CRAH／風牆'), `<span class="text-[11px] text-slate-500">${_t('cooling.nodeCrahNote', null, '冰水溫度越高，自然冷卻時數越多')}</span>`, 'border-slate-200 bg-white text-slate-700')}
                         <span class="flex gap-1 ml-2">
+                            <button class="${btn}" onclick="ViewCooling.applySiteAirPreset(20, 30)">20/30</button>
                             <button class="${btn}" onclick="ViewCooling.applySiteAirPreset(22, 32)">22/32</button>
                             <button class="${btn}" onclick="ViewCooling.applySiteAirPreset(12, 18)">12/18</button>
                         </span>

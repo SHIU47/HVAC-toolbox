@@ -26,8 +26,8 @@ const ChillerEngine = {
     default: 0.15
   },
 
-  // COP physical ceiling (2nd Law constraint under minimum lift)
-  COP_MAX: 20.0,
+  // COP physical ceiling (2nd Law + VFD/oil-pump/control losses; runtime reads ASSUMPTIONS.chiller_cop_max)
+  COP_MAX: 10.5,
 
   // R6 P0-C2: 蒸發溫度受壓縮機吸氣壓力 (MOP) 限制，供水高於 max(額定, chiller_evap_temp_cap_c) 不再獲得增益；
   // 理想 Carnot 比值再乘阻尼（氣冷含 ~25% 冷凝風扇與固定損耗，不隨揚程等比變化）
@@ -114,14 +114,25 @@ const ChillerEngine = {
       if (curve.type === 'ahri_biquadratic') {
         const coefs = AHRI_PRESETS[curve.preset] ?? curve.coef_override;
         if (coefs) {
-          const { T_c, C_c, T_lo, T_hi, C_lo, C_hi, ref } = evalNormalizedCurve(coefs, [4, 14], [18, 42]);
+          const { T_c, C_c, T_lo, T_hi, C_lo, C_hi } = evalNormalizedCurve(coefs, [4, 14], [18, 42]);
+          const trueRef = { t_chws: t_chws_ref, t_cond: t_cond_ref };
+          // V13.1 F1: 以未截斷之真實額定點作為 Carnot 外推基準，避免 20°C 額定高溫機重複吃 14→20°C 增益
+          const T_modeled = (t_chws_ref > T_hi && T_chws > T_hi) ? t_chws_ref
+                          : ((t_chws_ref < T_lo && T_chws < T_lo) ? t_chws_ref : T_c);
+          const C_modeled = (t_cond_ref > C_hi && T_cond > C_hi) ? t_cond_ref
+                          : ((t_cond_ref < C_lo && T_cond < C_lo) ? t_cond_ref : C_c);
           if (T_chws !== T_c || T_cond !== C_c) {
             warnings.push({ code: 'CHILLER_OUT_OF_RANGE', severity: 'info',
               message: _t('warn.CHILLER_OUT_OF_RANGE', { chws: T_chws.toFixed(1), tLo: T_lo, tHi: T_hi, cond: T_cond.toFixed(1), cLo: C_lo, cHi: C_hi },
                 `冰機工況超出曲線範圍：CHWS ${T_chws.toFixed(1)}°C [${T_lo}-${T_hi}], CEWT/DB ${T_cond.toFixed(1)}°C [${C_lo}-${C_hi}]，已截斷至邊界值計算`) });
-            const liftClamped = ChillerEngine.carnotLiftFactor(T_c, C_c, is_air_cooled, ref);
-            const liftActual = ChillerEngine.carnotLiftFactor(T_chws, T_cond, is_air_cooled, ref);
-            EIR_FT = clamp(EIR_FT * (liftClamped / liftActual), 0.4, 3.0);
+            const liftModeled = ChillerEngine.carnotLiftFactor(T_modeled, C_modeled, is_air_cooled, trueRef);
+            const liftActual  = ChillerEngine.carnotLiftFactor(T_chws, T_cond, is_air_cooled, trueRef);
+            EIR_FT = clamp(EIR_FT * (liftModeled / liftActual), 0.4, 3.0);
+          }
+          // V13.1 F1: 高溫額定機型套用 7°C 曲線斜率時，以最小揚程保護後之 Carnot 增益作為 EIR_FT 下限
+          if (t_chws_ref > T_hi) {
+            const minEirFromCarnot = 1.0 / ChillerEngine.carnotLiftFactor(T_chws, T_cond, is_air_cooled, trueRef);
+            EIR_FT = Math.max(EIR_FT, minEirFromCarnot);
           }
           current_fplr = coefs.EIR_FPLR;
         }
@@ -196,7 +207,8 @@ const ChillerEngine = {
 
     const Q_served   = (total_available > 0 && Q_load > total_available) ? total_available : Q_load;
     const cop_raw    = power_kw > 0 ? Q_served / power_kw : Infinity;
-    const cop_actual = Math.min(cop_raw, this.COP_MAX);
+    const copMax     = (typeof A === 'function') ? A('chiller_cop_max') : this.COP_MAX;
+    const cop_actual = Math.min(cop_raw, copMax);
     const power_final = (cop_actual < cop_raw && Q_served > 0) ? Q_served / cop_actual : power_kw;
 
     // Warn if COP is unrealistically high even after ceiling

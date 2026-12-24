@@ -439,12 +439,12 @@ function sizeCduToDeratedN1(S) {
 
   test('P1-10 defaultCduSystem returns consistent thermodynamic temperatures', () => {
     const cdu = S.defaultCduSystem('dry_cooler_hx');
-    // V10：預設設計水溫改為 45/55、CDU approach 4 → FWS 41/51（assumptions.js design_*）
-    assert.strictEqual(cdu.secSupplyC, 45.0);
-    assert.strictEqual(cdu.secReturnC, 55.0);
+    // V13.1：預設設計水溫依使用者指定調整為 41/51、CDU approach 4 → FWS 37/47（assumptions.js design_*）
+    assert.strictEqual(cdu.secSupplyC, 41.0);
+    assert.strictEqual(cdu.secReturnC, 51.0);
     assert.strictEqual(cdu.cduApproachC, 4.0);
-    assert.strictEqual(cdu.fwsSupplyC, 41.0);
-    assert.strictEqual(cdu.fwsReturnC, 51.0);
+    assert.strictEqual(cdu.fwsSupplyC, 37.0);
+    assert.strictEqual(cdu.fwsReturnC, 47.0);
     assert.strictEqual(cdu.pheApproachC, 2.0);
     assert.strictEqual(cdu.dryCoolerApproachC, 5.0);
   });
@@ -454,20 +454,20 @@ function sizeCduToDeratedN1(S) {
     const du = S.addDU(hallId, 'Test-DU');
     assert(du && du.plantDesign && du.plantDesign.cduSystem);
     const cdu = du.plantDesign.cduSystem;
-    assert.strictEqual(cdu.secSupplyC, 45.0);
+    assert.strictEqual(cdu.secSupplyC, 41.0);
     assert.strictEqual(cdu.cduApproachC, 4.0);
-    assert.strictEqual(cdu.fwsSupplyC, 41.0);
-    assert.strictEqual(cdu.fwsReturnC, 51.0);
+    assert.strictEqual(cdu.fwsSupplyC, 37.0);
+    assert.strictEqual(cdu.fwsReturnC, 47.0);
   });
 
   test('P1-10 addCorePod uses defaultCduSystem with FWS derived from sec and approach', () => {
     const pod = S.addCorePod({ name: 'Test-CorePOD' });
     assert(pod && pod.plantDesign && pod.plantDesign.cduSystem);
     const cdu = pod.plantDesign.cduSystem;
-    assert.strictEqual(cdu.secSupplyC, 45.0);
+    assert.strictEqual(cdu.secSupplyC, 41.0);
     assert.strictEqual(cdu.cduApproachC, 4.0);
-    assert.strictEqual(cdu.fwsSupplyC, 41.0);
-    assert.strictEqual(cdu.fwsReturnC, 51.0);
+    assert.strictEqual(cdu.fwsSupplyC, 37.0);
+    assert.strictEqual(cdu.fwsReturnC, 47.0);
   });
 
   test('P1-10 deserializeProject backfills missing CDU parameters', () => {
@@ -495,12 +495,12 @@ function sizeCduToDeratedN1(S) {
     };
     S.deserializeProject(dummyProject);
     const cdu = S.state.halls[0].dus[0].plantDesign.cduSystem;
-    // V10：預設設計水溫改為 45/55、CDU approach 4 → FWS 41/51（assumptions.js design_*）
-    assert.strictEqual(cdu.secSupplyC, 45.0);
-    assert.strictEqual(cdu.secReturnC, 55.0);
+    // V13.1：預設設計水溫依使用者指定調整為 41/51、CDU approach 4 → FWS 37/47（assumptions.js design_*）
+    assert.strictEqual(cdu.secSupplyC, 41.0);
+    assert.strictEqual(cdu.secReturnC, 51.0);
     assert.strictEqual(cdu.cduApproachC, 4.0);
-    assert.strictEqual(cdu.fwsSupplyC, 41.0);
-    assert.strictEqual(cdu.fwsReturnC, 51.0);
+    assert.strictEqual(cdu.fwsSupplyC, 37.0);
+    assert.strictEqual(cdu.fwsReturnC, 47.0);
   });
 
   test('P1-1 deserializeProject clears site.design cache', () => {
@@ -3488,9 +3488,9 @@ function sizeCduToDeratedN1(S) {
   // V10：預設設計水溫改為晶片 45/55、approach 4（FWS 41/51）、冰水 22/32，基準改為 1.156 / 1.101
   // V11 Phase 3：自動選型改用已核對且工況相符的型號；機房 CRAH 由舊型錄 Stulz 60kW（80 W/kW，CHW 7°C 額定）
   //   改為 Uniflair FWCV36L1（原廠資料 CHW 20/30、RA 37°C，53 W/kW），CRAH 風扇年耗電 142→81 MWh，基準改為 1.150 / 1.097
-  // V11-B1：排熱風扇轉速改依「設計排熱 ÷ 運轉中設備有效容量」折算（乾冷器 1200 kW 帶 863 kW，design_plr 0.72），
-  //   排熱風扇年耗電 162→77 MWh，基準改為 1.141 / 1.088
-  test('R7 Benchmark: Default project Kaohsiung 4.5% loss PUE is 1.141 ± 0.005 (V11-B1: fan speed vs installed capacity)', () => {
+  // V13.1：預設水溫改為 41/51→FWS 37/47、冰水 20/30 °C，且收斂排熱風扇變頻參數（0.015/0.018/0.55），
+  //   修正高溫冰機雙重 Carnot 增益與 COP 上限 10.5；高雄預設案基準由 1.141 / 1.088 調整為 1.154 / 1.100
+  test('R7 Benchmark: Default project Kaohsiung 4.5% loss PUE is 1.154 ± 0.005 (V13.1: 41/51+20/30 & fan/COP fixes)', () => {
     S.state.site.selectedCity = '高雄 (Kaohsiung)';
     const data = ctx.BUILTIN_WEATHER_DATA['高雄 (Kaohsiung)'];
     S.state.site.hourly = data.hourlyData;
@@ -3500,14 +3500,14 @@ function sizeCduToDeratedN1(S) {
     S.state.facilityElectricalLossPct = 4.5;
     S.calculate();
     const pue = S.state.results.overall.annualPue;
-    assert(Math.abs(pue - 1.141) < 0.005, `Default Kaohsiung 4.5% loss PUE must be ~1.141, got ${pue}`);
+    assert(Math.abs(pue - 1.154) < 0.005, `Default Kaohsiung 4.5% loss PUE must be ~1.154, got ${pue}`);
   });
 
-  test('R7 Benchmark: Default project Kaohsiung 0.0% loss PUE is 1.088 ± 0.005 (V11-B1: fan speed vs installed capacity)', () => {
+  test('R7 Benchmark: Default project Kaohsiung 0.0% loss PUE is 1.100 ± 0.005 (V13.1: 41/51+20/30 & fan/COP fixes)', () => {
     S.state.facilityElectricalLossPct = 0.0;
     S.calculate();
     const pue = S.state.results.overall.annualPue;
-    assert(Math.abs(pue - 1.088) < 0.005, `Default Kaohsiung 0% loss PUE must be ~1.088, got ${pue}`);
+    assert(Math.abs(pue - 1.100) < 0.005, `Default Kaohsiung 0% loss PUE must be ~1.100, got ${pue}`);
   });
 
   const projPath = path.resolve(__dirname, 'fixtures/PUE_Project_高雄 (Kaohsiung)_20260901.json');
@@ -7042,6 +7042,66 @@ test('V13-P3 schematics, ViewReport, and ExcelExporter support new V13 architect
   assertNoCjk('Excel EN workbook', enAll);
 
   win.I18N.setLang('zh-TW');
+});
+
+test('V13.1-F1~F4 chiller COP fix, tower catalog filters, Trim/WSE archHasPhe, and defaults', () => {
+  const ctx1 = freshCtx();
+  const A1 = ctx1.A;
+  // F1: High-temp chiller (20/30°C rated, COP 9.17) must not double-count Carnot gain and respects chiller_cop_max
+  const chHt = { model: 'Schneider Electric BCWC1604A (HT)', cooling_capacity_kw: 1987, cop_design: 9.17, t_chws_design: 20, t_cewt_design_c: 30, cop_curve: { type: 'ahri_biquadratic', preset: 'centrifugal_higheff' }, qty_running: 1, qty_total: 2, chiller_type: 'water_cooled', category: 'Magnetic Bearing Centrifugal (Water-Cooled)' };
+  const rRated = ctx1.ChillerEngine.calcPower(1987, [chHt], 20, 30, 30);
+  assert(Math.abs(rRated.cop_actual - 9.17) < 0.05, `BCWC1604A (HT) @ 20/30 PLR=1 COP must be ~9.17, got ${rRated.cop_actual}`);
+  const rHotCw = ctx1.ChillerEngine.calcPower(1987 * 0.84, [chHt], 22, 33, 30);
+  assert(rHotCw.cop_actual < 9.17, `BCWC1604A (HT) @ CEWT 33°C COP must be < 9.17, got ${rHotCw.cop_actual}`);
+  const rLowLift = ctx1.ChillerEngine.calcPower(1987 * 0.4, [chHt], 22, 20, 30);
+  assert(rLowLift.cop_actual <= A1('chiller_cop_max') + 1e-9, `COP must be <= chiller_cop_max (${A1('chiller_cop_max')}), got ${rLowLift.cop_actual}`);
+
+  // F2: adiabatic_tower / adiabatic_trim read dry_cooler catalog; water_chiller / air_water_cooled_chiller filter closed towers
+  for (const id of ['adiabatic_tower', 'adiabatic_trim']) {
+    const eq = ctx1.CoolingArchRegistry.get(id).equipment.find(e => e.key === 'adiabatic_tower');
+    assert.strictEqual(eq.catalog, 'dry_cooler', `${id} must use dry_cooler catalog`);
+  }
+  for (const id of ['water_chiller', 'water_cooled_chiller']) {
+    const eq = ctx1.CoolingArchRegistry.get(id).equipment.find(e => e.key === 'cooling_tower');
+    assert(typeof eq.catalogFilter === 'function', `${id} cooling_tower must define catalogFilter`);
+    assert.strictEqual(eq.catalogFilter({ model: 'BAC FXV3-1426-24D-20 XE 6000kW', tower_type: 'closed_tower' }), false, `${id} rejects closed_tower`);
+    assert.strictEqual(eq.catalogFilter({ model: 'Liang Chi LCC-S-225-C3' }), false, `${id} rejects LCC-S closed tower`);
+    assert.strictEqual(eq.catalogFilter({ model: 'BAC VFL-1500 2500kW', tower_type: 'open_tower' }), true, `${id} accepts open_tower`);
+  }
+
+  // F3: archHasPhe forces true for isTrim and water_chiller enableWse=true even when sys.hasPhe=false
+  const H = ctx1.CoolingArchHelpers;
+  assert.strictEqual(H.archHasPhe(ctx1.CoolingArchRegistry.get('dry_cooler_trim'), { hasPhe: false }), true, 'dry_cooler_trim forces PHE');
+  assert.strictEqual(H.archHasPhe(ctx1.CoolingArchRegistry.get('adiabatic_trim'), { hasPhe: false }), true, 'adiabatic_trim forces PHE');
+  assert.strictEqual(H.archHasPhe(ctx1.CoolingArchRegistry.get('water_chiller'), { hasPhe: false, enableWse: true }), true, 'water_chiller WSE forces PHE');
+  assert.strictEqual(H.archHasPhe(ctx1.CoolingArchRegistry.get('water_chiller'), { hasPhe: false, enableWse: false }), false, 'water_chiller WSE off respects hasPhe=false');
+
+  // F4: Updated defaults & fan VFD parameters in assumptions.js + retained rej_pump / PHE head after switch
+  assert.strictEqual(A1('design_tcs_supply_c'), 41.0);
+  assert.strictEqual(A1('design_tcs_return_c'), 51.0);
+  assert.strictEqual(A1('design_chw_supply_c'), 20.0);
+  assert.strictEqual(A1('design_chw_return_c'), 30.0);
+  assert.strictEqual(A1('chiller_cop_max'), 10.5);
+  assert.strictEqual(A1('heat_rej_vfd_slope_per_k'), 0.015);
+  assert.strictEqual(A1('evap_tower_vfd_slope_per_k'), 0.018);
+  assert.strictEqual(A1('heat_rej_fan_min_speed'), 0.55);
+
+  const S = ctx1.AppStore;
+  const kh = ctx1.BUILTIN_WEATHER_DATA['高雄 (Kaohsiung)'];
+  S.state.site.hourly = kh.hourlyData;
+  S.state.site.stationName = '高雄 (Kaohsiung)';
+  S.state.site.design = null;
+  S.state.site.designConditions = null;
+  const du = S.state.halls[0].dus[0];
+  du.plantDesign.cduSystem.architecture = 'adiabatic_trim';
+  du.plantDesign.cduSystem.hasPhe = false; // simulate switching from dry_cooler_pure
+  du.plantDesign.cduSystem.sizing = [];
+  du.plantDesign.cduSystem.sizingArch = null;
+  S.calculate();
+  const pumps = du.plantDesign.cduSystem.hydraulics?.pumps || [];
+  assert(pumps.some(p => p.key === 'rej_pump'), 'adiabatic_trim keeps rej_pump even after switching from hasPhe=false');
+  const cduP = pumps.find(p => p.key === 'cdu_pump');
+  assert(cduP && cduP.head_m === A1('cdu_pump_head_default_m') + A1('phe_primary_side_drop_m'), `cdu_pump head must include PHE 6m drop, got ${cduP?.head_m}`);
 });
 
 console.log(`\n${passCount} passed, ${failCount} failed, ${skipCount} skipped`);

@@ -326,6 +326,12 @@ const ASSUMPTIONS = {
     label_en: 'High-temperature (heat pump grade) chiller max entering condenser water temp',
     ref: '高溫型（heat-pump 級）冰機冷凝進水上限'
   },
+  chiller_cop_max: {
+    val: 10.5, unit: '-',
+    label: '冰水主機實務運轉 COP 上限（含變頻、油泵與控制輔助損耗）',
+    label_en: 'Practical chiller operating COP ceiling (incl. VFD, oil pump & controls)',
+    ref: 'AHRI 550/590 高溫磁浮冰機實務上限；防止低揚程部分負載外推產生不合理 COP（V13.1 取代硬編碼 COP_MAX=20）'
+  },
   // Note [R7-0c]: engines_chiller.js fixed 分支在 CHWS 超出曲線範圍（水冷 preset 上限 14 °C，Trim 冰機實際 30 °C）時直接截斷、沒有 Carnot 外推修正，偏保守。
 
   // ── Fanwall 氣冷系統自然冷卻常數 (P0-7) ───────────────────────────────
@@ -380,18 +386,18 @@ const ASSUMPTIONS = {
     ref: '低溫供水/高揚程典型保守值'
   },
 
-  // ── [V10] 新專案預設設計水溫（使用者指定之一般設計值，2026-11-10） ─────────────
+  // ── [V13.1] 新專案預設設計水溫（使用者指定，2026-12-24；TCS 41/51 → FWS 37/47、CHW 20/30 °C） ──
   design_tcs_supply_c: {
-    val: 45.0, unit: '°C',
+    val: 41.0, unit: '°C',
     label: '預設晶片側（TCS）供水溫度',
     label_en: 'Default chip-side (TCS) supply temperature',
-    ref: '使用者指定一般設計值（2026-11-10）；ASHRAE TC 9.9 液冷 W45 等級'
+    ref: '使用者指定一般設計值（2026-12-24）；搭配 CDU approach 4 °C → FWS 37/47 °C、外氣門檻 DB ≤ 30.0 °C'
   },
   design_tcs_return_c: {
-    val: 55.0, unit: '°C',
+    val: 51.0, unit: '°C',
     label: '預設晶片側（TCS）回水溫度',
     label_en: 'Default chip-side (TCS) return temperature',
-    ref: '使用者指定一般設計值（2026-11-10）'
+    ref: '使用者指定一般設計值（2026-12-24）'
   },
   design_cdu_approach_c: {
     val: 4.0, unit: '°C',
@@ -412,16 +418,16 @@ const ASSUMPTIONS = {
     ref: '使用者指定一般設計值（2026-11-10）'
   },
   design_chw_supply_c: {
-    val: 22.0, unit: '°C',
+    val: 20.0, unit: '°C',
     label: '預設氣冷側冰水供水溫度',
     label_en: 'Default air-side chilled water supply temperature',
-    ref: '使用者指定一般設計值（2026-11-10）'
+    ref: '使用者指定一般設計值（2026-12-24）'
   },
   design_chw_return_c: {
-    val: 32.0, unit: '°C',
+    val: 30.0, unit: '°C',
     label: '預設氣冷側冰水回水溫度',
     label_en: 'Default air-side chilled water return temperature',
-    ref: '使用者指定一般設計值（2026-11-10）'
+    ref: '使用者指定一般設計值（2026-12-24）'
   },
 
   // ── [Round 6] 全廠電力損耗 (P0-E1) ───────────────────────────────────────
@@ -432,24 +438,24 @@ const ASSUMPTIONS = {
     ref: 'ISO/IEC 30134-2 / LBNL：MV/LV 變壓器 ~1.0% + 雙轉換 UPS ~2.5% + PDU/線路 ~0.5% + 照明/BMS ~0.5%'
   },
 
-  // ── [Round 6] 室外排熱風扇變頻 (P0-F1) ───────────────────────────────────
+  // ── [Round 6 / V13.1] 室外排熱風扇變頻 (P0-F1 / F4 收斂避免過度折減) ──────
   heat_rej_vfd_slope_per_k: {
-    val: 0.022, unit: '1/K',
+    val: 0.015, unit: '1/K',
     label: '乾冷器/絕熱塔外氣低於自然冷卻門檻時，每低 1°C 風扇轉速調降比例',
     label_en: 'Dry cooler / adiabatic tower fan speed reduction rate per 1°C below FC threshold',
-    ref: 'ASHRAE 90.1 / EnergyPlus 變速乾冷器 approach 控制模型'
+    ref: 'V13.1 收斂（原 0.022）：符合鰭片盤管空氣側熱傳係數 h_a ∝ v^0.65，避免與 design_plr 疊乘過度折減'
   },
   evap_tower_vfd_slope_per_k: {
-    val: 0.025, unit: '1/K',
+    val: 0.018, unit: '1/K',
     label: '蒸發式冷卻塔濕球低於設計基準時，每低 1°C 風扇轉速調降比例',
     label_en: 'Evaporative cooling tower fan speed reduction rate per 1°C below design wet bulb',
-    ref: 'ASHRAE 90.1 / CTI ATC-105 變速冷卻塔控制'
+    ref: 'V13.1 收斂（原 0.025）：ASHRAE 90.1 / CTI 變速冷卻塔實務控制斜率'
   },
   heat_rej_fan_min_speed: {
-    val: 0.45, unit: 'ratio',
+    val: 0.55, unit: 'ratio',
     label: '室外排熱風扇（乾冷器/冷卻塔/絕熱塔）連續運轉最低變頻轉速',
     label_en: 'Outdoor heat rejection fan minimum VFD operating speed floor',
-    ref: 'EC 風扇/VFD 馬達散熱與盤管迎面風速下限（45% 轉速 ≈ 13.7% 功率）'
+    ref: 'V13.1 收斂（原 0.45）：EC 風扇/VFD 馬達散熱與最小迎面風速下限（55% 轉速 ≈ 25% 功率）'
   },
   // ── [Round 6] 終端設備運轉中最低轉速 (P0-T1) ────────────────────────────
   cdu_pump_min_speed_active: {

@@ -96,6 +96,7 @@
                 get label() { return t('equip.cooling_tower', null, 'Cooling Tower 冰機散熱冷卻水塔'); },
                 category: 'CoolingTower',
                 catalog: 'cooling_tower',
+                catalogFilter: (c) => c && (c.tower_type ? c.tower_type !== 'closed_tower' : !/closed|FXV|CXV|LCC-S/i.test(String(c.model || ''))),
                 role: 'heat_rejection',
                 resolver: 'tower',
                 defaultModel: 'BAC Series 3000 600kW',
