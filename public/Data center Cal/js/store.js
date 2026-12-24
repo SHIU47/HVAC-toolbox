@@ -485,9 +485,8 @@
                 } else {
                     this.state.templates = [];
                 }
-                if (stateData.assumptions_override) {
-                    this.state.assumptions_override = stateData.assumptions_override;
-                }
+                // V13.2：專案檔沒有覆寫欄位時要清空，否則會沿用前一個專案的覆寫值
+                this.state.assumptions_override = stateData.assumptions_override || {};
                 // P0-E1: 舊專案檔未存電損時套用預設值；使用者主動設 0% 時保留 0%
                 const lossPct = Number(stateData.facilityElectricalLossPct);
                 this.state.facilityElectricalLossPct = (stateData.facilityElectricalLossPct !== undefined && stateData.facilityElectricalLossPct !== null && Number.isFinite(lossPct))
@@ -3172,7 +3171,8 @@
             };
 
             const deficitKw = cduDeficitKw + (cduSim.deficitKw || 0);
-            const heatRemovedKw = Math.max(0, liquidHeatKw - deficitKw);
+            // V13.2：移除熱取自冷卻架構回傳的設備帶走熱量，再扣 CDU 容量不足而沒進到水側的熱
+            const heatRemovedKw = Math.max(0, (cduSim.heatRemovedKw || 0) - cduDeficitKw);
             // R8: Trim 冰水泵只在冰機承擔負載的小時運轉，依冰機負載比例變頻
             const mechPumpKw = this.mechPumpKw(cduSys, cduSim.mechLoadKw || 0);
 
@@ -3292,7 +3292,7 @@
             };
 
             const deficitKw = crahDeficitKw + (fwSim.deficitKw || 0);
-            const heatRemovedKw = Math.max(0, fwCoolingKw - deficitKw);
+            const heatRemovedKw = Math.max(0, (fwSim.heatRemovedKw || 0) - crahDeficitKw);   // V13.2：同液冷側
             // V12.2 C10 (1B)：一次側冰水泵隨冰機運轉且定速 100%
             const fwMechPumpKw = this.mechPumpKw(fwSys, fwSim.mechLoadKw || 0);
 
@@ -3322,7 +3322,7 @@
             const airHeatTotal = (typeof summ === 'number') ? summ : ((summ?.airHeatKw || 0) + (summ?.lossKw || 0));
             const liquidHeatKw = (typeof summ === 'number') ? summ : (summ?.liquidHeatKw || 0);
             const isFreeHour = (liquidHeatKw === 0 || cduRes.mode === 'free') && (airHeatTotal === 0 || fwRes.mode === 'free');
-            const heatRemovedKw = Math.max(0, liquidHeatKw + airHeatTotal + (fwRes.fanHeatKw || 0) - totalDeficitKw);
+            const heatRemovedKw = (cduRes.heatRemovedKw || 0) + (fwRes.heatRemovedKw || 0);
             const mechLoadKw = (cduRes.mechLoadKw || 0) + (fwRes.mechLoadKw || 0);
 
             return {
@@ -3763,7 +3763,9 @@
                 return load > 0;
             });
 
-            if (plant.memberIds.length === 0) {
+            // V13.2：停用的 CorePOD 保留成員身分（重新啟用時恢復），但不計入負載與選型
+            const activeIds = plant.memberIds.filter(id => allUnitsMap.get(id)?.enabled !== false);
+            if (activeIds.length === 0) {
                 plant.isEmpty = true;
                 return;
             }
@@ -3771,7 +3773,7 @@
 
             // 計算群組成員負載合計
             let sumLoadKw = 0;
-            plant.memberIds.forEach(id => {
+            activeIds.forEach(id => {
                 const u = allUnitsMap.get(id);
                 if (u) {
                     const summ = u.sus ? this.calcDuSummary(u) : this.calcCorePodSummary(u);
@@ -3852,7 +3854,7 @@
 
                 // V12.1 E2：成員機房 CRAH 風扇熱（設計點）由共用冰水機房帶走
                 let fanKw = 0;
-                plant.memberIds.forEach(id => {
+                activeIds.forEach(id => {
                     const u = allUnitsMap.get(id);
                     if (!u) return;
                     const summ = u.sus ? this.calcDuSummary(u) : this.calcCorePodSummary(u);

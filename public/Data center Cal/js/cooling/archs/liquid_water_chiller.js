@@ -539,7 +539,7 @@
                 waterM3: towerRes.waterM3,
                 mode: op.mode,
                 deficitKw: chRes.deficitKw,
-                heatRemovedKw: Math.max(0, Q_kw - (chRes.deficitKw || 0)),
+                heatRemovedKw: chRes.Q_removed_kw,
                 mechLoadKw: Q_kw,
                 chillerEnvelopeExceeded: chRes?.exceedsEnvelope || false,
                 op,

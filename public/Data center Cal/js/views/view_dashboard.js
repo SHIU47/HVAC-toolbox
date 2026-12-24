@@ -1635,11 +1635,14 @@
             const items = [];
             if (c.weatherSynthetic) items.push(_t('dash.compWeather', null, '沒有真實的 8,760 小時氣象資料，本次使用「合成氣候」計算，結果不代表案場。請到 Step 1 重新選擇測站或上傳 EPW。'));
             if (c.deficitHours > 0) items.push(_t('dash.compDeficit', { hours: c.deficitHours.toLocaleString(), kw: (c.maxDeficitKw || 0).toLocaleString() }, `容量不足：全年 ${c.deficitHours.toLocaleString()} 小時，尖峰缺口 ${(c.maxDeficitKw || 0).toLocaleString()} kW（這些小時的耗電依可用容量封頂計算）`));
-            if (!c.thermalBalanced) items.push(_t('dash.compThermal', { mwh: (c.thermalImbalanceMwh || 0).toLocaleString() }, `熱平衡未閉合：有 ${(c.thermalImbalanceMwh || 0).toLocaleString()} MWh 的熱沒有被冷卻系統移除，也沒有對應的冷卻耗電`));
+            if (!c.thermalBalanced && c.thermalOverRemoved) items.push(_t('dash.compThermalOver', { mwh: (c.thermalImbalanceMwh || 0).toLocaleString() }, `熱平衡未閉合：冷卻設備帶走的熱比機房產生的熱多 ${(c.thermalImbalanceMwh || 0).toLocaleString()} MWh，負載可能重複計算`));
+            else if (!c.thermalBalanced) items.push(_t('dash.compThermal', { mwh: (c.thermalImbalanceMwh || 0).toLocaleString() }, `熱平衡未閉合：有 ${(c.thermalImbalanceMwh || 0).toLocaleString()} MWh 的熱沒有被冷卻系統移除，也沒有對應的冷卻耗電`));
+            if (c.plantAllocationBalanced === false) items.push(_t('dash.compPlantAlloc', null, '共用機房耗電與分攤給各單元的合計不符，請檢查機房成員設定'));
+            if (c.chillerEnvelopeHours > 0) items.push(_t('dash.compEnvelope', { hours: c.chillerEnvelopeHours.toLocaleString() }, `冰機超出運轉範圍：全年 ${c.chillerEnvelopeHours.toLocaleString()} 小時冷凝側進口溫度高於上限，請改用高溫型冰機或調整水溫`));
             const failRows = (c.sizingFailures || []).map(f => `<tr><td class="pr-3">${esc(f.owner)}</td><td class="pr-3">${f.system === 'liquid' ? _t('dash.compLiquid', null, '液冷') : _t('dash.compAir', null, '氣冷')}</td><td class="pr-3">${esc(f.key)}</td><td class="pr-3">${esc(f.model)} × ${f.qty}</td><td class="text-right tabular-nums">${f.effectiveCapKw.toLocaleString()} / ${f.requiredKw.toLocaleString()}</td></tr>`).join('');
             const title = isFail
                 ? _t('dash.compFailTitle', null, '不合格 — 此 PUE 可能被低估，不可作為最終結果')
-                : _t('dash.compWarnTitle', null, '選型檢核未通過 — 請確認下列設備');
+                : _t('dash.compWarnTitle', null, '設備檢核未通過 — 請確認下列項目');
             return `
                     <div class="${U.cardClass('p-4 ' + (isFail ? 'bg-danger-50 border-danger-500' : 'bg-warn-50 border-warn-500'))}" id="complianceBanner">
                         <div class="flex items-start gap-3">

@@ -349,7 +349,7 @@
                 waterM3: 0,
                 mode: op.mode,
                 deficitKw,
-                heatRemovedKw: Math.max(0, Q_kw - deficitKw),
+                heatRemovedKw: Q_fc + (chRes ? chRes.Q_removed_kw : 0),
                 mechLoadKw: Q_mech,
                 chillerEnvelopeExceeded: chRes?.exceedsEnvelope || false,
                 op,

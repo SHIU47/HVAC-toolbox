@@ -3469,9 +3469,11 @@ function sizeCduToDeratedN1(S) {
   // V12 U9：畫面版本號統一為 V12（與計畫檔一致），計算書封面印出 APP_VERSION
   test('R6 Release Items: index.html shows the same version as APP_VERSION', () => {
     const html = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/index.html'), 'utf8');
-    assert(html.includes('id="appVersionTag">V12.1</span>'), 'index.html must display V12.1 badge');
+    // V13.2：不再寫死版本字串，改為比對兩處一致，避免改版時只更新一邊
     const asm = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/js/assumptions.js'), 'utf8');
-    assert(asm.includes("window.APP_VERSION = 'V12.1'"), 'APP_VERSION must be V12.1');
+    const ver = (asm.match(/window\.APP_VERSION = '([^']+)'/) || [])[1];
+    assert(ver && html.includes(`id="appVersionTag">${ver}</span>`), `index.html badge must match APP_VERSION (${ver})`);
+    assert(asm.includes(`global.APP_VERSION = '${ver}'`), 'global.APP_VERSION must match');
     const appJs = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/js/app.js'), 'utf8');
     assert(appJs.includes('(V33)'), 'app.js must declare V33');
   });
@@ -7103,6 +7105,97 @@ test('V13.1-F1~F4 chiller COP fix, tower catalog filters, Trim/WSE archHasPhe, a
   const cduP = pumps.find(p => p.key === 'cdu_pump');
   assert(cduP && cduP.head_m === A1('cdu_pump_head_default_m') + A1('phe_primary_side_drop_m'), `cdu_pump head must include PHE 6m drop, got ${cduP?.head_m}`);
 });
+
+// ── V13.2 Phase 1：警告失效、停用 POD、熱平衡獨立核算、殘留 hasPhe、覆寫值殘留 ──
+(function () {
+  const ctx = freshCtx();
+  const S = ctx.AppStore;
+  const init = JSON.stringify(S.state);
+  const cityOf = (kw) => Object.keys(ctx.BUILTIN_WEATHER_DATA).find(c => c.includes(kw));
+  const load = (kw) => {
+    S.state = JSON.parse(init);
+    const w = ctx.BUILTIN_WEATHER_DATA[cityOf(kw)];
+    S.state.site.hourly = w.hourlyData;
+    S.state.site.designConditions = w.designConditions || null;
+    S.state.site.isRealEpw = true;
+  };
+  const eachUnit = (fn) => { S.state.halls.forEach(h => h.dus.forEach(fn)); S.state.corePods.forEach(fn); };
+  const setCdu = (o) => eachUnit(u => { Object.assign(u.plantDesign.cduSystem, o, { sizing: [] }); });
+
+  test('V13.2-1 stage chain reports chiller out-of-envelope hours (CEWT 49 > 45) and compliance warns', () => {
+    load('Kaohsiung');
+    setCdu({ architecture: 'dry_cooler_trim', fwsSupplyC: 41, fwsReturnC: 51 });
+    S.calculate();
+    const sys = S.state.halls[0].dus[0].plantDesign.cduSystem;
+    const arch = ctx.CoolingArchRegistry.get('dry_cooler_trim');
+    const expected = S.state.site.hourly.slice(0, 8760).map(w => arch.operatingPoint(sys, w))
+      .filter(o => o.chiller_fraction > 0 && o.tCewt > 45).length;
+    const o = S.state.results.overall;
+    assert(expected > 0, 'precondition: some hours exceed the envelope');
+    assert.strictEqual(o.chillerEnvelopeHours, expected);
+    assert.strictEqual(o.compliance.chillerEnvelopeHours, expected);
+    assert.notStrictEqual(o.compliance.status, 'pass');
+  });
+
+  test('V13.2-2 disabled CorePOD is excluded from shared plant load but keeps its membership', () => {
+    load('Kaohsiung');
+    S.applySiteSharedConfig();
+    S.calculate();
+    const pod = S.state.corePods[0];
+    const heat = () => S.state.coolingPlants.reduce((m, p) => m + (p._sim?.totalHeatKw || 0), 0);
+    const members = () => JSON.stringify(S.state.coolingPlants.map(p => p.memberIds));
+    const h0 = heat(), m0 = members(), pue0 = S.state.results.overall.annualPue;
+    pod.enabled = false;
+    S.calculate();
+    const o = S.state.results.overall;
+    assert(heat() < h0, 'plant load must drop');
+    assert.strictEqual(o.energyLedger.plant_allocations_balanced, true);
+    assert.strictEqual(o.compliance.thermalBalanced, true);
+    assert.strictEqual(members(), m0, 'membership retained while disabled');
+    pod.enabled = true;
+    S.calculate();
+    assert(Math.abs(heat() - h0) < 1e-6 && S.state.results.overall.annualPue === pue0, 're-enabling restores the result');
+  });
+
+  test('V13.2-3 thermal ledger uses equipment-side heat: wrong plant or architecture heat opens the balance', () => {
+    load('Kaohsiung');
+    S.applySiteSharedConfig();
+    S.calculate();
+    assert.strictEqual(S.state.results.overall.thermalLedger.is_balanced, true);
+    for (const factor of [0.9, 1.1]) {
+      const orig = S.calcLiquidLoopHour;
+      S.calcLiquidLoopHour = function (...a) { const r = orig.apply(this, a); return { ...r, heatRemovedKw: r.heatRemovedKw * factor }; };
+      try { S.calculate(); } finally { S.calcLiquidLoopHour = orig; }
+      const c = S.state.results.overall.compliance;
+      assert.strictEqual(c.thermalBalanced, false, 'factor ' + factor);
+      assert.strictEqual(c.thermalOverRemoved, factor > 1);
+      assert.strictEqual(c.status, 'fail');
+    }
+  });
+
+  test('V13.2-6 leftover hasPhe=false does not change Trim results (PHE is mandatory)', () => {
+    for (const architecture of ['adiabatic_trim', 'dry_cooler_trim']) {
+      const res = [true, false].map(hasPhe => {
+        load('Singapore');
+        setCdu({ architecture, hasPhe });
+        S.calculate();
+        const o = S.state.results.overall;
+        return [o.annualPue, o.annualWue, o.breakdownKwh.heatRejection];
+      });
+      assert.deepStrictEqual(res[1], res[0], architecture);
+    }
+  });
+
+  test('V13.2-8 loading a project without assumptions_override clears the previous override', () => {
+    load('Kaohsiung');
+    const p = JSON.parse(S.serializeProject());
+    delete p.assumptions_override;
+    S.state.assumptions_override = { chiller_cop_max: 6 };
+    S.deserializeProject(JSON.stringify(p));
+    assert.strictEqual(JSON.stringify(S.state.assumptions_override), '{}');
+    assert.strictEqual(ctx.A('chiller_cop_max'), 10.5);
+  });
+})();
 
 console.log(`\n${passCount} passed, ${failCount} failed, ${skipCount} skipped`);
 process.exit(failCount > 0 ? 1 : 0);

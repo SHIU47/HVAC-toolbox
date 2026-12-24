@@ -476,6 +476,7 @@
                     [L('熱平衡', 'Thermal balance'), `${L('產生熱', 'Heat generated')} ${mwh(th.total_heat_generated_kwh, 1)} MWh − ${L('移除熱', 'removed')} ${mwh(th.total_heat_removed_kwh, 1)} MWh = ${mwh(th.imbalance_kwh, 1)} MWh`, chk(th.is_balanced)],
                     [L('共用機房分攤', 'Shared-plant allocation'), (el.plant_allocations || []).map(p => `${esc(p.plantName)}：${mwh(p.plantTotalKwh, 1)} → ${mwh(p.allocatedKwh, 1)} MWh`).join('<br>') || '—', el.plant_allocations ? chk(el.plant_allocations_balanced) : '—'],
                     [L('容量不足時數', 'Capacity deficit hours'), `${num(comp.deficitHours)} h，${L('最大缺口', 'max')} ${num(comp.maxDeficitKw)} kW`, chk(!(comp.deficitHours > 0))],
+                    [L('冰機運轉範圍', 'Chiller operating envelope'), `${num(comp.chillerEnvelopeHours || 0)} h ${L('冷凝側進口溫度高於上限', 'with condenser inlet above limit')}`, chk(!(comp.chillerEnvelopeHours > 0))],
                     [L('選型檢核', 'Sizing checks'), `${(comp.sizingFailures || []).length} ${L('項不合格', 'item(s) failed')}`, chk(!(comp.sizingFailures || []).length)]
                 ])}
                 ${failRows.length ? this.table([L('單元', 'Unit'), L('迴路', 'Loop'), L('設備', 'Equip.'), L('型號 × 台數', 'Model × qty'), L('有效容量', 'Eff. cap'), L('需求', 'Req.')], failRows, { alignRight: [4, 5] }) : ''}

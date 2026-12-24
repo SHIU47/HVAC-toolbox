@@ -179,7 +179,7 @@
                 waterM3: 0,
                 mode: op.mode,
                 deficitKw: 0,
-                heatRemovedKw: Q_kw,
+                heatRemovedKw: distRes.Q_removed_kw,
                 mechLoadKw: Q_kw,
                 op,
                 diag: { distRes }
