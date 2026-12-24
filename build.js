@@ -1,15 +1,31 @@
 /**
  * HVAC Pro — 自動化混淆建置腳本
  * 執行方式：node build.js
- * 效果：將 public/ 的所有 HTML 的 JS 程式碼混淆加密，輸出到 dist/
+ * 效果：將 public/ 的 HTML 內嵌腳本與自寫 .js 檔混淆後輸出到 dist/，並排除內部文件
+ * 測試用：node build.js <輸出目錄>
  */
 
 const fs   = require('fs');
 const path = require('path');
+const esbuild = require('esbuild');
 const JavaScriptObfuscator = require('javascript-obfuscator');
 
 const SRC_DIR  = path.join(__dirname, 'public');
-const DIST_DIR = path.join(__dirname, 'dist');
+const DIST_DIR = process.argv[2] ? path.resolve(process.argv[2]) : path.join(__dirname, 'dist');
+
+// 不可對外公開的內部檔案（計畫書、測試、建置工具、原始備份）
+const EXCLUDE_DIRS = ['ZIP檔', '舊版備份檔案', '舊備份檔案', '資料中心研究清單 (Research Targets)',
+  'tools', 'tests', 'docs', 'archive', '_archive', '_original', 'node_modules'];
+const EXCLUDE_FILES = /(\.(md|map|bat|epw)|^\..*|^build.*\.js|^server\.js|^electron-main\.js|^sea-config\.json|^package(-lock)?\.json|^robot\.txt|^_unmapped\.json|使用說明\.txt)$/i;
+
+// 第三方函式庫與大型資料表：直接複製，不混淆
+const COPY_ONLY_JS = /(^|\/)vendor\/|\.min\.js$|(^|\/)(weather_builtin|weather_data|device_catalog_builtin)\.js$/;
+
+function isExcluded(rel) {
+  const parts = rel.split(path.sep);
+  const name = parts.pop();
+  return EXCLUDE_DIRS.includes(name) || EXCLUDE_FILES.test(name) || parts.some(p => EXCLUDE_DIRS.includes(p));
+}
 
 // 混淆強度設定（安全穩定且效能優化版本，確保 3D/2D 渲染流暢，且不導致 iframe 沙盒崩潰）
 const OBFUSCATOR_OPTIONS = {
@@ -43,19 +59,38 @@ const OBFUSCATOR_OPTIONS = {
   unicodeEscapeSequence: false,
 };
 
-// 不應混淆的 script type（Babel JSX、ES Module、JSON-LD、importmap）
-const SKIP_TYPES = ['text/babel', 'module', 'text/jsx', 'application/ld+json', 'importmap'];
+// 輕量版：只改名、去註解、壓成一行，不搬字串，避免拖慢 3D 動畫與逐時模擬的迴圈
+const LIGHT_OPTIONS = { ...OBFUSCATOR_OPTIONS, stringArray: false };
+const HOT_CODE = /\bTHREE\b|requestAnimationFrame|getContext\(|8760/;
 
-// 腳本內容含有這些關鍵字 → 跳過（是框架程式碼，不是我們自己的邏輯）
-const SKIP_CONTENT_PATTERNS = [
-  'tailwind.config',          // Tailwind 設定物件
-  '__clerk_frontend_api',     // Clerk 認證
-  'window.MathJax',           // MathJax 設定
-  'THREE.BufferGeometry',     // Three.js 物件
-  'const App = () =>',        // React 箭頭元件
-  'ReactDOM.createRoot',      // React 18 root
-  'const root = ReactDOM',    // React root
-];
+// 網域鎖：程式碼被搬到其他網站時不會執行。換自訂網域時記得加進來
+const ALLOWED_DOMAINS = ['hvac-pro-shiu.web.app', 'hvac-pro-shiu.firebaseapp.com', 'localhost', '127.0.0.1'];
+// 這些工具會把自己匯出成離線 HTML，上鎖會讓使用者存下來的檔案打不開
+const NO_DOMAIN_LOCK = /^(cleanroom-master[\\/]|冰水管路計算\.html$)/;
+
+let fileSeq = 0;
+function obfuscateJS(code, rel, { forceLight = false, isModule = false } = {}) {
+  const base = forceLight || HOT_CODE.test(code) ? LIGHT_OPTIONS : OBFUSCATOR_OPTIONS;
+  return JavaScriptObfuscator.obfuscate(code, {
+    ...base,
+    domainLock: NO_DOMAIN_LOCK.test(rel) ? [] : ALLOWED_DOMAINS,
+    sourceType: isModule ? 'module' : 'script',
+    identifiersPrefix: 'h' + (fileSeq++).toString(36), // 同頁多個腳本共用全域，前綴避免撞名
+  }).getObfuscatedCode();
+}
+
+// JSX 先編譯好，瀏覽器就不必下載 Babel，也不會收到原始碼
+function compileJSX(code) {
+  const js = esbuild.transformSync(code, { loader: 'jsx', jsx: 'transform', target: 'es2019', charset: 'utf8' }).code;
+  return `document.addEventListener('DOMContentLoaded', function () {\n${js}\n});`;
+}
+
+// 不應混淆的 script type（資料，不是程式）
+const SKIP_TYPES = ['application/json', 'application/ld+json', 'importmap'];
+
+// 短的框架設定腳本 → 跳過；超過長度代表含有自己的邏輯，仍要混淆
+const CONFIG_PATTERNS = ['tailwind.config', 'window.MathJax'];
+const CONFIG_MAX_LENGTH = 6000;
 
 function shouldSkipScript(scriptContent, scriptTag) {
   // 1. 跳過有特殊 type 的腳本
@@ -64,11 +99,8 @@ function shouldSkipScript(scriptContent, scriptTag) {
   }
   // 2. 跳過太短的腳本（行內設定）
   if (scriptContent.trim().length < 120) return true;
-  // 3. 跳過含有特定框架標記的腳本
-  for (const pat of SKIP_CONTENT_PATTERNS) {
-    if (scriptContent.includes(pat)) return true;
-  }
-  return false;
+  // 3. 跳過框架設定
+  return scriptContent.length < CONFIG_MAX_LENGTH && CONFIG_PATTERNS.some(p => scriptContent.includes(p));
 }
 
 // 壓縮 CSS：移除註解、多餘空白、換行
@@ -103,12 +135,18 @@ const ANTI_DEVTOOLS_SCRIPT = `<script>
 })();
 <\/script>`;
 
+// 不需登入的頁面：404，以及首頁嵌入的 3D 展廳（首頁本身自行引用閘門）
+const PUBLIC_PAGES = ['404.html', 'hvac_digital_twin_3d_animation_workbench (3).html'];
+
+const failures = [];
+
 function obfuscateHTML(htmlContent, filename) {
   let modifiedHTML = htmlContent;
   let count = 0;
 
-  // 0. 注入防 DevTools 腳本到 <head> 最前面
-  modifiedHTML = modifiedHTML.replace(/(<head[^>]*>)/i, '$1\n' + ANTI_DEVTOOLS_SCRIPT);
+  // 0. 注入防 DevTools 與登入閘門腳本到 <head> 最前面
+  const gate = htmlContent.includes('auth-gate.js') || PUBLIC_PAGES.includes(filename) ? '' : '\n<script src="/auth-gate.js"></script>';
+  modifiedHTML = modifiedHTML.replace(/(<head[^>]*>)/i, (m) => m + '\n' + ANTI_DEVTOOLS_SCRIPT + gate);
 
   // 1. 移除 HTML 註解（保留 IE conditional comments）
   modifiedHTML = modifiedHTML.replace(/<!--(?!\[if)[\s\S]*?-->/g, '');
@@ -126,14 +164,23 @@ function obfuscateHTML(htmlContent, filename) {
       return fullMatch; // 保留原本
     }
     try {
-      const obfuscated = JavaScriptObfuscator.obfuscate(scriptContent, OBFUSCATOR_OPTIONS).getObfuscatedCode();
+      const isJSX = /text\/(babel|jsx)/.test(attrs);
+      const isModule = /type=["']module["']/.test(attrs);
+      const code = isJSX ? compileJSX(scriptContent) : scriptContent;
+      // 避免字串裡的 </script> 提前結束區塊
+      const obfuscated = obfuscateJS(code, filename, { isModule }).replace(/<\/script/gi, '<\\/script');
       count++;
-      return openTag + '\n' + obfuscated + '\n' + closeTag;
+      return (isJSX ? '<script>' : openTag) + '\n' + obfuscated + '\n' + closeTag;
     } catch (e) {
-      console.warn(`  ⚠ 混淆失敗（保留原碼）：${e.message.substring(0, 60)}`);
+      failures.push(`${filename}: ${e.message.substring(0, 120)}`);
       return fullMatch;
     }
   });
+
+  // 4. JSX 已編譯，移除瀏覽器端 Babel
+  if (!/type=["']text\/(babel|jsx)/.test(modifiedHTML)) {
+    modifiedHTML = modifiedHTML.replace(/<script[^>]*\bsrc="[^"]*babel[^"]*"[^>]*><\/script>/gi, '');
+  }
 
   return { html: modifiedHTML, count };
 }
@@ -155,7 +202,7 @@ function cleanDistDir() {
       const fullPath = path.join(dir, entry);
       const relPath = path.join(relDir, entry);
       const srcPath = path.join(SRC_DIR, relPath);
-      if (!fs.existsSync(srcPath)) {
+      if (!fs.existsSync(srcPath) || isExcluded(relPath)) {
         try {
           const stat = fs.statSync(fullPath);
           if (stat.isDirectory()) {
@@ -184,7 +231,7 @@ function buildAll() {
 
   // 複製 public/ 全部內容到 dist/
   const allFiles = getAllFiles(SRC_DIR);
-  let htmlCount = 0, otherCount = 0;
+  let htmlCount = 0, jsCount = 0, otherCount = 0;
 
   for (const file of allFiles) {
     const rel  = path.relative(SRC_DIR, file);
@@ -199,14 +246,30 @@ function buildAll() {
       fs.writeFileSync(dest, html, 'utf8');
       console.log(`  ✅ ${rel} — ${count} 個腳本區塊已混淆`);
       htmlCount++;
+    } else if (path.extname(file).toLowerCase() === '.js' && !COPY_ONLY_JS.test(rel.split(path.sep).join('/'))) {
+      const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+      let out = raw;
+      try {
+        out = obfuscateJS(raw, rel, { forceLight: /i18n/.test(rel) });
+        jsCount++;
+      } catch (e) {
+        failures.push(`${rel}: ${e.message.substring(0, 120)}`);
+      }
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, out, 'utf8');
     } else {
       copyFileSync(file, dest);
       otherCount++;
     }
   }
 
-  console.log(`\n✅ 完成！共處理 ${htmlCount} 個 HTML，複製 ${otherCount} 個其他檔案`);
+  console.log(`\n✅ 完成！共處理 ${htmlCount} 個 HTML、混淆 ${jsCount} 個 JS，複製 ${otherCount} 個其他檔案`);
   console.log(`📁 輸出目錄：${DIST_DIR}`);
+  if (failures.length) {
+    console.error('\n❌ 以下檔案混淆失敗，輸出的是原始碼，請勿部署：');
+    failures.forEach(f => console.error('   ' + f));
+    process.exitCode = 1;
+  }
   console.log('\n📋 下一步：');
   console.log('   1. 確認 firebase.json 的 hosting.public 改成 "dist"');
   console.log('   2. 執行：firebase deploy --only hosting --project hvac-pro-shiu');
@@ -214,10 +277,9 @@ function buildAll() {
 
 function getAllFiles(dir) {
   let results = [];
-  const EXCLUDE_NAMES = ['ZIP檔', '舊版備份檔案', '舊備份檔案', '資料中心研究清單 (Research Targets)'];
   for (const entry of fs.readdirSync(dir)) {
-    if (EXCLUDE_NAMES.includes(entry)) continue;
     const full = path.join(dir, entry);
+    if (isExcluded(path.relative(SRC_DIR, full))) continue;
     if (fs.statSync(full).isDirectory()) {
       results = results.concat(getAllFiles(full));
     } else {

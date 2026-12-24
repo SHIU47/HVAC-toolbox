@@ -128,8 +128,8 @@
         }
     </script>
 
-    <!-- Clerk Auth -->
-    <script crossorigin="anonymous" data-clerk-publishable-key="pk_test_ZGlzY3JldGUtZmlsbHktNTkuY2xlcmsuYWNjb3VudHMuZGV2JA" src="https://discrete-filly-59.clerk.accounts.dev/npm/@clerk/clerk-js@latest/dist/clerk.browser.js" type="text/javascript"></script>
+    <!-- 登入（所有工具都需要） -->
+    <script src="/auth-gate.js" data-home></script>
 
     <style>
         /* === Animation System 2.0 Motion Design Language & Foundation === */
@@ -2868,7 +2868,7 @@
         }
 
         function openModule(tool) {
-            if (!Clerk.user) { Clerk.openSignIn({ afterSignInUrl: window.location.href }); return; }
+            if (!HVACAuth.isSignedIn()) { HVACAuth.requireSignIn(() => openModule(tool)); return; }
             const container = document.getElementById('module-container');
             const iframe = document.getElementById('module-viewport');
             document.getElementById('active-tool-title').innerText = tool.name[currentLang];
@@ -3026,12 +3026,10 @@
             }
 
             // Clerk 認證並行（帶有 1 秒超時保險）
-            const clerkPromise = (window.Clerk && typeof Clerk.load === 'function')
-                ? Promise.race([
-                    Clerk.load({ afterSignInUrl: window.location.href, afterSignOutUrl: window.location.href }),
-                    new Promise(r => setTimeout(r, 1000))
-                  ])
-                : Promise.resolve();
+            const clerkPromise = Promise.race([
+                HVACAuth.load().catch(() => {}),
+                new Promise(r => setTimeout(r, 1000))
+            ]);
 
             try {
                 await Promise.all([ sequencePromise, clerkPromise ]);
@@ -3043,7 +3041,7 @@
                     const welcomeBadge = document.getElementById('welcome-badge');
                     if (welcomeBadge) welcomeBadge.innerHTML = `WELCOME BACK, ${userName.toUpperCase()}`;
                     const userBtn = document.getElementById('user-button');
-                    if (userBtn) Clerk.mountUserButton(userBtn, { afterSignOutUrl: window.location.href });
+                    if (userBtn) Clerk.mountUserButton(userBtn);
                     renderTools('all');
                 }
                 

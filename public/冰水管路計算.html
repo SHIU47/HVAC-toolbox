@@ -37,6 +37,7 @@
     <div id="root"></div>
 
     <!-- 加上 data-presets="react,env" 確保 Babel 正確編譯 JSX -->
+    <script>window.HYDROPRO_DATA = /*[[HYDROPRO_DATA]]*/null/*[[/HYDROPRO_DATA]]*/;</script>
     <script type="text/babel" data-presets="react,env">
         const { useState, useMemo, useCallback, useRef, useEffect } = React;
 
@@ -221,7 +222,7 @@
             }
         };
 
-        const INITIAL_PROJECT_DATA = /*[[HYDROPRO_DATA]]*/null/*[[/HYDROPRO_DATA]]*/;
+        const INITIAL_PROJECT_DATA = window.HYDROPRO_DATA;
 
         const getPathD = (x1, y1, x2, y2, fP, tP) => {
             const mX = (x1 + x2) / 2, mY = (y1 + y2) / 2;

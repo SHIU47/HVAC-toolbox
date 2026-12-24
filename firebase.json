@@ -69,8 +69,12 @@
             "value": "nosniff"
           },
           {
-            "key": "X-XSS-Protection",
-            "value": "1; mode=block"
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+          },
+          {
+            "key": "Cross-Origin-Resource-Policy",
+            "value": "same-site"
           },
           {
             "key": "Referrer-Policy",
