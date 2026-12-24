@@ -194,10 +194,25 @@
             const Areg = (typeof window !== 'undefined' && typeof window.A === 'function') ? window.A : (typeof A === 'function' ? A : null);
             const Aval = (key, fb) => { try { return Areg ? Areg(key, state) : fb; } catch (_) { return fb; } };
             const archReg = (typeof window !== 'undefined' && window.CoolingArchRegistry) ? window.CoolingArchRegistry : (typeof CoolingArchRegistry !== 'undefined' ? CoolingArchRegistry : null);
-            const archLabel = (id) => {
+            const archLabel = (id, sys) => {
                 const a = archReg ? archReg.get(id) : null;
-                return enText((a && (a.cardLabel || a.dashboardLabel)) || id || '—');
+                let base = (a && (a.cardLabel || a.dashboardLabel)) || id || '—';
+                if (a?.flags?.supportsWse && sys?.enableWse === true) {
+                    base += ' ' + L('＋ WSE 旁通', '+ WSE Bypass');
+                }
+                if (sys?.airTerminalType === 'rdhx' && !a?.flags?.isRdhx) {
+                    base += ' ' + L('（RDHX 背板）', '(RDHX)');
+                }
+                return enText(base);
             };
+            const unitSysMap = new Map();
+            const resolveEffSys = (sys) => {
+                const pSys = sys?.plantId ? plants.find(p => p.id === sys.plantId)?.system : null;
+                if (!pSys) return sys || {};
+                return { ...(sys || {}), enableWse: !!(sys?.enableWse || pSys?.enableWse), airTerminalType: sys?.airTerminalType || pSys?.airTerminalType };
+            };
+            halls.forEach(h => (h.dus || []).forEach(d => unitSysMap.set(d.id, d.plantDesign || {})));
+            pods.forEach(p => unitSysMap.set(p.id, p.plantDesign || {}));
 
             const byUnits = [...(res.byDu || []), ...(res.byCorePod || [])];
             const hasLiquid = byUnits.some(u => (u.liquidHeatKw || 0) > 0);
@@ -475,9 +490,9 @@
                     L('配電損耗分項中，勾選「熱進入氣冷區」的比例合計。', 'Sum of loss items flagged as heat entering the air-cooled space.'), FMT.d2)));
                 // V9 Phase 4：合格判定（容量不足、熱平衡、選型檢核）
                 const compX = overall.compliance || { status: 'pass', sizingFailures: [], deficitHours: 0 };
-                kv(L('合格判定', 'Compliance'), compX.status === 'fail' ? L('不合格', 'NOT COMPLIANT') : (compX.status === 'warn' ? L('選型檢核未通過', 'Sizing checks failed') : L('合格', 'Compliant')), 'input', '-',
-                    L(`容量不足 ${compX.deficitHours || 0} h；熱平衡${compX.thermalBalanced === false ? '未閉合' : '閉合'}；選型不合格 ${(compX.sizingFailures || []).length} 項。不合格時 PUE 可能被低估。`,
-                      `Capacity deficit ${compX.deficitHours || 0} h; thermal balance ${compX.thermalBalanced === false ? 'open' : 'closed'}; ${(compX.sizingFailures || []).length} sizing item(s) failed. PUE may be underestimated if not compliant.`));
+                kv(L('合格判定', 'Compliance'), compX.status === 'fail' ? L('不合格', 'NOT COMPLIANT') : (compX.status === 'warn' ? L('設備檢核未通過', 'Equipment checks failed') : L('合格', 'Compliant')), 'input', '-',
+                    L(`容量不足 ${compX.deficitHours || 0} h；熱平衡${compX.thermalBalanced === false ? '未閉合' : '閉合'}；選型不合格 ${(compX.sizingFailures || []).length} 項；冰機超出運轉範圍 ${compX.chillerEnvelopeHours || 0} h。不合格時 PUE 可能被低估。`,
+                      `Capacity deficit ${compX.deficitHours || 0} h; thermal balance ${compX.thermalBalanced === false ? 'open' : 'closed'}; ${(compX.sizingFailures || []).length} sizing item(s) failed; chiller out of envelope ${compX.chillerEnvelopeHours || 0} h. PUE may be underestimated if not compliant.`));
                 kv(L('IT 負載率', 'IT load factor'), 1, 'input', '-', L('全年 8,760 小時以設計滿載定值計算（未套用負載變動曲線）。', 'Constant design full load for all 8,760 hours (no load profile applied).'), FMT.pct1);
                 REF.hours = X('basis', abs(3, kv(L('模擬時數', 'Simulated hours'), F(`COUNT(${hR('A')})`, 8760), 'link', 'h', L('= 逐時資料筆數', '= number of hourly records'), FMT.int)));
                 kv(L('氣象資料', 'Weather data'), site.stationId || site.stationName || stationLabel, 'input', '-',
@@ -957,8 +972,14 @@
                     else put(ws, r, c, NA_TXT, 'muted', undefined, { align: 'center' });
                 });
                 r++;
-                const liqArchs = [...new Set(byUnits.filter(u => (u.liquidHeatKw || 0) > 0).map(u => archLabel(u.cduArchitecture)))];
-                const airArchs = [...new Set(byUnits.filter(u => ((u.airHeatKw || 0) + (u.lossKw || 0)) > 0).map(u => archLabel(u.fwArchitecture)))];
+                const liqArchs = [...new Set(byUnits.filter(u => (u.liquidHeatKw || 0) > 0).map(u => {
+                    const pd = unitSysMap.get(u.duId || u.podId) || {};
+                    return archLabel(u.cduArchitecture, resolveEffSys(pd.cduSystem));
+                }))];
+                const airArchs = [...new Set(byUnits.filter(u => ((u.airHeatKw || 0) + (u.lossKw || 0)) > 0).map(u => {
+                    const pd = unitSysMap.get(u.duId || u.podId) || {};
+                    return archLabel(u.fwArchitecture, resolveEffSys(pd.fanwallSystem));
+                }))];
                 r = note(ws, r + 1, 11, L(
                     `運轉模式取自逐時模擬結果（多個單元時取最不利者）。液冷架構：${liqArchs.join('、') || '無'}；氣冷架構：${airArchs.join('、') || '無'}。「自然冷卻」= 冰機停機；「部分自然冷卻」= 預冷後由冰機補足；「機械製冷」= 冰機全載承擔。`,
                     `Operating modes come from the hourly simulation (worst case across units). Liquid architectures: ${liqArchs.join(', ') || 'none'}; air architectures: ${airArchs.join(', ') || 'none'}. "Free cooling" = chillers off; "Partial" = pre-cooling with chiller trim; "Mechanical" = chillers carry the full load.`));
@@ -1013,7 +1034,11 @@
                     systems.push({ loc: u.loc, name: u.name, loop: 'liquid', sys: c, isPlant: false, plantName: plantOf(c.plantId)?.name || '' });
                     systems.push({ loc: u.loc, name: u.name, loop: 'air', sys: f, isPlant: false, plantName: plantOf(f.plantId)?.name || '' });
                 });
-                const loopTxt = (loop) => loop === 'liquid' ? L('液冷 (CDU)', 'Liquid (CDU)') : L('氣冷 (CRAH)', 'Air (CRAH)');
+                const loopTxt = (loop, sys) => {
+                    if (loop === 'liquid') return L('液冷 (CDU)', 'Liquid (CDU)');
+                    const isRdhx = !!(sys?.airTerminalType === 'rdhx' || archReg?.get(sys?.architecture)?.flags?.isRdhx);
+                    return isRdhx ? L('氣冷 (RDHX)', 'Air (RDHX)') : L('氣冷 (CRAH)', 'Air (CRAH)');
+                };
                 const sysTemps = (s) => s.loop === 'liquid'
                     ? [Number(s.sys.fwsSupplyC ?? 40), Number(s.sys.fwsReturnC ?? 55)]
                     : [Number(s.sys.chwSupplyC ?? 12), Number(s.sys.chwReturnC ?? 18)];
@@ -1028,8 +1053,8 @@
                     const load = sysLoad(s);
                     put(ws, r, 1, s.loc, 'muted');
                     put(ws, r, 2, s.name, 'bold');
-                    put(ws, r, 3, loopTxt(s.loop), 'text');
-                    put(ws, r, 4, archLabel(s.sys.architecture), 'text', undefined, { wrap: true });
+                    put(ws, r, 3, loopTxt(s.loop, s.sys), 'text');
+                    put(ws, r, 4, archLabel(s.sys.architecture, s.sys), 'text', undefined, { wrap: true });
                     put(ws, r, 5, s.plantName || (s.isPlant ? L('（本機房）', '(this plant)') : L('獨立', 'Dedicated')), 'muted');
                     put(ws, r, 6, sup, 'input', FMT.temp);
                     put(ws, r, 7, ret, 'input', FMT.temp);
@@ -1378,6 +1403,14 @@
                 const imb = Math.abs(Number(tl.imbalance_kwh || 0)) / 1000;
                 design(L('熱量平衡差', 'Heat balance gap'), L('|Σ(IT + 損耗 + CRAH 風扇熱) − Σ 已排除熱量|，容量不足時不為 0', '|Σ(IT + loss + CRAH fan heat) − Σ heat removed|; non-zero when capacity is short'),
                     imb, imb, Math.max(0.001, Math.abs(Number(tl.total_heat_generated_kwh || 0)) / 1000 * 1e-6), FMT.d1);
+                // V13.3：共用機房分攤（各成員分攤後加總 vs 機房總耗電），與網頁計算書一致
+                const pas = overall.energyLedger?.plant_allocations || [];
+                if (pas.length) {
+                    const worst = pas.reduce((m, p) => (Number(p.diffKwh || 0) > Number(m.diffKwh || 0) ? p : m), pas[0]);
+                    const gap = Number(worst.diffKwh || 0) / 1000;
+                    design(L('共用機房分攤差', 'Shared-plant allocation gap'), L('各共用機房「總耗電 − 成員分攤合計」的最大差', 'Largest |plant total − sum allocated to members| over all shared plants'),
+                        gap, gap, Math.max(1e-6, Number(worst.plantTotalKwh || 0) / 1000 * 1e-6), FMT.d1);
+                }
                 design(L('冰機超出運轉範圍時數', 'Chiller out-of-envelope hours'), L('冷凝進水溫超過冰機型錄上限的小時數', 'Hours with condenser inlet above the chiller limit'),
                     F(REF.envelopeHours, Number(overall.chillerEnvelopeHours || 0)), Number(overall.chillerEnvelopeHours || 0), 0, FMT.int);
                 const lastB = r - 1;
@@ -1517,9 +1550,9 @@
                     };
                     put(ws, r, 2, u.name, 'bold', undefined, { wrap: true });
                     put(ws, r, 3, Number(u.res?.totalItKw || 0), 'input', FMT.int);
-                    span(ws, r, 4, 5, hasL ? withPlant(archLabel(c.architecture), c.plantId) : NA_TXT, 'text', { wrap: true });
+                    span(ws, r, 4, 5, hasL ? withPlant(archLabel(c.architecture, resolveEffSys(c)), c.plantId) : NA_TXT, 'text', { wrap: true });
                     put(ws, r, 6, hasL ? `${c.fwsSupplyC ?? '-'} / ${c.fwsReturnC ?? '-'}` : NA_TXT, 'text', undefined, { align: 'center' });
-                    span(ws, r, 7, 8, hasA ? withPlant(archLabel(f.architecture), f.plantId) : NA_TXT, 'text', { wrap: true });
+                    span(ws, r, 7, 8, hasA ? withPlant(archLabel(f.architecture, resolveEffSys(f)), f.plantId) : NA_TXT, 'text', { wrap: true });
                     put(ws, r, 9, hasA ? `${f.chwSupplyC ?? '-'} / ${f.chwReturnC ?? '-'}` : NA_TXT, 'text', undefined, { align: 'center' });
                     if (idx % 2 === 1) fillRow(ws, r, 2, 9, C.zebra);
                     ws.getRow(r).height = (c.plantId || f.plantId) ? 40 : 30;

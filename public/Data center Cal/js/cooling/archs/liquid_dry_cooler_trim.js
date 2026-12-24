@@ -95,7 +95,7 @@
                         : (root.AppStore?.trimOperatingPoint
                             ? root.AppStore.trimOperatingPoint(dummyCduSys, peakDb)
                             : { chiller_fraction: 0.35, tChws: 30, tCewt: 39 });
-                    return Math.max(50, Math.round(ctx.reqKw * (opPeak.chiller_fraction ?? 0.35)));
+                    return ctx.reqKw > 0 ? Math.max(50, Math.round(ctx.reqKw * (opPeak.chiller_fraction ?? 0.35))) : 0;
                 },
                 extraProps: (ctx) => {
                     const designCond = (typeof ctx.helpers?.designConditions === 'function')

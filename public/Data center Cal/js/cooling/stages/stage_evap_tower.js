@@ -33,18 +33,34 @@
             if (Q_reject_kw <= 0) return { fanKw: 0, waterM3: 0, diag: { evap: 0, bd: 0 } };
             const ctDevices = ctx.equip?.cooling_tower || ctx.devices || [];
             const loadRatio = ctx.loadRatio ?? 1.0;
-            const fanMinSpeed = Math.max(ctx.fanMinSpeed ?? 0, root.A('heat_rej_fan_min_speed'));
+            const fanMinSpeed = Math.max(ctx.fanMinSpeed ?? 0, root.A('evap_tower_fan_min_speed'));
             const evapFactor = ctx.evapFactor ?? ((typeof root.A === 'function') ? root.A('ct_evap_m3h_per_kw') : 0.00124);
             const cycles = ctx.cycles ?? (ctx.sys?.cyclesOfConcentration || ((typeof A === 'function') ? A('ct_cycles') : 5));
             const w = ctx.w || { db: 25, wb: 20 };
             const t_supply_c = ctx.t_supply_c ?? ctx.sys?.fwsSupplyC ?? 42.0;
             const approach = ctx.approach_c ?? (ctx.sys?.ctApproachC ?? 4.0);
 
-            // R6 P0-F1: 濕球低於設計基準（出水溫 − approach，上限 ct_fan_ref_wb_max_c）越多，風扇轉速越低；
-            // 冷凝排熱用途由呼叫端以 refWbC 指定基準
-            const refWb = ctx.refWbC ?? Math.min(root.A('ct_fan_ref_wb_max_c'), t_supply_c - approach);
-            const subcoolMarginC = Math.max(0, refWb - w.wb);
-            const ambSpeed = Math.max(fanMinSpeed, 1.0 - root.A('evap_tower_vfd_slope_per_k') * subcoolMarginC);
+            // V13.2：以 ε-NTU 反推「維持目標出水溫」所需轉速，取代手調斜率。
+            // V13.3 P1：基準濕球用當地設計濕球（原本固定 28 °C，涼爽地區的風扇會算得過低）
+            const designWb = Number(ctx.designWb ?? root.AppStore?.designConditions?.()?.designWb);
+            const refWbMax = Number.isFinite(designWb) ? designWb : root.A('ct_fan_ref_wb_max_c');
+            let ref, op;
+            if (ctx.isCondenserRejection) {
+                // 冷凝排熱：冰機模型的冷凝進水溫已隨濕球下降（WB + approach，下限 min_cewt_c），
+                // 水塔要一直維持同樣的 approach，風扇不能再因濕球低而降速（否則省電算兩次）。
+                const range = root.A('cw_loop_delta_t_c');
+                const tOut = Math.max(root.A('min_cewt_c'), w.wb + approach);
+                ref = { tIn: refWbMax + approach + range, tOut: refWbMax + approach, tAir: refWbMax };
+                op = { tIn: tOut + range, tOut, tAir: w.wb };
+            } else {
+                // 自然冷卻：出水溫固定，濕球越低所需風量越小
+                const hx = ctx.hx_approach_c ?? 0;
+                const tOut = t_supply_c - hx;
+                const tIn = Math.max(tOut + 1, (ctx.t_return_c ?? ctx.sys?.fwsReturnC ?? (t_supply_c + 10)) - hx);
+                ref = { tIn, tOut, tAir: Math.min(refWbMax, tOut - approach) };
+                op = { tIn, tOut, tAir: w.wb };
+            }
+            const ambSpeed = Math.max(fanMinSpeed, root.HeatRejectionFanEngine.wetSpeed(ref, op, !!ctx.isClosedTower));
             const speedRatio = Math.max(fanMinSpeed, Math.min(1.0, loadRatio * ambSpeed));
 
             const fStatic = root.A('ct_vfd_static_fraction');

@@ -160,24 +160,24 @@ function sizeCduToDeratedN1(S) {
   const summ = { totalItKw: 1000, liquidHeatKw: 0, airHeatKw: 100, lossKw: 0 };
 
   // Case 1: 外氣 DB 7°C，coil approach 4K -> T_avail = 11°C <= 12°C -> 100% full FC
-  const r7 = S.calcHourlyEnergy(plant, summ, { db: 7.0, wb: 5.0 });
-  test('P0-7 air_cooled_chiller DB=7C (T_avail 11 <= 12) is 100% free cooling', () => {
+  const r7 = S.calcHourlyEnergy(plant, summ, { db: 6.0, wb: 4.0 });   // V13.3 P4：ε 0.51 → 100% 自然冷卻門檻 6.2 °C
+  test('P0-7 air_cooled_chiller DB=6C (below full-FC threshold 6.2) is 100% free cooling', () => {
     assert.strictEqual(r7.fwMode, 'free');
     assert.strictEqual(r7.fwKwh.chiller, 0);
     // V12 E5：冰水負載含機房 CRAH 風扇熱
     assert(Math.abs(r7.heatRejKw - (100 + r7.crahFanKw) * 0.05) < 1e-4, 'fan power should be 5% of air load incl. CRAH fan heat');
   });
 
-  // Case 2: 外氣 DB 12°C，coil approach 4K -> T_avail = 16°C (between 12 and 18) -> partial FC
+  // Case 2: 外氣 DB 12°C，介於 100% 門檻 6.2 °C 與回水溫 18 °C -> partial FC
   const r12 = S.calcHourlyEnergy(plant, summ, { db: 12.0, wb: 10.0 });
-  test('P0-7 air_cooled_chiller DB=12C (T_avail 16 in 12-18) is partial cooling, not 100% free', () => {
+  test('P0-7 air_cooled_chiller DB=12C (between 6.2 and return 18) is partial cooling, not 100% free', () => {
     assert.strictEqual(r12.fwMode, 'partial');
     assert(r12.fwKwh.chiller > 0, 'chiller must run for 66.7% mechanical load');
   });
 
-  // Case 3: 外氣 DB 16°C，coil approach 4K -> T_avail = 20°C >= 18°C -> 100% mechanical
-  const r16 = S.calcHourlyEnergy(plant, summ, { db: 16.0, wb: 14.0 });
-  test('P0-7 air_cooled_chiller DB=16C (T_avail 20 >= 18) is mechanical, not free under old <=18 threshold', () => {
+  // Case 3: 外氣 DB 19°C >= 回水溫 18°C -> 100% mechanical
+  const r16 = S.calcHourlyEnergy(plant, summ, { db: 19.0, wb: 14.0 });
+  test('P0-7 air_cooled_chiller DB=19C (above return 18) is mechanical', () => {
     assert.strictEqual(r16.fwMode, 'mechanical');
     assert(r16.fwKwh.chiller > 0, 'chiller must handle 100% load');
   });
@@ -345,10 +345,12 @@ function sizeCduToDeratedN1(S) {
   const hrAt = S.calcHourlyEnergy(pd3, duSumm, { db, wb });
   test('P1-4 adiabatic_tower wet mode calculates water via sensible energy balance', () => {
     const T_eff = db - (db - wb) * satEff;
-    const m_air = duSumm.liquidHeatKw / (1.006 * 10.0);
-    const m_evap = m_air * 1.006 * (db - T_eff) / 2450.0;
-    const expectedWater = (m_evap * 3.6) * (1 + 1/4);
-    assert(Math.abs(hrAt.waterM3 - expectedWater) < 1e-4);
+    // V13.3 P2：設計風量（空氣溫升 14 K）× 風扇轉速比
+    const full = (q) => q / (1.006 * ctx.A('adiabatic_tower_design_air_dt_k')) * 1.006 * (db - T_eff) / 2450.0 * 3.6 * (1 + 1/4);
+    const st = ctx.CoolingStages.get('adiabatic').rejectionCost({ w: { db, wb }, sys: {}, t_supply_c: 40, t_return_c: 50, approach_c: 5, cycles: 5 }, 1000, true);
+    assert(st.diag.speedRatio < 1 && Math.abs(st.waterM3 - full(1000) * st.diag.speedRatio) < 1e-9);
+    const speed = hrAt.waterM3 / full(duSumm.liquidHeatKw);
+    assert(speed > 0.2 && speed < 1, 'project hour water must follow a reduced fan speed, got ' + speed);
   });
 })();
 
@@ -439,12 +441,12 @@ function sizeCduToDeratedN1(S) {
 
   test('P1-10 defaultCduSystem returns consistent thermodynamic temperatures', () => {
     const cdu = S.defaultCduSystem('dry_cooler_hx');
-    // V10：預設設計水溫改為 45/55、CDU approach 4 → FWS 41/51（assumptions.js design_*）
-    assert.strictEqual(cdu.secSupplyC, 45.0);
-    assert.strictEqual(cdu.secReturnC, 55.0);
+    // V13.1：預設設計水溫依使用者指定調整為 41/51、CDU approach 4 → FWS 37/47（assumptions.js design_*）
+    assert.strictEqual(cdu.secSupplyC, 41.0);
+    assert.strictEqual(cdu.secReturnC, 51.0);
     assert.strictEqual(cdu.cduApproachC, 4.0);
-    assert.strictEqual(cdu.fwsSupplyC, 41.0);
-    assert.strictEqual(cdu.fwsReturnC, 51.0);
+    assert.strictEqual(cdu.fwsSupplyC, 37.0);
+    assert.strictEqual(cdu.fwsReturnC, 47.0);
     assert.strictEqual(cdu.pheApproachC, 2.0);
     assert.strictEqual(cdu.dryCoolerApproachC, 5.0);
   });
@@ -454,20 +456,20 @@ function sizeCduToDeratedN1(S) {
     const du = S.addDU(hallId, 'Test-DU');
     assert(du && du.plantDesign && du.plantDesign.cduSystem);
     const cdu = du.plantDesign.cduSystem;
-    assert.strictEqual(cdu.secSupplyC, 45.0);
+    assert.strictEqual(cdu.secSupplyC, 41.0);
     assert.strictEqual(cdu.cduApproachC, 4.0);
-    assert.strictEqual(cdu.fwsSupplyC, 41.0);
-    assert.strictEqual(cdu.fwsReturnC, 51.0);
+    assert.strictEqual(cdu.fwsSupplyC, 37.0);
+    assert.strictEqual(cdu.fwsReturnC, 47.0);
   });
 
   test('P1-10 addCorePod uses defaultCduSystem with FWS derived from sec and approach', () => {
     const pod = S.addCorePod({ name: 'Test-CorePOD' });
     assert(pod && pod.plantDesign && pod.plantDesign.cduSystem);
     const cdu = pod.plantDesign.cduSystem;
-    assert.strictEqual(cdu.secSupplyC, 45.0);
+    assert.strictEqual(cdu.secSupplyC, 41.0);
     assert.strictEqual(cdu.cduApproachC, 4.0);
-    assert.strictEqual(cdu.fwsSupplyC, 41.0);
-    assert.strictEqual(cdu.fwsReturnC, 51.0);
+    assert.strictEqual(cdu.fwsSupplyC, 37.0);
+    assert.strictEqual(cdu.fwsReturnC, 47.0);
   });
 
   test('P1-10 deserializeProject backfills missing CDU parameters', () => {
@@ -495,12 +497,12 @@ function sizeCduToDeratedN1(S) {
     };
     S.deserializeProject(dummyProject);
     const cdu = S.state.halls[0].dus[0].plantDesign.cduSystem;
-    // V10：預設設計水溫改為 45/55、CDU approach 4 → FWS 41/51（assumptions.js design_*）
-    assert.strictEqual(cdu.secSupplyC, 45.0);
-    assert.strictEqual(cdu.secReturnC, 55.0);
+    // V13.1：預設設計水溫依使用者指定調整為 41/51、CDU approach 4 → FWS 37/47（assumptions.js design_*）
+    assert.strictEqual(cdu.secSupplyC, 41.0);
+    assert.strictEqual(cdu.secReturnC, 51.0);
     assert.strictEqual(cdu.cduApproachC, 4.0);
-    assert.strictEqual(cdu.fwsSupplyC, 41.0);
-    assert.strictEqual(cdu.fwsReturnC, 51.0);
+    assert.strictEqual(cdu.fwsSupplyC, 37.0);
+    assert.strictEqual(cdu.fwsReturnC, 47.0);
   });
 
   test('P1-1 deserializeProject clears site.design cache', () => {
@@ -982,9 +984,9 @@ function sizeCduToDeratedN1(S) {
 
   test('D-1 list(loop) returns ordered options with optionLabel', () => {
     const liquidList = Registry.list('liquid');
-    assert.strictEqual(liquidList.length, 5);
+    assert.strictEqual(liquidList.length, 7);
     assert.deepStrictEqual(liquidList.map(a => a.id), [
-      'dry_cooler_trim', 'dry_cooler_pure', 'adiabatic_tower', 'cooling_tower_hx', 'water_chiller'
+      'dry_cooler_trim', 'dry_cooler_pure', 'adiabatic_tower', 'adiabatic_trim', 'cooling_tower_hx', 'open_tower_phe', 'water_chiller'
     ]);
     liquidList.forEach(a => assert(typeof a.optionLabel === 'string' && a.optionLabel.length > 0));
 
@@ -1012,9 +1014,9 @@ function sizeCduToDeratedN1(S) {
 
   const Schematics = ctx.CoolingSchematics;
 
-  test('D-2 all 9 architectures specify valid schematic property matching registered schematics', () => {
+  test('D-2 all 11 architectures specify valid schematic property matching registered schematics', () => {
     const allArchs = Registry.list();
-    assert.strictEqual(allArchs.length, 9);
+    assert.strictEqual(allArchs.length, 11);
     allArchs.forEach(arch => {
       assert(typeof arch.schematic === 'string' && arch.schematic.length > 0, `${arch.id} must define schematic`);
       assert(Schematics.get(arch.schematic), `${arch.id} schematic '${arch.schematic}' must be registered in CoolingSchematics`);
@@ -2058,7 +2060,7 @@ function sizeCduToDeratedN1(S) {
 
   test('P4-5 air_rdhx describes air-cooled chiller + FC coil and does not contain 22°C or dry cooler direct cooling', () => {
     const arch = CoolingArchRegistry.get('rdhx');
-    const sys = { chwSupplyC: 18.0, chwReturnC: 24.0 };
+    const sys = { chwSupplyC: 18.0, chwReturnC: 24.0, hasFcCoil: true };
     const op = arch.operatingPoint(sys, { db: 25, wb: 18 }, {});
     const topo = arch.topology(sys, op, { designDb: 35.0 });
 
@@ -3469,9 +3471,11 @@ function sizeCduToDeratedN1(S) {
   // V12 U9：畫面版本號統一為 V12（與計畫檔一致），計算書封面印出 APP_VERSION
   test('R6 Release Items: index.html shows the same version as APP_VERSION', () => {
     const html = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/index.html'), 'utf8');
-    assert(html.includes('id="appVersionTag">V12.1</span>'), 'index.html must display V12.1 badge');
+    // V13.2：不再寫死版本字串，改為比對兩處一致，避免改版時只更新一邊
     const asm = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/js/assumptions.js'), 'utf8');
-    assert(asm.includes("window.APP_VERSION = 'V12.1'"), 'APP_VERSION must be V12.1');
+    const ver = (asm.match(/window\.APP_VERSION = '([^']+)'/) || [])[1];
+    assert(ver && html.includes(`id="appVersionTag">${ver}</span>`), `index.html badge must match APP_VERSION (${ver})`);
+    assert(asm.includes(`global.APP_VERSION = '${ver}'`), 'global.APP_VERSION must match');
     const appJs = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/js/app.js'), 'utf8');
     assert(appJs.includes('(V33)'), 'app.js must declare V33');
   });
@@ -3488,9 +3492,9 @@ function sizeCduToDeratedN1(S) {
   // V10：預設設計水溫改為晶片 45/55、approach 4（FWS 41/51）、冰水 22/32，基準改為 1.156 / 1.101
   // V11 Phase 3：自動選型改用已核對且工況相符的型號；機房 CRAH 由舊型錄 Stulz 60kW（80 W/kW，CHW 7°C 額定）
   //   改為 Uniflair FWCV36L1（原廠資料 CHW 20/30、RA 37°C，53 W/kW），CRAH 風扇年耗電 142→81 MWh，基準改為 1.150 / 1.097
-  // V11-B1：排熱風扇轉速改依「設計排熱 ÷ 運轉中設備有效容量」折算（乾冷器 1200 kW 帶 863 kW，design_plr 0.72），
-  //   排熱風扇年耗電 162→77 MWh，基準改為 1.141 / 1.088
-  test('R7 Benchmark: Default project Kaohsiung 4.5% loss PUE is 1.141 ± 0.005 (V11-B1: fan speed vs installed capacity)', () => {
+  // V13.1：預設水溫改為 41/51→FWS 37/47、冰水 20/30 °C，且收斂排熱風扇變頻參數（0.015/0.018/0.55），
+  //   修正高溫冰機雙重 Carnot 增益與 COP 上限 10.5；高雄預設案基準由 1.141 / 1.088 調整為 1.154 / 1.100
+  test('R7 Benchmark: Default project Kaohsiung 4.5% loss PUE is 1.154 ± 0.005 (V13.1: 41/51+20/30 & fan/COP fixes)', () => {
     S.state.site.selectedCity = '高雄 (Kaohsiung)';
     const data = ctx.BUILTIN_WEATHER_DATA['高雄 (Kaohsiung)'];
     S.state.site.hourly = data.hourlyData;
@@ -3500,28 +3504,29 @@ function sizeCduToDeratedN1(S) {
     S.state.facilityElectricalLossPct = 4.5;
     S.calculate();
     const pue = S.state.results.overall.annualPue;
-    assert(Math.abs(pue - 1.141) < 0.005, `Default Kaohsiung 4.5% loss PUE must be ~1.141, got ${pue}`);
+    assert(Math.abs(pue - 1.154) < 0.005, `Default Kaohsiung 4.5% loss PUE must be ~1.154, got ${pue}`);
   });
 
-  test('R7 Benchmark: Default project Kaohsiung 0.0% loss PUE is 1.088 ± 0.005 (V11-B1: fan speed vs installed capacity)', () => {
+  test('R7 Benchmark: Default project Kaohsiung 0.0% loss PUE is 1.100 ± 0.005 (V13.1: 41/51+20/30 & fan/COP fixes)', () => {
     S.state.facilityElectricalLossPct = 0.0;
     S.calculate();
     const pue = S.state.results.overall.annualPue;
-    assert(Math.abs(pue - 1.088) < 0.005, `Default Kaohsiung 0% loss PUE must be ~1.088, got ${pue}`);
+    assert(Math.abs(pue - 1.100) < 0.005, `Default Kaohsiung 0% loss PUE must be ~1.100, got ${pue}`);
   });
 
   const projPath = path.resolve(__dirname, 'fixtures/PUE_Project_高雄 (Kaohsiung)_20260901.json');
   if (fs.existsSync(projPath)) {
     // V12 E5：冰水負載加入機房 CRAH 風扇熱（本專案為舊型錄 CRAH，風扇約 80 W/kW），基準 1.158/1.121 → 1.164/1.124
-    test('R6 Benchmark: 17.95 MW Kaohsiung project 4.5% loss PUE is 1.164 ± 0.005 and DU-01 is 1.124 ± 0.005 (V12: CRAH fan heat)', () => {
+    // V13.2：絕熱塔風扇改用 ε-NTU（排熱占 IT 1.55% → 0.73%），基準 1.164 → 1.153
+    test('R6 Benchmark: 17.95 MW Kaohsiung project 4.5% loss PUE is 1.153 ± 0.005 and DU-01 is 1.116 ± 0.005 (V13.2: e-NTU fan)', () => {
       const projRaw = fs.readFileSync(projPath, 'utf8');
       S.deserializeProject(projRaw);
       S.state.facilityElectricalLossPct = 4.5;
       S.calculate();
       const pue = S.state.results.overall.annualPue;
       const du1Pue = S.state.results.byDu[0]?.annualPue;
-      assert(Math.abs(pue - 1.164) < 0.005, `17.95MW project PUE must be ~1.164, got ${pue}`);
-      assert(Math.abs(du1Pue - 1.124) < 0.005, `DU-01 PUE must be ~1.124, got ${du1Pue}`);
+      assert(Math.abs(pue - 1.153) < 0.005, `17.95MW project PUE must be ~1.153, got ${pue}`);
+      assert(Math.abs(du1Pue - 1.116) < 0.005, `DU-01 PUE must be ~1.116, got ${du1Pue}`);
     });
   }
 })();
@@ -6550,6 +6555,876 @@ test('V12.1-E3/E4/E5 Excel: fan heat note updated, only used assumptions listed,
   en.worksheets[5].eachRow(r => { if (/Cooling pPUE \(incl\. pumps\)/.test(String(r.getCell(1).value))) ppueEng = r.getCell(8).value; });
   assert(typeof ppueEng === 'number' && ppueEng > 1, 'engine cooling pPUE (incl. pumps) shown');
 });
+
+test('V12.2-C1 catalog station load failure falls back cleanly without stale results', async () => {
+  const ctxC = freshCtx();
+  const S = ctxC.AppStore;
+  S.calculate();
+  const prevIt = S.state.results.overall.totalItKw;
+  const projJson = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/projects/PUE_Project_THA_ERG_Chon.Buri.Sattahip.484590_TMYx.2011-2025_20261116.json'), 'utf8');
+  const parsed = JSON.parse(projJson);
+  (parsed.state || parsed).site.stationSource = 'catalog';
+  (parsed.state || parsed).site.stationId = 'THA_ERG_Chon.Buri.Sattahip.484590';
+  ctxC.WeatherSource.loadStation = () => Promise.reject(new Error('CORS blocked'));
+  S.deserializeProject(JSON.stringify(parsed));
+  let rejected = false;
+  try { await S.weatherLoadingPromise; } catch (_) { rejected = true; }
+  assert(!rejected, 'must not leave unhandled rejection');
+  assert(S.state.results.overall.totalItKw !== prevIt && S.state.results.overall.totalItKw > 40000, 'results recalculated for new project');
+  assert.strictEqual(S.state.results.overall.weatherSynthetic, true, 'flagged as synthetic climate');
+});
+
+test('V12.2-C2 zero-liquid-load CorePOD gets 0 kW trim chiller requirement', () => {
+  const ctxC = freshCtx();
+  const S = ctxC.AppStore;
+  const pod = S.state.corePods[0];
+  pod.equipment = [{ id: 'sw1', category: 'Net', name: 'Switch', qty: 2, kwPerRack: 10, liquidRatio: 0, dlcPct: 0 }];
+  pod.plantDesign.cduSystem.architecture = 'dry_cooler_trim';
+  pod.plantDesign.cduSystem.sizing = [];
+  pod.plantDesign.cduSystem.sizingArch = null;
+  S.calculate();
+  const trim = (pod.plantDesign.cduSystem.sizing || []).find(s => s.key === 'trim_chiller');
+  assert(!trim || trim.requiredKw === 0, 'trim chiller requiredKw must be 0 when liquid load is 0');
+  const liqSys = ctxC.EquipmentSchedule.collectSystems(S.state).filter(sy => sy.id === pod.id && sy.loop === 'liquid');
+  assert.strictEqual(liqSys.length, 0, 'zero-load liquid system excluded from equipment schedule');
+});
+
+test('V12.2-U-P0-1/2 Step 5 scenario save works and thermal ledger includes fan heat in EN/ZH', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  win.prompt = () => 'Test Scenario';
+  win.confirm = () => true;
+  win.alert = (m) => { throw new Error('unexpected alert: ' + m); };
+  win.AppStore.calculate();
+  const container = win.document.getElementById('stepContent');
+  win.ViewDashboard.render(container);
+  assert(/室內機風扇發熱/.test(container.innerHTML), 'zh-TW thermal ledger shows fan heat');
+  win.ViewDashboard.promptSaveScenario();
+  const modalForm = win.document.getElementById('itFormModalForm');
+  if (modalForm && typeof modalForm.onsubmit === 'function') {
+    const nameIn = win.document.getElementById('itModalField_name');
+    if (nameIn) nameIn.value = 'Test Scenario';
+    modalForm.onsubmit({ preventDefault() {} });
+  }
+  assert(win.AppStore.state.scenarios.length >= 1, 'scenario saved');
+  win.I18N.setLang('en');
+  win.ViewDashboard.render(container);
+  assert(/CRAH \/ Fanwall Fan Heat/.test(container.innerHTML), 'EN thermal ledger shows fan heat');
+  assert(!/[\u4e00-\u9fff]/.test(container.querySelector('#stepContent')?.textContent || ''), 'no CJK in new EN labels');
+});
+
+test('V12.2-U-P0-6 ViewWeather synthetic climate feeds consistent hourly, monthlyStats, and binAnalysis', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  win.AppStore.state.site.hourly = [];
+  win.AppStore.state.site.monthlyStats = [];
+  const eff = win.ViewWeather.getEffectiveClimateData(win.AppStore.state.site);
+  assert.strictEqual(eff.isSynthetic, true);
+  assert.strictEqual(eff.hourly.length, 8760);
+  assert.strictEqual(eff.monthlyStats.length, 12);
+  assert(Object.keys(eff.binAnalysis.db || {}).length > 0, 'db bins populated');
+});
+
+test('V12.2-C3 dry_cooler_pure sizing does not add ghost trim chiller power', () => {
+  const ctxC = freshCtx();
+  const S = ctxC.AppStore;
+  S.updateSite('高雄 (Kaohsiung)');
+  const du = S.state.halls[0].dus[0];
+  du.plantDesign.cduSystem.architecture = 'dry_cooler_pure';
+  du.plantDesign.cduSystem.fwsSupplyC = 35;
+  du.plantDesign.cduSystem.fwsReturnC = 45;
+  du.plantDesign.cduSystem.sizing = [];
+  du.plantDesign.cduSystem.sizingArch = null;
+  S.calculate();
+  const liqKw = Math.round(du.plantDesign.cduSystem.designBasis.liq_load_kw);
+  const dcItem = du.plantDesign.cduSystem.sizing.find(s => s.key === 'dry_cooler');
+  assert.strictEqual(dcItem.requiredKw, liqKw, 'pure dry cooler requiredKw must equal liquid load');
+});
+
+test('V12.2-C4 CoolingTowerEngine share mode preserves design_plr and uses less fan power than standby', () => {
+  const ctxC = freshCtx();
+  const CT = ctxC.CoolingTowerEngine;
+  const standby = [{ qty_total: 4, qty_running: 3, redundancy: 'N+1', run_mode: 'standby', fan_kw_dx: 30, fan_control: 'vfd', design_plr: 0.70 }];
+  const share   = [{ qty_total: 4, qty_running: 4, redundancy: 'N+1', run_mode: 'share',   fan_kw_dx: 30, fan_control: 'vfd', design_plr: 0.70 }];
+  assert(CT.calcFanPower(share, 1.0, false, 0.2) < CT.calcFanPower(standby, 1.0, false, 0.2), 'share fan power must be lower than standby');
+});
+
+test('V12.2-C5 RDHX respects hasIntegratedFcCoil and does not double-count condenser fan power', () => {
+  const ctxC = freshCtx();
+  const rdhx = ctxC.CoolingArchRegistry.get('rdhx');
+  const eq = { air_cooled_chiller: [{ model: 'Carrier 30XA 300kW Screw Air-Cooled (標準)', cooling_capacity_kw: 300, cop_design: 3.2, qty_running: 5, qty_total: 6, chiller_type: 'air_cooled', cop_curve: { type: 'fixed' } }] };
+  const simCold = rdhx.simulateHour({ Q_kw: 1000, sys: { chwSupplyC: 12, chwReturnC: 18 }, w: { db: 5, wb: 3 }, equip: eq });
+  assert.strictEqual(simCold.mode, 'mechanical', '30XA without FC coil must run mechanical at 5C');
+  assert(simCold.compressorKw > 0, 'compressor must be running');
+  const simHot = rdhx.simulateHour({ Q_kw: 1000, sys: { chwSupplyC: 12, chwReturnC: 18 }, w: { db: 35, wb: 28 }, equip: eq });
+  assert.strictEqual(simHot.fanKw, 0, 'no duplicate condenser fan power added on top of air-cooled chiller COP');
+});
+
+test('V12.2-C6 Lead-Lag staging uses derated capacity and rejectToSinkKw excludes deficit', () => {
+  const ctxC = freshCtx();
+  const chStage = ctxC.CoolingStages.get('chiller');
+  const dev = [{ model: 'TestAC', cooling_capacity_kw: 1000, cop_design: 3.2, qty_running: 2, qty_total: 3, chiller_type: 'air_cooled', t_chws_design: 12, t_cewt_design_c: 35, cop_curve: { type: 'fixed' } }];
+  const r = chStage.simulate({ Q_kw: 895, chillerType: 'air_cooled', t_chws_c: 12, t_cewt_c: 46, w: { db: 46, wb: 28 }, devices: dev });
+  assert.strictEqual(r.diag.staging.summary.n_running, 2, 'stages 2nd chiller on at 46C DB derate');
+  assert.strictEqual(r.deficitKw, 0, 'zero deficit with 2nd chiller running');
+  const rOver = chStage.simulate({ Q_kw: 3000, chillerType: 'air_cooled', t_chws_c: 12, t_cewt_c: 46, w: { db: 46, wb: 28 }, devices: dev });
+  assert(Math.abs(rOver.rejectToSinkKw - (rOver.Q_removed_kw + rOver.compressorKw)) < 1e-6, 'rejectToSinkKw uses removed heat + compressor power');
+});
+
+test('V12.2-C7 water_chiller operatingPoint reads water_cooled_chiller COP and heatRemovedKw deducts deficit', () => {
+  const ctxC = freshCtx();
+  const arch = ctxC.CoolingArchRegistry.get('water_chiller');
+  const op = arch.operatingPoint(
+    { fwsSupplyC: 40, fwsReturnC: 55, sizing: [{ key: 'water_cooled_chiller', selectedModel: 'M1', catalog: [{ model: 'M1', cop: 7.2 }] }] },
+    { db: 35, wb: 28 }, {}, { withChiller: true, qKw: 1500 }
+  );
+  assert.strictEqual(op.isFallbackCop, false);
+  assert.strictEqual(op.chillerCop, 7.2);
+  const sim = arch.simulateHour({ Q_kw: 5000, sys: { fwsSupplyC: 40, fwsReturnC: 55 }, w: { db: 35, wb: 28 }, equip: { water_cooled_chiller: [{ cooling_capacity_kw: 500, cop_design: 5.5, qty_running: 1, qty_total: 2, chiller_type: 'water_cooled', cop_curve: { type: 'fixed' } }] } });
+  assert(sim.deficitKw > 0 && Math.abs(sim.heatRemovedKw - (5000 - sim.deficitKw)) < 1e-6, 'heatRemovedKw must deduct deficitKw');
+});
+
+test('V12.2-C8 fwSystemMwh includes air-loop pump energy', () => {
+  const ctxC = freshCtx();
+  const S = ctxC.AppStore;
+  S.calculate();
+  const du0 = S.state.results.byDu[0];
+  const expected = Math.round(((du0.cduKwh.unit + du0.cduKwh.pump + du0.cduKwh.heatRej + du0.cduKwh.chiller) / 1000) + du0.fwSystemMwh);
+  const totalCool = Math.round((S.state.results.overall.breakdownKwh.cduPump + S.state.results.overall.breakdownKwh.crahFan + S.state.results.overall.breakdownKwh.heatRejection + S.state.results.overall.breakdownKwh.chiller) / 1000);
+  // 單 DU + CorePOD 情境：僅檢查 byDu[0] 的 cduSystemMwh + fwSystemMwh 涵蓋該 DU 泵電耗
+  assert(du0.fwSystemMwh >= Math.round((du0.crahFanMwh || 0) + (du0.chillerMwh || 0) - du0.cduSystemMwh), 'fwSystemMwh sane');
+  const duSum = du0.cduSystemMwh + du0.fwSystemMwh;
+  assert(duSum >= Math.round(du0.cduPumpMwh + du0.crahFanMwh + du0.heatRejectionMwh + du0.chillerMwh) - 2, `cduSystemMwh+fwSystemMwh (${duSum}) should match DU cooling MWh`);
+  assert(totalCool > 0 && expected > 0);
+});
+
+test('V12.2-C9 adiabatic tower marks wet spray as partial and respects 0% saturation efficiency', () => {
+  const ctxC = freshCtx();
+  const at = ctxC.CoolingArchRegistry.get('adiabatic_tower');
+  const opWet = at.operatingPoint({ fwsSupplyC: 40, fwsReturnC: 55, dryCoolerApproachC: 5, hasPhe: true, pheApproachC: 2, adiabaticSaturationEfficiencyPct: 85 }, { db: 36, wb: 26 });
+  const simWet = at.simulateHour({ Q_kw: 1000, sys: { fwsSupplyC: 40, fwsReturnC: 55, dryCoolerApproachC: 5, hasPhe: true, pheApproachC: 2, adiabaticSaturationEfficiencyPct: 85 }, w: { db: 36, wb: 26 }, equip: {} });
+  assert.strictEqual(opWet.mode, 'partial');
+  assert.strictEqual(simWet.mode, 'partial');
+  const simZero = at.simulateHour({ Q_kw: 1000, sys: { fwsSupplyC: 40, fwsReturnC: 55, dryCoolerApproachC: 5, hasPhe: true, pheApproachC: 2, adiabaticSaturationEfficiencyPct: 0 }, w: { db: 36, wb: 26 }, equip: {} });
+  assert.strictEqual(simZero.waterM3, 0, '0% saturation efficiency must not spray water');
+});
+
+test('V12.2-C10 closed tower default approach is 5.0C and chw_primary_pump runs constant-speed with chiller', () => {
+  const ctxC = freshCtx();
+  const ct = ctxC.CoolingArchRegistry.get('cooling_tower_hx');
+  const op = ct.operatingPoint({ fwsSupplyC: 35, fwsReturnC: 45, hasPhe: false }, { db: 35, wb: 29.5 });
+  const sim = ct.simulateHour({ Q_kw: 1000, t_supply_c: 35, t_return_c: 45, sys: { fwsSupplyC: 35, fwsReturnC: 45, hasPhe: false }, w: { db: 35, wb: 29.5 }, equip: {} });
+  assert.strictEqual(op.mode, sim.mode, 'operatingPoint and simulateHour agree on default 5.0C approach');
+  assert.strictEqual(sim.deficitKw, 0);
+  const S = ctxC.AppStore;
+  const mockSys = { hydraulics: { pumps: [{ key: 'chw_primary_pump', q_kw: 1000, power_kw: 10, operation: 'mechanical', constantSpeed: true }] } };
+  assert.strictEqual(S.mechPumpKw(mockSys, 0), 0, 'primary pump off when chiller off');
+  assert.strictEqual(S.mechPumpKw(mockSys, 200), 10, 'primary pump runs constant 100% power when chiller on');
+});
+
+test('V12.2-U-P1 Phase 3 UI/UX checks (catalog 2B, Step 4/5/6, CSV, i18n, ViewWeather)', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  // U-P1-3: unified IT_EQUIP_CATALOG GB300 is 187 kW / 87% liquid (decision 2B)
+  assert(win.IT_EQUIP_CATALOG && Array.isArray(win.IT_EQUIP_CATALOG.GPU), 'IT_EQUIP_CATALOG exposed');
+  const gb300 = win.IT_EQUIP_CATALOG.GPU.find(x => /GB300/.test(x.model));
+  assert(gb300, 'GB300 present');
+  assert.strictEqual(gb300.itLoadKw, 187);
+  assert.strictEqual(gb300.liquidPct, 87);
+  assert.strictEqual(gb300.airPct, 13);
+  assert(win.IT_MODAL && typeof win.IT_MODAL.open === 'function', 'IT_MODAL helper exposed');
+
+  // U-P1-6: I18N fallback & missing keys
+  assert.strictEqual(win.I18N.t('__nonexistent_key_xyz__', null, 'FB_OK'), 'FB_OK', 'I18N.t uses 3rd fallback');
+  assert(win.I18N.dict['zh-TW']['topo.districtSupplyDetail'] && win.I18N.dict['en']['topo.districtSupplyDetail'], 'topo.districtSupplyDetail defined in both langs');
+  assert(win.I18N.dict['zh-TW']['schematic.peakBasisMaxDb'] && win.I18N.dict['en']['schematic.peakBasisMaxDb'], 'schematic.peakBasisMaxDb defined in both langs');
+  assert(!/[\u4e00-\u9fff]/.test(win.I18N.dict['en']['topo.districtSupplyDetail']), 'EN districtSupplyDetail has no CJK');
+  assert(!/[\u4e00-\u9fff]/.test(win.I18N.dict['en']['schematic.peakBasisMaxDb']), 'EN peakBasisMaxDb has no CJK');
+
+  win.AppStore.calculate();
+  const c = win.document.getElementById('stepContent');
+
+  // U-P1-1/2/4 & V13-P2: Step 4 3-tab UI, arch cards, live FC preview, left system tree, 7 liquid archs
+  win.ViewCooling.render(c);
+  assert(/7 款液冷架構/.test(c.innerHTML), 'stepDesc says 7 liquid archs');
+  assert(!/系統已鎖定無法前往 Step 5/.test(c.innerHTML), 'no outdated locked wording');
+  assert(/data-step4-tab="arch"/.test(c.innerHTML) && /data-step4-tab="temps"/.test(c.innerHTML) && /data-step4-tab="sizing"/.test(c.innerHTML), '3 tab buttons present');
+  assert(/id="btnApplyHeadLiq"/.test(c.innerHTML) && /id="btnApplyHeadAir"/.test(c.innerHTML), 'head apply button ids present');
+  assert(/min-w-\[200px\]/.test(c.innerHTML), 'terminal select has min-w-[200px]');
+  assert(/id="step4Tab1SvgPreview"/.test(c.innerHTML), 'Tab 1 SVG preview panel present');
+  assert((c.innerHTML.match(/<svg viewBox="0 0 560 148"/g) || []).length === 2, 'Tab 1 renders 2 live SVG flow diagrams');
+  assert(/id="step4LiveFcPreview"/.test(c.innerHTML), 'live FC preview present in Tab 2');
+  assert(/id="step4SystemTree"/.test(c.innerHTML), 'system tree present in Tab 3');
+  assert(!/min-w-\[1050px\]|min-w-\[1000px\]/.test(c.innerHTML), 'schematics no longer force 1000/1050px min width');
+  // Unlinked temps mode must still show editable temperature inputs in Tab 2 #sitePanel
+  const prevLink = win.AppStore.getSiteCooling().linkTemps;
+  win.AppStore.getSiteCooling().linkTemps = false;
+  win.ViewCooling.render(c);
+  assert(/<input type="number"/.test(win.document.getElementById('sitePanel').innerHTML), 'Tab 2 still renders editable temp inputs when unlinked');
+  win.AppStore.getSiteCooling().linkTemps = prevLink;
+  win.ViewCooling.render(c);
+  const treeIdx = c.innerHTML.indexOf('id="step4Tab_sizing"');
+  const focusIdx = c.innerHTML.indexOf('smartAccordion()');
+  assert(treeIdx >= 0 && focusIdx > treeIdx, 'smartAccordion moved inside Tab 3 system tree');
+  // 7 liquid arch cards & 3 air source cards + terminal selector
+  assert.strictEqual((c.innerHTML.match(/data-arch-card="liquid:/g) || []).length, 7, '7 liquid arch cards');
+  assert.strictEqual((c.innerHTML.match(/data-arch-card="air:/g) || []).length, 3, '3 air source cards');
+  assert(/data-air-terminal="crah"/.test(c.innerHTML) && /data-air-terminal="rdhx"/.test(c.innerHTML), 'air terminal selector cards present');
+  // Tab switching toggles hidden class cleanly
+  win.ViewCooling.setTab('temps');
+  assert(win.document.getElementById('step4Tab_arch').classList.contains('hidden'), 'arch tab hidden');
+  assert(!win.document.getElementById('step4Tab_temps').classList.contains('hidden'), 'temps tab visible');
+  win.ViewCooling.setTab('sizing');
+  assert(!win.document.getElementById('step4Tab_sizing').classList.contains('hidden'), 'sizing tab visible');
+  // Interactive state updates from Tab 1 cards
+  win.ViewCooling.selectSiteArch('liquid', 'open_tower_phe');
+  assert.strictEqual(win.ViewCooling._dominantSystem('liquid').architecture, 'open_tower_phe', 'selectSiteArch switches liquid to open_tower_phe');
+  win.ViewCooling.selectSiteArch('liquid', 'water_chiller');
+  win.ViewCooling.toggleLiquidWse(true);
+  assert.strictEqual(win.ViewCooling._dominantSystem('liquid').enableWse, true, 'toggleLiquidWse sets enableWse=true');
+  win.ViewCooling.setAirTerminalType('rdhx');
+  assert.strictEqual(win.ViewCooling._dominantSystem('air').airTerminalType, 'rdhx', 'setAirTerminalType sets rdhx');
+  // EN mode Step 4 has 0 CJK chars in visible tab labels (ignoring HTML comments and user project unit names)
+  win.I18N.setLang('en');
+  win.ViewCooling.render(c);
+  assert(!/架構與分組|水溫與設計基準|設備選型與檢核|零耗水|微耗水/.test(c.textContent || ''), 'EN Step 4 UI labels translated cleanly');
+  win.I18N.setLang('zh-TW');
+  win.ViewCooling.setTab('arch');
+
+  // U-P1-2/6: Step 5 -> 6 CTA, heatmap KPI pue/db, inline-flex, active tab after EN toggle
+  win.ViewDashboard.render(c);
+  const ctaMatches = (c.innerHTML.match(/window\.App\.goToStep\(6\)/g) || []).length;
+  assert(ctaMatches >= 2, 'Step 5 has top & bottom Step 6 CTA buttons');
+  win.ViewDashboard.setHeatmapMode('pue');
+  assert(/inline-flex items-center gap-1\.5/.test(win.document.getElementById('btnHeatmapPue').className), 'setHeatmapMode preserves inline-flex');
+  assert(/尖峰小時 PUE/.test(win.document.getElementById('heatmapKpiContainer').innerHTML), 'pue KPI cards rendered');
+  win.ViewDashboard.setHeatmapMode('db');
+  assert(/最高乾球溫/.test(win.document.getElementById('heatmapKpiContainer').innerHTML), 'db KPI cards rendered');
+  win.I18N.setLang('en');
+  win.ViewDashboard.render(c);
+  assert(/bg-surface text-primary/.test(win.document.getElementById('btnHeatmapDb').className), 'active heatmap tab preserved after EN switch');
+
+  // U-P1-5: ViewReport §6 numbering & loop label, print hides footer, CSV matches Appendix B
+  win.I18N.setLang('zh-TW');
+  win.ViewReport.render(c);
+  assert(/header,\s*footer,\s*\.no-print/.test(c.innerHTML), '@media print hides footer');
+  const h3s = (c.innerHTML.match(/<h3 class="rpt-h3">6\.\d+[^<]+<\/h3>/g) || []);
+  assert(h3s.length >= 1, '§6 has subsections');
+  h3s.forEach((h, i) => {
+    assert(h.includes(`6.${i + 1}`), `§6 numbering continuous: ${h}`);
+    assert(/（(液冷|氣冷)）/.test(h), `§6 has loop label: ${h}`);
+  });
+  let capturedCsv = '';
+  const OrigBlob = win.Blob;
+  win.Blob = function (parts) { capturedCsv = parts.join(''); this.parts = parts; };
+  win.URL = win.URL || {};
+  win.URL.createObjectURL = () => 'blob:test';
+  const origCreateEl = win.document.createElement.bind(win.document);
+  win.document.createElement = (tag) => {
+    const el = origCreateEl(tag);
+    if (tag === 'a') el.click = () => {};
+    return el;
+  };
+  win.ViewDashboard.download8760DetailedCsv();
+  win.Blob = OrigBlob;
+  const header = capturedCsv.split('\n')[0] || '';
+  assert(/CRAH風扇耗電/.test(header) && /排熱設備耗電/.test(header) && /機械冷卻負載/.test(header) && /耗水\(m³\)/.test(header), 'CSV header matches Appendix B');
+
+  // U-P1-7: ViewWeather dynamic station label (no hardcoded 165 global label) & truncation notice
+  win.ViewWeather.render(c);
+  assert(!/165 站全球氣候資料庫/.test(c.innerHTML), 'no hardcoded 165 station label');
+  assert(/僅顯示前 50 \//.test(c.innerHTML), 'truncation notice shown when > 50 stations');
+});
+
+test('V13-P1-1~4 adiabatic_trim, open_tower_phe, water_chiller WSE, and airTerminalType=rdhx', () => {
+  const ctxC = freshCtx();
+  // 1. adiabatic_trim
+  const atTrim = ctxC.CoolingArchRegistry.get('adiabatic_trim');
+  assert(atTrim, 'adiabatic_trim registered');
+  assert.strictEqual(atTrim.flags.isTrim, true);
+  assert.strictEqual(atTrim.flags.isAdiabatic, true);
+  const sysAt = { architecture: 'adiabatic_trim', fwsSupplyC: 40, fwsReturnC: 55, dryCoolerApproachC: 5, pheApproachC: 2, adiabaticSaturationEfficiencyPct: 85 };
+  const opDry = atTrim.operatingPoint(sysAt, { db: 25, wb: 18 });
+  assert.strictEqual(opDry.mode, 'free', 'dry cool hour is free');
+  assert.strictEqual(opDry.chiller_fraction, 0);
+  const opWet = atTrim.operatingPoint(sysAt, { db: 36, wb: 26 });
+  assert.strictEqual(opWet.isDry, false, 'spray active at 36C DB');
+  assert(opWet.mode === 'partial' || opWet.mode === 'free', 'wet mode handles load');
+  const eqAt = {
+    adiabatic_tower: [{ heat_rejection_kw: 1000, fan_kw_dx: 15, qty_running: 2, qty_total: 3, wet_bulb_design_c: 28 }],
+    trim_chiller: [{ cooling_capacity_kw: 600, cop_design: 6.0, qty_running: 2, qty_total: 3, chiller_type: 'water_cooled', cop_curve: { type: 'fixed' } }]
+  };
+  const simHot = atTrim.simulateHour({ Q_kw: 1000, sys: sysAt, w: { db: 42, wb: 35 }, equip: eqAt });
+  assert.strictEqual(simHot.deficitKw, 0, 'no deficit with trim chiller sized');
+  const S = ctxC.AppStore;
+  S.updateSite('高雄 (Kaohsiung)');
+  const du = S.state.halls[0].dus[0];
+  du.plantDesign.cduSystem.architecture = 'adiabatic_trim';
+  du.plantDesign.cduSystem.fwsSupplyC = 32;
+  du.plantDesign.cduSystem.fwsReturnC = 42;
+  du.plantDesign.cduSystem.sizing = [];
+  du.plantDesign.cduSystem.sizingArch = null;
+  S.calculate();
+  const pumpKeys = (du.plantDesign.cduSystem.hydraulics?.pumps || []).map(p => p.key);
+  assert(pumpKeys.includes('rej_pump') && pumpKeys.includes('chw_pump'), 'adiabatic_trim hydraulics has rej_pump and chw_pump');
+  const towerItem = du.plantDesign.cduSystem.sizing.find(s => s.key === 'adiabatic_tower');
+  const liqKw = Math.round(du.plantDesign.cduSystem.designBasis.liq_load_kw);
+  assert(towerItem && towerItem.requiredKw >= liqKw, 'adiabatic_tower requiredKw includes trim compressor heat when trimming');
+
+  // 2. open_tower_phe
+  const otp = ctxC.CoolingArchRegistry.get('open_tower_phe');
+  const cct = ctxC.CoolingArchRegistry.get('cooling_tower_hx');
+  assert(otp, 'open_tower_phe registered');
+  assert.strictEqual(ctxC.CoolingArchHelpers.archHasPhe(otp, { hasPhe: false }), true, 'PHE forced true for open_tower_phe');
+  const ctDef = otp.equipment.find(e => e.key === 'cooling_tower');
+  assert.strictEqual(ctDef.catalogFilter({ model: 'BAC FXV Closed', tower_type: 'closed_tower' }), false, 'rejects closed tower');
+  assert.strictEqual(ctDef.catalogFilter({ model: 'BAC Series 3000', tower_type: 'open_tower' }), true, 'accepts open tower');
+  const sysOp = { fwsSupplyC: 40, fwsReturnC: 55, ctApproachC: 5, pheApproachC: 2, hasPhe: true };
+  const devOp = { cooling_tower: [{ heat_rejection_kw: 1000, fan_kw_dx: 15, spray_kw: 5, qty_running: 1, qty_total: 2, wet_bulb_design_c: 28 }] };
+  const simOpen = otp.simulateHour({ Q_kw: 1000, sys: sysOp, w: { db: 30, wb: 22 }, equip: devOp });
+  const simClosed = cct.simulateHour({ Q_kw: 1000, sys: sysOp, w: { db: 30, wb: 22 }, equip: devOp });
+  assert(simOpen.fanKw < simClosed.fanKw, 'open tower must not add closed-tower spray pump power');
+
+  // 3. water_chiller enableWse
+  const wc = ctxC.CoolingArchRegistry.get('water_chiller');
+  const eqWc = {
+    water_cooled_chiller: [{ cooling_capacity_kw: 1000, cop_design: 6.0, qty_running: 1, qty_total: 2, chiller_type: 'water_cooled', cop_curve: { type: 'fixed' } }],
+    cooling_tower: [{ heat_rejection_kw: 1200, fan_kw_dx: 15, qty_running: 1, qty_total: 2, wet_bulb_design_c: 28 }]
+  };
+  const simOff = wc.simulateHour({ Q_kw: 800, sys: { fwsSupplyC: 35, fwsReturnC: 45, enableWse: false }, w: { db: 15, wb: 10 }, equip: eqWc });
+  const simOn  = wc.simulateHour({ Q_kw: 800, sys: { fwsSupplyC: 35, fwsReturnC: 45, enableWse: true },  w: { db: 15, wb: 10 }, equip: eqWc });
+  assert.strictEqual(simOff.mode, 'mechanical', 'WSE off stays mechanical');
+  assert(simOff.compressorKw > 0, 'WSE off runs compressor');
+  assert.strictEqual(simOn.mode, 'free', 'WSE on achieves free cooling at WB=10C / FWS=35C');
+  assert.strictEqual(simOn.compressorKw, 0, 'WSE on turns compressor off');
+
+  // 4. airTerminalType=rdhx
+  for (const arch of ['water_cooled_chiller', 'air_cooled_chiller', 'chilled_water_plant']) {
+    du.plantDesign.fanwallSystem.architecture = arch;
+    du.plantDesign.fanwallSystem.airTerminalType = 'rdhx';
+    du.plantDesign.fanwallSystem.chwSupplyC = 12;
+    du.plantDesign.fanwallSystem.sizing = [];
+    du.plantDesign.fanwallSystem.sizingArch = null;
+    S.calculate();
+    const keys = du.plantDesign.fanwallSystem.sizing.map(s => s.key);
+    assert(keys.includes('rdhx_unit'), `${arch} with airTerminalType=rdhx generates rdhx_unit`);
+    assert(!keys.includes('crah_unit'), `${arch} with airTerminalType=rdhx omits crah_unit`);
+    const v = ctxC.SizingEngine.validateFw(du.plantDesign.fanwallSystem, du.plantDesign.fanwallSystem.hydraulics);
+    assert(v.checks.some(c => /結露|condensation/i.test(c)), `${arch}+rdhx emits condensation warning at 12C`);
+  }
+  assert(ctxC.CoolingArchRegistry.get('rdhx')?.flags?.isRdhx === true, 'legacy rdhx architecture preserved');
+});
+
+test('V13-P3 schematics, ViewReport, and ExcelExporter support new V13 architectures (ZH & EN 0-CJK)', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  const S = win.AppStore;
+  const du = S.state.halls[0].dus[0];
+  const stripComments = (h) => String(h || '').replace(/<!--[\s\S]*?-->/g, '');
+  const visibleText = (html) => {
+    const div = win.document.createElement('div');
+    div.innerHTML = stripComments(html);
+    return div.textContent || '';
+  };
+  const scrubUserNames = (s) => {
+    let out = String(s || '');
+    const hallNames = (S.state.halls || []).map(h => h.name);
+    const duNames = (S.state.halls || []).flatMap(h => (h.dus || []).map(d => d.name));
+    const suTokens = ['SU-01 (運算單元 1)', 'SU-02 (運算單元 2)', 'SU-03 (運算單元 3)', 'SU-04 (運算單元 4)'];
+    for (const tok of [S.state.site?.stationName, S.state.site?.selectedCity, '桃園 (Taoyuan Pilot)', ...hallNames, ...duNames, ...suTokens, ...(S.state.corePods || []).map(p => p.name), ...(S.state.coolingPlants || []).map(p => p.name), '標準']) {
+      if (tok) out = out.split(tok).join('');
+    }
+    return out;
+  };
+  const assertNoCjk = (label, txt) => {
+    const cleaned = scrubUserNames(txt);
+    const m = cleaned.match(/[\u4e00-\u9fff]+/g);
+    assert(!m, `${label} must have 0 CJK in EN mode, found: ${(m || []).slice(0, 8).join(', ')}`);
+  };
+  const recalc = () => {
+    du.plantDesign.cduSystem.sizing = [];
+    du.plantDesign.cduSystem.sizingArch = null;
+    du.plantDesign.fanwallSystem.sizing = [];
+    du.plantDesign.fanwallSystem.sizingArch = null;
+    S.calculate();
+  };
+
+  // 1. adiabatic_trim schematic
+  du.plantDesign.cduSystem.architecture = 'adiabatic_trim';
+  du.plantDesign.cduSystem.fwsSupplyC = 35;
+  du.plantDesign.cduSystem.fwsReturnC = 45;
+  recalc();
+  win.I18N.setLang('zh-TW');
+  const atZh = win.CoolingSchematics.render('series_trim', { arch: 'adiabatic_trim', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(atZh.includes('絕熱冷卻塔') && atZh.includes('設計乾/濕球') && atZh.includes('乾式 DB ≤'), 'adiabatic_trim ZH schematic labels');
+  win.I18N.setLang('en');
+  const atEn = win.CoolingSchematics.render('series_trim', { arch: 'adiabatic_trim', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(atEn.includes('Adiabatic Towers') && atEn.includes('Design DB/WB'), 'adiabatic_trim EN schematic labels');
+  assertNoCjk('adiabatic_trim schematic EN', visibleText(atEn));
+
+  // 2. open_tower_phe schematic (no i18n key collision with water_chiller)
+  du.plantDesign.cduSystem.architecture = 'open_tower_phe';
+  recalc();
+  win.I18N.setLang('zh-TW');
+  const opZh = win.CoolingSchematics.render('single_loop', { arch: 'open_tower_phe', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(opZh.includes('填料蒸發散熱') && !opZh.includes('冷凝熱蒸發散熱'), 'open_tower_phe ZH uses dedicated non-colliding key');
+  win.I18N.setLang('en');
+  const opEn = win.CoolingSchematics.render('single_loop', { arch: 'open_tower_phe', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(opEn.includes('Evaporative fill rejection'), 'open_tower_phe EN schematic label');
+  assertNoCjk('open_tower_phe schematic EN', visibleText(opEn));
+
+  // 3. water_chiller enableWse=true vs false
+  du.plantDesign.cduSystem.architecture = 'water_chiller';
+  du.plantDesign.cduSystem.enableWse = true;
+  du.plantDesign.cduSystem.fwsSupplyC = 40;
+  du.plantDesign.cduSystem.fwsReturnC = 50;
+  recalc();
+  win.I18N.setLang('zh-TW');
+  const wcWseZh = win.CoolingSchematics.render('single_loop', { arch: 'water_chiller', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(wcWseZh.includes('CW 供水分歧') && wcWseZh.includes('WSE') && !wcWseZh.includes('建議改用閉式塔或加裝水側經濟器'), 'water_chiller WSE on ZH renders branch & suppresses warning');
+  win.I18N.setLang('en');
+  const wcWseEn = win.CoolingSchematics.render('single_loop', { arch: 'water_chiller', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(wcWseEn.includes('CW Supply Branch') && wcWseEn.includes('WSE'), 'water_chiller WSE on EN renders branch');
+  assertNoCjk('water_chiller WSE schematic EN', visibleText(wcWseEn));
+
+  du.plantDesign.cduSystem.enableWse = false;
+  recalc();
+  win.I18N.setLang('zh-TW');
+  const wcOffZh = win.CoolingSchematics.render('single_loop', { arch: 'water_chiller', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(!wcOffZh.includes('CW 供水分歧'), 'water_chiller WSE off omits bypass branch');
+
+  // 4. airTerminalType='rdhx' across all 3 air sources
+  for (const fwArch of ['water_cooled_chiller', 'air_cooled_chiller', 'chilled_water_plant']) {
+    du.plantDesign.fanwallSystem.architecture = fwArch;
+    du.plantDesign.fanwallSystem.airTerminalType = 'rdhx';
+    du.plantDesign.fanwallSystem.chwSupplyC = 17;
+    du.plantDesign.fanwallSystem.chwReturnC = 23;
+    recalc();
+    win.I18N.setLang('zh-TW');
+    const airZh = win.CoolingSchematics.render('air_plant', { fwArch, fwSys: du.plantDesign.fanwallSystem, t: { obj: du } });
+    assert(airZh.includes('RDHX 背板換熱器'), `${fwArch}+rdhx ZH schematic shows RDHX`);
+    win.I18N.setLang('en');
+    const airEn = win.CoolingSchematics.render('air_plant', { fwArch, fwSys: du.plantDesign.fanwallSystem, t: { obj: du } });
+    assert(airEn.includes('RDHX Rear Door Heat Exchanger'), `${fwArch}+rdhx EN schematic shows RDHX`);
+    assertNoCjk(`${fwArch}+rdhx schematic EN`, visibleText(airEn));
+  }
+
+  // 5. ViewReport (Step 6) with WSE + RDHX
+  du.plantDesign.cduSystem.architecture = 'water_chiller';
+  du.plantDesign.cduSystem.enableWse = true;
+  du.plantDesign.fanwallSystem.architecture = 'water_cooled_chiller';
+  du.plantDesign.fanwallSystem.airTerminalType = 'rdhx';
+  recalc();
+  const c = win.document.getElementById('stepContent');
+  win.I18N.setLang('zh-TW');
+  win.ViewReport.render(c);
+  assert(c.innerHTML.includes('WSE') && c.innerHTML.includes('RDHX 背板終端'), 'ViewReport ZH shows WSE and RDHX suffixes');
+  win.I18N.setLang('en');
+  win.ViewReport.render(c);
+  assert(c.innerHTML.includes('WSE') && c.innerHTML.includes('RDHX Rear-Door Terminal'), 'ViewReport EN shows WSE and RDHX Rear-Door Terminal suffixes');
+  const sec4Match = c.innerHTML.match(/<section[^>]*id="rpt-sizing"[\s\S]*?<\/section>/);
+  assert(sec4Match, 'ViewReport §4 sizing section found');
+  assertNoCjk('ViewReport EN §4 sizing', visibleText(sec4Match[0]));
+
+  // 6. ExcelExport ZH & EN
+  const wbZh = win.ExcelExport.buildWorkbook('zh-TW');
+  let zhAll = '';
+  wbZh.eachSheet(ws => ws.eachRow(row => row.eachCell(cell => {
+    const v = cell.value;
+    if (typeof v === 'string') zhAll += v + '\n';
+    else if (v && typeof v === 'object' && v.result != null) zhAll += String(v.result) + '\n';
+  })));
+  assert(zhAll.includes('WSE 旁通') && zhAll.includes('RDHX 背板') && zhAll.includes('氣冷 (RDHX)'), 'Excel ZH contains WSE & RDHX labels');
+
+  const wbEn = win.ExcelExport.buildWorkbook('en');
+  let enAll = '';
+  wbEn.eachSheet(ws => ws.eachRow(row => row.eachCell(cell => {
+    const v = cell.value;
+    if (typeof v === 'string') enAll += v + '\n';
+    else if (v && typeof v === 'object' && v.result != null) enAll += String(v.result) + '\n';
+  })));
+  assert(enAll.includes('WSE Bypass') && enAll.includes('Air (RDHX)'), 'Excel EN contains WSE & RDHX labels');
+  assertNoCjk('Excel EN workbook', enAll);
+
+  win.I18N.setLang('zh-TW');
+});
+
+test('V13.1-F1~F4 chiller COP fix, tower catalog filters, Trim/WSE archHasPhe, and defaults', () => {
+  const ctx1 = freshCtx();
+  const A1 = ctx1.A;
+  // F1: High-temp chiller (20/30°C rated, COP 9.17) must not double-count Carnot gain and respects chiller_cop_max
+  const chHt = { model: 'Schneider Electric BCWC1604A (HT)', cooling_capacity_kw: 1987, cop_design: 9.17, t_chws_design: 20, t_cewt_design_c: 30, cop_curve: { type: 'ahri_biquadratic', preset: 'centrifugal_higheff' }, qty_running: 1, qty_total: 2, chiller_type: 'water_cooled', category: 'Magnetic Bearing Centrifugal (Water-Cooled)' };
+  const rRated = ctx1.ChillerEngine.calcPower(1987, [chHt], 20, 30, 30);
+  assert(Math.abs(rRated.cop_actual - 9.17) < 0.05, `BCWC1604A (HT) @ 20/30 PLR=1 COP must be ~9.17, got ${rRated.cop_actual}`);
+  const rHotCw = ctx1.ChillerEngine.calcPower(1987 * 0.84, [chHt], 22, 33, 30);
+  assert(rHotCw.cop_actual < 9.17, `BCWC1604A (HT) @ CEWT 33°C COP must be < 9.17, got ${rHotCw.cop_actual}`);
+  const rLowLift = ctx1.ChillerEngine.calcPower(1987 * 0.4, [chHt], 22, 20, 30);
+  assert(rLowLift.cop_actual <= A1('chiller_cop_max') + 1e-9, `COP must be <= chiller_cop_max (${A1('chiller_cop_max')}), got ${rLowLift.cop_actual}`);
+
+  // F2: adiabatic_tower / adiabatic_trim read dry_cooler catalog; water_chiller / air_water_cooled_chiller filter closed towers
+  for (const id of ['adiabatic_tower', 'adiabatic_trim']) {
+    const eq = ctx1.CoolingArchRegistry.get(id).equipment.find(e => e.key === 'adiabatic_tower');
+    assert.strictEqual(eq.catalog, 'dry_cooler', `${id} must use dry_cooler catalog`);
+  }
+  for (const id of ['water_chiller', 'water_cooled_chiller']) {
+    const eq = ctx1.CoolingArchRegistry.get(id).equipment.find(e => e.key === 'cooling_tower');
+    assert(typeof eq.catalogFilter === 'function', `${id} cooling_tower must define catalogFilter`);
+    assert.strictEqual(eq.catalogFilter({ model: 'BAC FXV3-1426-24D-20 XE 6000kW', tower_type: 'closed_tower' }), false, `${id} rejects closed_tower`);
+    assert.strictEqual(eq.catalogFilter({ model: 'Liang Chi LCC-S-225-C3' }), false, `${id} rejects LCC-S closed tower`);
+    assert.strictEqual(eq.catalogFilter({ model: 'BAC VFL-1500 2500kW', tower_type: 'open_tower' }), true, `${id} accepts open_tower`);
+  }
+
+  // F3: archHasPhe forces true for isTrim and water_chiller enableWse=true even when sys.hasPhe=false
+  const H = ctx1.CoolingArchHelpers;
+  assert.strictEqual(H.archHasPhe(ctx1.CoolingArchRegistry.get('dry_cooler_trim'), { hasPhe: false }), true, 'dry_cooler_trim forces PHE');
+  assert.strictEqual(H.archHasPhe(ctx1.CoolingArchRegistry.get('adiabatic_trim'), { hasPhe: false }), true, 'adiabatic_trim forces PHE');
+  assert.strictEqual(H.archHasPhe(ctx1.CoolingArchRegistry.get('water_chiller'), { hasPhe: false, enableWse: true }), true, 'water_chiller WSE forces PHE');
+  assert.strictEqual(H.archHasPhe(ctx1.CoolingArchRegistry.get('water_chiller'), { hasPhe: false, enableWse: false }), false, 'water_chiller WSE off respects hasPhe=false');
+
+  // F4: Updated defaults & fan VFD parameters in assumptions.js + retained rej_pump / PHE head after switch
+  assert.strictEqual(A1('design_tcs_supply_c'), 41.0);
+  assert.strictEqual(A1('design_tcs_return_c'), 51.0);
+  assert.strictEqual(A1('design_chw_supply_c'), 20.0);
+  assert.strictEqual(A1('design_chw_return_c'), 30.0);
+  assert.strictEqual(A1('chiller_cop_max'), 10.5);
+  // V13.2：手調斜率已改為 ε-NTU（見 V13.2-5）
+  assert.strictEqual(A1('heat_rej_fan_min_speed'), 0.55);
+
+  const S = ctx1.AppStore;
+  const kh = ctx1.BUILTIN_WEATHER_DATA['高雄 (Kaohsiung)'];
+  S.state.site.hourly = kh.hourlyData;
+  S.state.site.stationName = '高雄 (Kaohsiung)';
+  S.state.site.design = null;
+  S.state.site.designConditions = null;
+  const du = S.state.halls[0].dus[0];
+  du.plantDesign.cduSystem.architecture = 'adiabatic_trim';
+  du.plantDesign.cduSystem.hasPhe = false; // simulate switching from dry_cooler_pure
+  du.plantDesign.cduSystem.sizing = [];
+  du.plantDesign.cduSystem.sizingArch = null;
+  S.calculate();
+  const pumps = du.plantDesign.cduSystem.hydraulics?.pumps || [];
+  assert(pumps.some(p => p.key === 'rej_pump'), 'adiabatic_trim keeps rej_pump even after switching from hasPhe=false');
+  const cduP = pumps.find(p => p.key === 'cdu_pump');
+  assert(cduP && cduP.head_m === A1('cdu_pump_head_default_m') + A1('phe_primary_side_drop_m'), `cdu_pump head must include PHE 6m drop, got ${cduP?.head_m}`);
+});
+
+// ── V13.2 Phase 1：警告失效、停用 POD、熱平衡獨立核算、殘留 hasPhe、覆寫值殘留 ──
+(function () {
+  const ctx = freshCtx();
+  const S = ctx.AppStore;
+  const init = JSON.stringify(S.state);
+  const cityOf = (kw) => Object.keys(ctx.BUILTIN_WEATHER_DATA).find(c => c.includes(kw));
+  const load = (kw) => {
+    S.state = JSON.parse(init);
+    const w = ctx.BUILTIN_WEATHER_DATA[cityOf(kw)];
+    S.state.site.hourly = w.hourlyData;
+    S.state.site.designConditions = w.designConditions || null;
+    S.state.site.isRealEpw = true;
+  };
+  const eachUnit = (fn) => { S.state.halls.forEach(h => h.dus.forEach(fn)); S.state.corePods.forEach(fn); };
+  const setCdu = (o) => eachUnit(u => { Object.assign(u.plantDesign.cduSystem, o, { sizing: [] }); });
+
+  test('V13.2-1 stage chain reports chiller out-of-envelope hours (CEWT 49 > 45) and compliance warns', () => {
+    load('Kaohsiung');
+    setCdu({ architecture: 'dry_cooler_trim', fwsSupplyC: 41, fwsReturnC: 51 });
+    S.calculate();
+    const sys = S.state.halls[0].dus[0].plantDesign.cduSystem;
+    const arch = ctx.CoolingArchRegistry.get('dry_cooler_trim');
+    const expected = S.state.site.hourly.slice(0, 8760).map(w => arch.operatingPoint(sys, w))
+      .filter(o => o.chiller_fraction > 0 && o.tCewt > 45).length;
+    const o = S.state.results.overall;
+    assert(expected > 0, 'precondition: some hours exceed the envelope');
+    assert.strictEqual(o.chillerEnvelopeHours, expected);
+    assert.strictEqual(o.compliance.chillerEnvelopeHours, expected);
+    assert.notStrictEqual(o.compliance.status, 'pass');
+  });
+
+  test('V13.2-2 disabled CorePOD is excluded from shared plant load but keeps its membership', () => {
+    load('Kaohsiung');
+    S.applySiteSharedConfig();
+    S.calculate();
+    const pod = S.state.corePods[0];
+    const heat = () => S.state.coolingPlants.reduce((m, p) => m + (p._sim?.totalHeatKw || 0), 0);
+    const members = () => JSON.stringify(S.state.coolingPlants.map(p => p.memberIds));
+    const h0 = heat(), m0 = members(), pue0 = S.state.results.overall.annualPue;
+    pod.enabled = false;
+    S.calculate();
+    const o = S.state.results.overall;
+    assert(heat() < h0, 'plant load must drop');
+    assert.strictEqual(o.energyLedger.plant_allocations_balanced, true);
+    assert.strictEqual(o.compliance.thermalBalanced, true);
+    assert.strictEqual(members(), m0, 'membership retained while disabled');
+    pod.enabled = true;
+    S.calculate();
+    assert(Math.abs(heat() - h0) < 1e-6 && S.state.results.overall.annualPue === pue0, 're-enabling restores the result');
+  });
+
+  test('V13.2-3 thermal ledger uses equipment-side heat: wrong plant or architecture heat opens the balance', () => {
+    load('Kaohsiung');
+    S.applySiteSharedConfig();
+    S.calculate();
+    assert.strictEqual(S.state.results.overall.thermalLedger.is_balanced, true);
+    for (const factor of [0.9, 1.1]) {
+      const orig = S.calcLiquidLoopHour;
+      S.calcLiquidLoopHour = function (...a) { const r = orig.apply(this, a); return { ...r, heatRemovedKw: r.heatRemovedKw * factor }; };
+      try { S.calculate(); } finally { S.calcLiquidLoopHour = orig; }
+      const c = S.state.results.overall.compliance;
+      assert.strictEqual(c.thermalBalanced, false, 'factor ' + factor);
+      assert.strictEqual(c.thermalOverRemoved, factor > 1);
+      assert.strictEqual(c.status, 'fail');
+    }
+  });
+
+  test('V13.2-6 leftover hasPhe=false does not change Trim results (PHE is mandatory)', () => {
+    for (const architecture of ['adiabatic_trim', 'dry_cooler_trim']) {
+      const res = [true, false].map(hasPhe => {
+        load('Singapore');
+        setCdu({ architecture, hasPhe });
+        S.calculate();
+        const o = S.state.results.overall;
+        return [o.annualPue, o.annualWue, o.breakdownKwh.heatRejection];
+      });
+      assert.deepStrictEqual(res[1], res[0], architecture);
+    }
+  });
+
+  test('V13.2-8 loading a project without assumptions_override clears the previous override', () => {
+    load('Kaohsiung');
+    const p = JSON.parse(S.serializeProject());
+    delete p.assumptions_override;
+    S.state.assumptions_override = { chiller_cop_max: 6 };
+    S.deserializeProject(JSON.stringify(p));
+    assert.strictEqual(JSON.stringify(S.state.assumptions_override), '{}');
+    assert.strictEqual(ctx.A('chiller_cop_max'), 10.5);
+  });
+})();
+
+// ── V13.2 Phase 2：自然冷卻盤管欄位、風扇 ε-NTU、WSE 板熱壓損、選型降額額定點 ──
+(function () {
+  const ctx = freshCtx();
+  const fs = require('fs');
+  const path = require('path');
+
+  test('V13.2-4 FC coil is read from has_fc_coil; every air-cooled model carries the field', () => {
+    const H = ctx.CoolingArchHelpers;
+    const dir = path.resolve(__dirname, '../../public/Data center Cal/device_catalog');
+    ['verified/chiller', 'chiller/carrier', 'chiller/schneider', 'chiller/trane', 'chiller/vertiv', 'chiller/york'].forEach(f => {
+      Object.entries(JSON.parse(fs.readFileSync(path.join(dir, f + '.json'), 'utf8'))).forEach(([k, v]) => {
+        if (v && v.chiller_type === 'air_cooled') assert.strictEqual(typeof v.has_fc_coil, 'boolean', f + ' ' + k);
+      });
+    });
+    const cat = ctx.CatalogManager.catalogs.chiller_air;
+    const has = (re) => cat.filter(c => re.test(c.model)).map(c => H.hasIntegratedFcCoil({ sizing: [{ key: 'air_cooled_chiller', selectedModel: c.model, catalog: cat }] }));
+    const all = (re, v) => { const r = has(re); assert(r.length > 0 && r.every(x => x === v), re + ' must be ' + v); };
+    all(/XCAC.*Economizer/, false);
+    all(/XCAF/, true);
+    all(/WPA .*Free Cooling/, true);
+    all(/WPA .*Standard/, false);
+    all(/Explorer WSF/, true);
+    all(/i-FR2-FC/, true);
+    assert.strictEqual(H.hasIntegratedFcCoil({ hasFcCoil: false, sizing: [{ key: 'air_cooled_chiller', selectedModel: 'Uniflair XCAF1913A' }] }), false, 'explicit setting wins');
+    assert.strictEqual(H.hasIntegratedFcCoil({ sizing: [{ key: 'air_cooled_chiller', selectedModel: 'OLD XCAF', catalog: [{ model: 'OLD XCAF' }] }] }), true, 'old embedded catalog keeps XCAF');
+  });
+
+  test('V13.2-5a tower fan speed reproduces the BAC part-load table (every point within 2 pts)', () => {
+    const tw = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/device_catalog/verified/cooling_tower.json'), 'utf8'));
+    const rows = Object.values(tw).find(x => x && x._part_load)._part_load;
+    assert.strictEqual(rows.length, 15);
+    rows.forEach(r => {
+      const s = ctx.HeatRejectionFanEngine.wetSpeed({ tIn: 50, tOut: 32, tAir: 29 }, { tIn: 50, tOut: 32, tAir: r.wb_c }, true) * 100;
+      assert(Math.abs(s - r.fan_speed_pct) < 2, `WB ${r.wb_c}: ${s.toFixed(1)} vs ${r.fan_speed_pct}`);
+    });
+  });
+
+  test('V13.2-5b fan speed is 100% at the design point, monotonic, and condenser duty gets no low-WB discount', () => {
+    const E = ctx.HeatRejectionFanEngine;
+    const at = (t) => E.drySpeed({ tIn: 45, tOut: 35, tAir: 30 }, { tIn: 45, tOut: 35, tAir: t });
+    assert(at(30) > 0.999 && at(33) === 1);
+    let prev = 1.01;
+    for (let t = 30; t >= 0; t -= 2) { const s = at(t); assert(s < prev && s > 0, 'monotonic at ' + t); prev = s; }
+    const tower = ctx.CoolingStages.get('evap_tower');
+    const speed = (wb, cond, closed) => tower.rejectionCost({ isClosedTower: closed, w: { db: wb + 4, wb }, t_supply_c: 37, t_return_c: 47, approach_c: 4, isCondenserRejection: cond }, 1000, true).diag.speedRatio;
+    assert.strictEqual(speed(20, true), 1, 'CEWT already follows WB, so fan must stay at full speed');
+    assert(speed(20, false, true) < 0.6, 'free cooling slows the closed tower fan');
+    assert(speed(20, false) < 0.75 && speed(20, false) > speed(20, false, true), 'open tower slows less than closed tower');
+  });
+
+  test('V13.2-9 air-side WSE pump head includes the PHE drop', () => {
+    const S = ctx.AppStore, A = ctx.A;
+    const head = (id) => ctx.SizingEngine.designPumps(ctx.CoolingArchRegistry.get(id), { chwSupplyC: 20, chwReturnC: 30 }, 'air', 1000).find(p => p.key === 'fw_pump').head_m;
+    assert.strictEqual(head('water_cooled_chiller') - head('air_cooled_chiller'), A('phe_primary_side_drop_m'));
+  });
+
+  test('V13.2-12 sizing derate uses the model rated condenser temperature (same as hourly model)', () => {
+    const S = ctx.AppStore;
+    S.calculate();
+    const air = S.state.halls[0].dus[0].plantDesign.fanwallSystem;
+    const item = air.sizing.find(s => s.key === 'air_cooled_chiller');
+    const o = item.optionPreview.find(p => /i-FR2-FC/.test(p.model));
+    const c = item.catalog.find(x => x.model === o.model);
+    const dCond = S.designConditions();
+    const exp = ctx.ChillerEngine.deratedCapacityKW({ cooling_capacity_kw: c.capKw, chiller_type: 'air_cooled', cop_curve: c.cop_curve || { type: 'fixed' },
+      t_chws_design: c.t_chws_c, t_cewt_design_c: c.t_cewt_design_c, category: c.category }, air.chwSupplyC, undefined, dCond.designDb).derate_factor;
+    assert(typeof c.t_cewt_design_c === 'number' && Math.abs(o.derate - exp) < 1e-9, `${o.derate} vs ${exp}`);
+  });
+})();
+
+// ── V13.3 Phase 1：型錄重整、匯入欄位、缺口排熱、拓樸與切換架構、絕熱 Trim 尖峰濕球 ──
+(function () {
+  const ctx = freshCtx(), S = ctx.AppStore, H = ctx.CoolingArchHelpers;
+  const cdu = () => S.state.halls[0].dus[0].plantDesign.cduSystem;
+  const setArch = (a) => { S.state.halls.forEach(h => h.dus.forEach(d => { d.plantDesign.cduSystem.architecture = a; d.plantDesign.cduSystem.sizing = []; })); S.calculate(); };
+  const item = (k) => cdu().sizing.find(s => s.key === k);
+
+  test('V13.3-C1 refreshDeviceCatalogs keeps the architecture catalog; saved legacy tower model survives', () => {
+    setArch('adiabatic_tower');
+    const names = item('adiabatic_tower').catalog.map(c => c.model).join('|');
+    S.refreshDeviceCatalogs();
+    assert.strictEqual(item('adiabatic_tower').catalog.map(c => c.model).join('|'), names);
+    const old = ctx.CatalogManager.getCatalog('cooling_tower')[0];
+    Object.assign(item('adiabatic_tower'), { catalog: [old], selectedModel: old.model, userEdited: true });
+    S.refreshDeviceCatalogs(); S.calculate();
+    assert.strictEqual(item('adiabatic_tower').selectedModel, old.model);
+    assert(item('adiabatic_tower').catalog.some(c => c.model === old.model));
+    setArch('open_tower_phe');
+    S.refreshDeviceCatalogs();
+    assert(!item('cooling_tower').catalog.some(c => c.tower_type === 'closed_tower'));
+  });
+
+  test('V13.3-C2 coil flag also reads has_free_cooling_coil; importer writes has_fc_coil', () => {
+    const f = (v) => H.hasIntegratedFcCoil({ sizing: [{ key: 'air_cooled_chiller', selectedModel: 'X', catalog: [{ model: 'X', has_free_cooling_coil: v }] }] });
+    assert.strictEqual(f(true), true); assert.strictEqual(f(false), false);
+    const src = require('fs').readFileSync(require('path').resolve(__dirname, '../../public/Data center Cal/device_catalog/tools/import_extracted.js'), 'utf8');
+    assert(/has_fc_coil:/.test(src));
+  });
+
+  test('V13.3-C3 heat not removed by an undersized chiller is not sent to the tower', () => {
+    const arch = ctx.CoolingArchRegistry.get('water_cooled_chiller');
+    const run = (cap) => arch.simulateHour({ Q_kw: 1000, w: { db: 34, wb: 28 }, sys: { chwSupplyC: 12, chwReturnC: 18 }, t_supply_c: 12, t_return_c: 18,
+      equip: { water_cooled_chiller: [{ model: 'T', cooling_capacity_kw: cap, cop_design: 5.5, qty_running: 1, qty_total: 1, chiller_type: 'water_cooled', cop_curve: { type: 'fixed' } }] } });
+    const ok = run(3000), short = run(500);
+    assert.strictEqual(ok.deficitKw, 0); assert(short.deficitKw > 0, 'must be short');
+    const perKw = (r) => r.waterM3 / (r.heatRemovedKw + r.compressorKw);
+    assert(Math.abs(perKw(ok) - perKw(short)) < 1e-9, 'water per kW actually rejected must match');
+  });
+
+  test('V13.3-C4 RDHx topology without coil has no fc_coil; switching architecture resets hasPhe', () => {
+    const a = ctx.CoolingArchRegistry.get('rdhx'), sys = { chwSupplyC: 18, chwReturnC: 24, hasFcCoil: false };
+    const m = a.topology(sys, a.operatingPoint(sys, { db: 25, wb: 18 }, {}), { designDb: 35 });
+    assert(!m.nodes.some(n => n.id === 'fc_coil') && m.banners.length === 1 && m.pipes.every(p => p.from !== 'fc_coil' && p.to !== 'fc_coil'));
+    const def = (id) => ctx.CoolingArchRegistry.get(id).params.find(p => p.key === 'hasPhe').default;
+    const s = { architecture: 'cooling_tower_hx', hasPhe: !def('dry_cooler_pure'), sizing: [1] };
+    H.switchArch(s, 'dry_cooler_pure', 'liquid');
+    assert.strictEqual(s.hasPhe, def('dry_cooler_pure')); assert.strictEqual(s.sizing.length, 0);
+    s.hasPhe = !s.hasPhe; const keep = s.hasPhe;
+    H.switchArch(s, 'dry_cooler_pure', 'liquid');
+    assert.strictEqual(s.hasPhe, keep, 're-selecting the same architecture keeps the user setting');
+  });
+
+  test('V13.3-P3 adiabatic trim is sized at the annual max WB; dry-cooler models get no tower WB derate', () => {
+    setArch('adiabatic_trim');
+    const dc = S.designConditions(), pk = H.trimPeakWeather(dc);
+    const maxWb = S.state.site.hourly.reduce((m, h) => Math.max(m, h.wb), -99);
+    assert.strictEqual(pk.wb, Math.max(dc.designWb, maxWb));
+    const op = S.trimOperatingPoint(cdu(), pk), it = item('trim_chiller');
+    assert(Math.abs(it.peakRatio - op.chiller_fraction) < 1e-9);
+    assert.strictEqual(item('adiabatic_tower').derateFactor, 1);
+  });
+
+  test('V13.3 tower approach set by the user drives both WSE and condenser; ignored when WSE is off', () => {
+    const def = ctx.A('tower_approach_c');
+    assert.strictEqual(H.condenserApproachC({ ctApproachC: 7, enableWse: true }, 'liquid'), 7);
+    assert.strictEqual(H.condenserApproachC({ ctApproachC: 7 }, 'liquid'), def);
+    assert.strictEqual(H.condenserApproachC({}, 'air'), def);
+    const op = ctx.CoolingArchRegistry.get('water_chiller').operatingPoint({ fwsSupplyC: 20, fwsReturnC: 30, enableWse: true, ctApproachC: 7 }, { db: 32, wb: 26 }, {});
+    assert.strictEqual(op.temps.condIn, 33);
+  });
+
+  test('V13.3 adiabatic zero load uses no fan, spray or water', () => {
+    const r = ctx.CoolingStages.get('adiabatic').rejectionCost({ w: { db: 34, wb: 26 }, sys: {}, t_supply_c: 35, t_return_c: 45, approach_c: 5 }, 0, true);
+    assert.strictEqual(r.fanKw + r.waterM3, 0);
+  });
+
+  test('V13.3 user-specified, fitted and unconfirmed references have English text', () => {
+    const bad = Object.entries(ctx.ASSUMPTIONS).filter(([, a]) => /使用者|⚠|BAC FXV3.*[一-龥]/.test(a.ref || '') && !a.ref_en).map(([k]) => k);
+    assert.strictEqual(bad.join(), '');
+    Object.entries(ctx.ASSUMPTIONS).forEach(([k, a]) => assert(!/[一-龥]/.test(a.ref_en || ''), k));
+  });
+})();
+
+// ── V13.3 Phase 2：開式塔風扇、絕熱塔耗水、自然冷卻盤管效能 ──
+(function () {
+  const ctx = freshCtx(), S = ctx.AppStore, H = ctx.CoolingArchHelpers, E = ctx.HeatRejectionFanEngine;
+  const fs = require('fs'), path = require('path');
+
+  test('V13.3-P1a open tower fan speed follows the YorkCalc variable-airflow correlation (rms < 5 pts)', () => {
+    // EnergyPlus Engineering Reference, YorkCalc 27 項係數（approach = f(WB, range, L/G 比)）
+    const C = [-0.359741205, -0.055053608, 0.0023850432, 0.173926877, -0.0248473764, 0.00048430224, -0.005589849456, 0.0005770079712, -1.342427256E-05, 2.84765801111111, -0.121765149, 0.0014599242, 1.680428651, -0.0166920786, -0.0007190532, -0.025485194448, 4.87491696E-05, 2.719234152E-05, -0.06537662555556, -0.002278167, 0.0002500254, -0.0910565458, 0.00318176316, 3.8621772E-05, -0.0034285382352, 8.56589904E-06, -1.516821552E-06];
+    const Y = (w, r, l) => { let s = 0, k = 0; for (const L of [1, l, l * l]) for (const R of [1, r, r * r]) for (const W of [1, w, w * w]) s += C[k++] * L * R * W; return s; };
+    const LG = (w, r, a) => { let lo = 0.02, hi = 8; for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (Y(w, r, m) < a) lo = m; else hi = m; } return lo; };
+    let e = 0, old = 0, n = 0;
+    [[10, 33], [10, 32], [7, 30], [5.5, 25], [10, 24]].forEach(([rng, tOut]) => {
+      const wr = Math.min(26.7, tOut - 5), l0 = LG(wr, rng, tOut - wr), ref = { tIn: tOut + rng, tOut, tAir: wr };
+      for (let w = wr; w >= 0; w -= 3) {
+        const y = l0 / LG(w, rng, tOut - w), op = { ...ref, tAir: w };
+        e += (E.wetSpeed(ref, op) - y) ** 2; old += (E.wetSpeed(ref, op, true) - y) ** 2; n++;
+      }
+    });
+    assert(Math.sqrt(e / n) < 0.05, 'rms ' + Math.sqrt(e / n));
+    assert(Math.sqrt(old / n) > 0.15, 'closed-tower parameters do not fit an open tower');
+  });
+
+  test('V13.3-P1b tower fan reference wet bulb is the local design wet bulb', () => {
+    const t = ctx.CoolingStages.get('evap_tower');
+    const sp = (designWb) => t.rejectionCost({ w: { db: 22, wb: 18 }, designWb, t_supply_c: 37, t_return_c: 47, approach_c: 4 }, 1000, true).diag.speedRatio;
+    assert(sp(20) > sp(28), 'a tower sized for a cooler site needs more speed at the same WB');
+  });
+
+  test('V13.3-P2 adiabatic cooler annual fan energy and evaporation match two BAC TRF selections (Taipei)', () => {
+    const dir = path.resolve(__dirname, '../../public/天氣資料/hourly');
+    const j = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find(x => /Taipei-Songshan/.test(x))), 'utf8'));
+    const hrs = j.hourly || j.hourlyData || j.data || j;
+    const st = ctx.CoolingStages.get('adiabatic');
+    [{ sw: 30.84, fanH: 1280608 / 405.66, evap: 6147 }, { sw: 32.43, fanH: 1145641 / 459.35, evap: 2855 }].forEach(c => {
+      let water = 0, fan = 0, full = 0;
+      const q = 15087, base = { sys: {}, hasPhe: false, t_supply_c: 40, t_return_c: 50, approach_c: 40 - c.sw, cycles: 5 };
+      full = q / 500 * 14;
+      hrs.forEach(h => { const r = st.rejectionCost({ ...base, w: { db: h.db ?? h[0], wb: h.wb ?? h[1] } }, q, true); water += r.waterM3 * 0.8; fan += (r.fanKw - r.diag.sprayPumpKw) / full; });
+      const dw = water / c.evap - 1, df = fan / c.fanH - 1;
+      if (process.env.SHOW_BAC) console.log('BAC', c.sw, 'evap', water.toFixed(0), c.evap, 'fan h', fan.toFixed(0), c.fanH.toFixed(0));
+      assert(Math.abs(dw) < 0.30, 'evaporation error ' + dw); assert(Math.abs(df) < 0.20, 'fan error ' + df);
+    });
+  });
+
+  test('V13.3-P4a coil effectiveness comes from the model 100% free-cooling ambient; default 0.51', () => {
+    const cat = ctx.CatalogManager.catalogs.chiller_air;
+    const pt = (re, sup, ret, db) => { const c = cat.find(x => re.test(x.model)); return [H.fcCoilPoint({ chwSupplyC: sup, chwReturnC: ret, sizing: [{ key: 'air_cooled_chiller', selectedModel: c.model, catalog: [{ model: c.model }] }] }, db), c]; };
+    const [a, ca] = pt(/i-FR2-FC/, 37, 47, 19.5);
+    assert.strictEqual(ca.fc_full_ambient_c, 19.5);
+    assert(Math.abs(a.tAvail - 37) < 1e-9 && a.full === 19.5 && a.mech === 47);
+    assert(Math.abs(pt(/Explorer WSF 090/, 20, 30, 10.2)[0].tAvail - 20) < 1e-9);
+    assert.strictEqual(pt(/XCAF/, 20, 30, 10)[0].eps, ctx.A('air_chiller_fc_coil_eps'));
+    const src = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/device_catalog/tools/import_extracted.js'), 'utf8');
+    assert(/fc_full_ambient_c:/.test(src));
+  });
+
+  test('V13.3-P4b partial coil cooling warms condenser inlet air and lowers chiller COP', () => {
+    const sys = { chwSupplyC: 20, chwReturnC: 30, hasFcCoil: true };
+    ['air_cooled_chiller', 'rdhx'].forEach(id => {
+      const arch = ctx.CoolingArchRegistry.get(id), op = arch.operatingPoint(sys, { db: 20, wb: 16 }, {});
+      assert.strictEqual(op.mode, 'partial');
+      assert(Math.abs(op.fc_fraction - 0.51) < 1e-6, id + ' fc ' + op.fc_fraction);
+      assert(Math.abs(op.condAirC - (20 + 0.51 * 15.5)) < 1e-6, id);
+      assert.strictEqual(arch.operatingPoint(sys, { db: 31, wb: 25 }, {}).condAirC, 31, 'no preheat without free cooling');
+      const ex = { air_cooled_chiller: [{ model: 'T', cooling_capacity_kw: 3000, cop_design: 4, qty_running: 1, qty_total: 1, chiller_type: 'air_cooled', cop_curve: { type: 'fixed' } }] };
+      const run = () => arch.simulateHour({ Q_kw: 1000, w: { db: 20, wb: 16 }, sys, t_supply_c: 20, t_return_c: 30, equip: ex }).compressorKw;
+      const withHeat = run(), dt = ctx.ASSUMPTIONS.air_chiller_fc_coil_air_dt_k, v = dt.val;
+      dt.val = 0; const without = run(); dt.val = v;
+      assert(without > 0 && withHeat >= without, id + ' ' + withHeat + ' vs ' + without);
+      if (process.env.SHOW_BAC) console.log(id, withHeat, without);
+    });
+  });
+})();
 
 console.log(`\n${passCount} passed, ${failCount} failed, ${skipCount} skipped`);
 process.exit(failCount > 0 ? 1 : 0);

@@ -14,7 +14,13 @@ if (!projPath) { console.error('用法：node project_check.js <project.json> [-
 
 const ctx = require('./harness.js');
 const S = ctx.AppStore;
+
+(async () => {
 S.deserializeProject(fs.readFileSync(projPath, 'utf8'));
+// V13.2：氣象站資料是非同步載入，未等待就讀結果會得到 PUE=1、IT=0
+if (S.weatherLoadingPromise) await S.weatherLoadingPromise;
+if (!S.state.results?.overall?.totalItKw) S.calculate();
+if (S.state.results.overall.compliance?.weatherSynthetic) console.error('⚠ 讀不到此專案的真實氣象，以下結果使用合成氣候，不代表案場。');
 const R = S.state.results;
 const o = R.overall;
 const b = o.breakdownKwh;
@@ -80,3 +86,4 @@ if (modeIdx === 'save') {
 } else {
   console.log(JSON.stringify(summary, null, 2));
 }
+})().catch(e => { console.error(e); process.exit(2); });

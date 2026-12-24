@@ -145,7 +145,7 @@
             this.currentStep = stepNum;
             this.renderStep(stepNum);
             this.updateStepperUI();
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            window.scrollTo({ top: 0, behavior: 'instant' });
         },
 
         nextStep() {
@@ -227,10 +227,17 @@
 
         updateStickyBar() {
             const res = window.AppStore.state.results.overall;
+            const site = window.AppStore.state.site || {};
             const pEl = document.getElementById('stickyPue');
             const wEl = document.getElementById('stickyWue');
             const itEl = document.getElementById('stickyIt');
             const fcEl = document.getElementById('stickyFc');
+            const siteEl = document.getElementById('stickySiteName');
+            if (siteEl) {
+                const rawName = String(site.selectedCity || site.stationName || site.stationId || '—');
+                siteEl.textContent = rawName.split(/\s*\(/)[0].slice(0, 14);
+                siteEl.title = rawName;
+            }
 
             // V12 U3：合成氣候時 PUE 旁加 ⚠（結果不代表案場）
             if (pEl) {

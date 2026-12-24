@@ -110,7 +110,7 @@
 
             plants.forEach(p => out.push({
                 id: p.id, title: p.name, loop: p.loop, shared: true, sys: p.system || {},
-                members: p.memberIds.map(nameOf), terminalOnly: false, plantName: null
+                members: p.memberIds.filter(id => units.some(u => u.obj.id === id)).map(nameOf), terminalOnly: false, plantName: null
             }));
             units.forEach(u => {
                 const pd = u.obj.plantDesign || {};

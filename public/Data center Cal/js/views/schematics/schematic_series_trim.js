@@ -88,7 +88,16 @@
             const secReturnC = cduSys.secReturnC || ((typeof A === 'function') ? A('design_tcs_return_c') : 55);
 
             // 設計工況 (0.4% DB) 狀態判斷
-            const isDesignMode1 = op?.mode ? (op.mode === 'free') : ((designCond.designDb != null && op?.thresholds?.full != null) ? designCond.designDb <= op.thresholds.full : true);
+            const isAdiabatic = !!archDesc?.flags?.isAdiabatic || nDryCooler.kind === 'adiabatic';
+            const isDesignMode1 = (op?.chiller_fraction !== undefined)
+                ? (op.chiller_fraction <= 0)
+                : (op?.mode ? (op.mode === 'free') : ((designCond.designDb != null && op?.thresholds?.full != null) ? designCond.designDb <= op.thresholds.full : true));
+            const outdoorWb = (designCond.designWb !== undefined && designCond.designWb !== null) ? Number(designCond.designWb).toFixed(1) : '—';
+            const outdoorAirLabel = isAdiabatic
+                ? _t('schematic.designDbWb04', { db: outdoorDb, wb: outdoorWb }, `設計乾/濕球 (0.4%): ${outdoorDb}/${outdoorWb}°C`)
+                : _t('schematic.designDb04', { db: outdoorDb }, `設計乾球 (0.4%): ${outdoorDb}°C`);
+            const rejBoxFill = isAdiabatic ? '#082f49' : '#042f2e';
+            const rejBoxStroke = isAdiabatic ? '#38bdf8' : '#14b8a6';
 
             // 尖峰工況 (ASHRAE n=20 或年最高 DB)
             const peakDbVal = peak?.db ?? designCond?.peakDb?.value ?? designCond?.maxDb ?? ((designCond?.designDb ?? 35.0) + 3.0);
@@ -265,13 +274,13 @@
                 <!-- ======================================================= -->
                 <!-- 7. DRY COOLERS (室外乾式冷卻器模組) -->
                 <!-- ======================================================= -->
-                <!-- 頂部氣流箭頭 (進風外氣設計乾球溫) -->
-                <text x="1160" y="55" fill="#38bdf8" font-size="10" font-weight="bold" text-anchor="middle">${_t('schematic.designDb04', { db: outdoorDb }, `設計乾球 (0.4%): ${outdoorDb}°C`)}</text>
+                <!-- 頂部氣流箭頭 (進風外氣設計溫) -->
+                <text x="1160" y="55" fill="#38bdf8" font-size="10" font-weight="bold" text-anchor="middle">${outdoorAirLabel}</text>
                 <polygon points="1110,60 1120,60 1115,70" fill="#38bdf8" />
                 <polygon points="1160,60 1170,60 1165,70" fill="#38bdf8" />
                 <polygon points="1210,60 1220,60 1215,70" fill="#38bdf8" />
 
-                <rect x="1060" y="75" width="200" height="150" rx="10" fill="#042f2e" stroke="#14b8a6" stroke-width="2" />
+                <rect x="1060" y="75" width="200" height="150" rx="10" fill="${rejBoxFill}" stroke="${rejBoxStroke}" stroke-width="2" />
                 <rect x="1060" y="75" width="200" height="28" rx="10" fill="#0f172a" />
                 <text x="1160" y="94" fill="#f8fafc" font-size="12" font-weight="bold" text-anchor="middle" ${fitTextAttr(nDryCooler.title || 'Dry Coolers', 180, 12)}>${nDryCooler.title || 'Dry Coolers'}</text>
                 
@@ -311,7 +320,7 @@
 
                     <!-- SVG 拓樸畫布 (viewBox 0 0 1260 330) -->
                     <div class="w-full overflow-x-auto pt-1">
-                        <svg viewBox="0 0 1260 330" class="w-full min-w-[1050px] h-auto select-none font-sans">
+                        <svg viewBox="0 0 1260 330" class="w-full min-w-[640px] h-auto select-none font-sans">
                             <!-- 1. COMPUTE DATA HALL (AI GPU 機櫃與冷板) -->
                             <rect x="20" y="35" width="130" height="250" rx="10" fill="#0f172a" stroke="#475569" stroke-width="2" />
                             <rect x="20" y="35" width="130" height="28" rx="10" fill="#1e293b" />
@@ -368,7 +377,7 @@
                         </div>
                         <div class="flex items-center gap-1.5 text-slate-300">
                             <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                            <span>${_t('schematic.fcThreshold', null, '自然冷卻門檻')}: <strong class="text-emerald-300">${_t('schematic.mode1FullAirRej', { thresh: cduFcThresh }, `DB ≤ ${cduFcThresh}°C (Mode 1 滿載風冷)`)}</strong></span>
+                            <span>${_t('schematic.fcThreshold', null, '自然冷卻門檻')}: <strong class="text-emerald-300">${op?.thresholds?.basis === 'db_eff' ? _t('schematic.adiabaticFcThresh', { sp: op.thresholds.switchpoint ?? cduFcThresh, full: cduFcThresh }, `乾式 DB ≤ ${op.thresholds.switchpoint ?? cduFcThresh}°C ／ 噴霧後有效乾球 ≤ ${cduFcThresh}°C`) : _t('schematic.mode1FullAirRej', { thresh: cduFcThresh }, `DB ≤ ${cduFcThresh}°C (Mode 1 滿載風冷)`)}</strong></span>
                         </div>
                     </div>
                 </div>
