@@ -2493,7 +2493,7 @@
 
         designConditions() {
             const _curLang = (typeof I18N !== 'undefined' && I18N?.lang) ? I18N.lang : 'zh-TW';
-            if (this.state.site.design && this.state.site.design._lang === _curLang) return this.state.site.design;
+            if (this.state.site.design && this.state.site.design._lang === _curLang && this.state.site.design.maxWb !== undefined) return this.state.site.design;
             const site = this.state.site;
             const hourly = site.hourly;
             let tmy;
@@ -2503,13 +2503,14 @@
                 tmy = {
                     designDb: dbSorted[34], // 35th largest (0.4% exceedance: 8760 * 0.004 = 35.04)
                     designWb: wbSorted[34],
-                    maxDb: dbSorted[0]
+                    maxDb: dbSorted[0],
+                    maxWb: wbSorted[0]
                 };
             } else {
                 const maxDb = site.stats?.maxDB ?? 38.0;
                 const designDb = site.stats?.maxDB ?? 35.0;
                 const designWb = (typeof A === 'function') ? A('design_wb_fallback_c') : 28.0;
-                tmy = { designDb, designWb, maxDb };
+                tmy = { designDb, designWb, maxDb, maxWb: null };
             }
 
             const dc = site.designConditions || null;
@@ -2548,6 +2549,7 @@
                 designWb,
                 designBasis,
                 maxDb,
+                maxWb: tmy.maxWb,
                 extremes,
                 peakDb,
                 freezeDb,
@@ -2731,7 +2733,7 @@
                 cw_pump: 'pump',
                 fw_pump: 'pump',
                 dry_cooler: 'dry_cooler',
-                adiabatic_tower: 'cooling_tower',
+                adiabatic_tower: 'dry_cooler',
                 cooling_tower: 'cooling_tower',
                 heat_exchanger: 'heat_exchanger',
                 plant_decoupler_hx: 'heat_exchanger',
@@ -2745,10 +2747,18 @@
             const refreshSys = (sys) => {
                 if (!sys || !Array.isArray(sys.sizing)) return;
                 sys.sizing.forEach(item => {
-                    const catKey = KEY_TO_CATEGORY[item.key];
-                    if (!catKey) return;
+                    // V13.3：類別與篩選一律依架構定義（原本寫死 adiabatic_tower → 水塔型錄，且開式塔會混入閉式塔）
+                    const archKey = SizingEngine.archCatalogKey(sys, item.key);
+                    if (!KEY_TO_CATEGORY[item.key]) return;
+                    const catKey = archKey || KEY_TO_CATEGORY[item.key];
                     const freshCatalog = CatalogManager.getCatalog(catKey);
-                    if (freshCatalog && freshCatalog.length) item.catalog = freshCatalog;
+                    if (!freshCatalog || !freshCatalog.length) return;
+                    const eqDef = (CoolingArchRegistry.get(sys.architecture)?.equipment || []).find(e => e.key === item.key);
+                    if (typeof eqDef?.catalogFilter === 'function') { SizingEngine.setArchCatalog(sys, item, freshCatalog); return; }
+                    // 絕熱塔 V13.1 起改用乾冷器型錄；舊專案已選的水塔型號保留在清單內，結果才不會變
+                    const kept = (item.key === 'adiabatic_tower' && item.selectedModel && !freshCatalog.some(c => c.model === item.selectedModel))
+                        ? (item.catalog || []).filter(c => c.model === item.selectedModel) : [];
+                    item.catalog = kept.length ? [...freshCatalog, ...kept] : freshCatalog;
                 });
             };
 
@@ -3648,8 +3658,7 @@
             let trimPeakFrac = 0, trimCop = 6.2;
             if (archDesc?.flags?.isTrim && qKw > 0) {
                 const dc = this.designConditions();
-                const peakDb = dc?.peakDb?.value ?? dc?.maxDb ?? ((dc?.designDb ?? 34.0) + 3.0);
-                trimPeakFrac = this.trimOperatingPoint(sys, { db: peakDb, wb: dc?.designWb ?? 28.0 })?.chiller_fraction ?? 0.35;
+                trimPeakFrac = this.trimOperatingPoint(sys, CoolingArchHelpers.trimPeakWeather(dc))?.chiller_fraction ?? 0.35;
                 trimCop = itemCat('trim_chiller')?.cop || 6.2;
             }
             const pumps = (qKw > 0 && typeof SizingEngine !== 'undefined' && typeof SizingEngine.designPumps === 'function')

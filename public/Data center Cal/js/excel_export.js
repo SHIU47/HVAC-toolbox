@@ -1403,6 +1403,14 @@
                 const imb = Math.abs(Number(tl.imbalance_kwh || 0)) / 1000;
                 design(L('熱量平衡差', 'Heat balance gap'), L('|Σ(IT + 損耗 + CRAH 風扇熱) − Σ 已排除熱量|，容量不足時不為 0', '|Σ(IT + loss + CRAH fan heat) − Σ heat removed|; non-zero when capacity is short'),
                     imb, imb, Math.max(0.001, Math.abs(Number(tl.total_heat_generated_kwh || 0)) / 1000 * 1e-6), FMT.d1);
+                // V13.3：共用機房分攤（各成員分攤後加總 vs 機房總耗電），與網頁計算書一致
+                const pas = overall.energyLedger?.plant_allocations || [];
+                if (pas.length) {
+                    const worst = pas.reduce((m, p) => (Number(p.diffKwh || 0) > Number(m.diffKwh || 0) ? p : m), pas[0]);
+                    const gap = Number(worst.diffKwh || 0) / 1000;
+                    design(L('共用機房分攤差', 'Shared-plant allocation gap'), L('各共用機房「總耗電 − 成員分攤合計」的最大差', 'Largest |plant total − sum allocated to members| over all shared plants'),
+                        gap, gap, Math.max(1e-6, Number(worst.plantTotalKwh || 0) / 1000 * 1e-6), FMT.d1);
+                }
                 design(L('冰機超出運轉範圍時數', 'Chiller out-of-envelope hours'), L('冷凝進水溫超過冰機型錄上限的小時數', 'Hours with condenser inlet above the chiller limit'),
                     F(REF.envelopeHours, Number(overall.chillerEnvelopeHours || 0)), Number(overall.chillerEnvelopeHours || 0), 0, FMT.int);
                 const lastB = r - 1;

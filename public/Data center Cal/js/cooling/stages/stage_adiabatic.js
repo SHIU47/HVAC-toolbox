@@ -34,6 +34,7 @@
         },
 
         rejectionCost(ctx, Q_reject_kw, isFullFc) {
+            if (Q_reject_kw <= 0) return { fanKw: 0, waterM3: 0, diag: { isDry: true, sprayPumpKw: 0, speedRatio: 0 } };   // V13.3：與乾冷器一致
             const sys = ctx.sys || {};
             const w = ctx.w || { db: 25, wb: 20 };
             const t_supply_c = ctx.t_supply_c ?? sys.fwsSupplyC ?? 42.0;

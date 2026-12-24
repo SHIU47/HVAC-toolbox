@@ -15,7 +15,8 @@ const ASSUMPTIONS = {
     val: 5.0, unit: '°C',
     label: '冷卻水塔 approach（出水溫 − 外氣濕球）',
     label_en: 'Cooling tower approach (leaving water − ambient WB)',
-    ref: '使用者指定設計值（2026-11-16）：對外氣 approach 5 °C'
+    ref: '使用者指定設計值（2026-11-16）：對外氣 approach 5 °C',
+    ref_en: "User-specified design value (2026-11-16): approach to ambient 5 °C"
   },
   ct_cycles: {
     val: 5, unit: '-',
@@ -75,7 +76,8 @@ const ASSUMPTIONS = {
     val: 0.0, unit: '%/°C',
     label: 'CDU 容量隨一次側供水溫每升高 1°C 的線性降額率（預設 0 = 以型錄標稱容量 100% 選型）',
     label_en: 'CDU linear derating rate per 1°C rise in primary supply temperature (default 0 = size at 100% nominal capacity)',
-    ref: 'R8：CDU 容量取決於 approach（TCS 供水 − FWS 供水）與流量，非 FWS 絕對溫度；型錄標稱容量已對應設計 approach，故預設不降額。需要時可於專案假設覆寫（舊值 2.0）'
+    ref: 'R8：CDU 容量取決於 approach（TCS 供水 − FWS 供水）與流量，非 FWS 絕對溫度；型錄標稱容量已對應設計 approach，故預設不降額。需要時可於專案假設覆寫（舊值 2.0）',
+    ref_en: "R8: CDU capacity depends on approach (TCS supply − FWS supply) and flow, not on absolute FWS temperature; catalog ratings already match the design approach, so no derate by default. Can be overridden per project (previous value 2.0)"
   },
   cdu_nominal_fws_design_c: {
     val: 30.0, unit: '°C',
@@ -93,7 +95,8 @@ const ASSUMPTIONS = {
     val: 25.6, unit: '°C',
     label: '冷卻水塔型錄額定容量對應的濕球溫（78°F）；已核對型號改用本機額定濕球',
     label_en: 'Cooling tower catalogue rating wet bulb (78°F); verified models use their own rated WB',
-    ref: '⚠ 待確認：冷卻水塔型錄常見額定點 95/85/78°F（原寫 CTI ATC-105，該標準是驗收測試規範；性能認證為 CTI STD-201）'
+    ref: '⚠ 待確認：冷卻水塔型錄常見額定點 95/85/78°F（原寫 CTI ATC-105，該標準是驗收測試規範；性能認證為 CTI STD-201）',
+    ref_en: "⚠ To be confirmed: common cooling tower catalog rating point 95/85/78°F (previously cited CTI ATC-105, which is an acceptance test code; performance certification is CTI STD-201)"
   },
   // V11 Phase 3：已核對型號（型錄選型報告，各有額定工況）與專案設計工況的比對容許差。
   //   超出者不參與自動選型，選單標「工況不符」，仍可手動選。屬工程判斷值，非標準條文。
@@ -101,50 +104,58 @@ const ASSUMPTIONS = {
     val: 3.0, unit: 'K',
     label: '已核對型號額定水溫與專案設計水溫的容許差（出水溫／冰水供水溫）',
     label_en: 'Allowed difference between a verified model\'s rated water temperature and the design value',
-    ref: '⚠ 工程判斷值（AI 擬定、使用者授權，2026-11-12）：型錄容量隨水溫變化，差距超過約 3 K 時額定容量不宜直接套用'
+    ref: '⚠ 工程判斷值（AI 擬定、使用者授權，2026-11-12）：型錄容量隨水溫變化，差距超過約 3 K 時額定容量不宜直接套用',
+    ref_en: "⚠ Engineering judgement (drafted by AI, authorised by user, 2026-11-12): catalog capacity varies with water temperature; beyond about 3 K the rated capacity should not be applied directly"
   },
   verified_rating_ambient_tol_k: {
     val: 2.0, unit: 'K',
     label: '已核對型號額定外氣（DB/WB）可低於案場設計外氣的容許差',
     label_en: 'Allowed amount a verified model\'s rated ambient (DB/WB) may be below the site design value',
-    ref: '⚠ 工程判斷值（AI 擬定、使用者授權，2026-11-12）：額定外氣低於設計外氣時，設計日實際容量低於型錄值'
+    ref: '⚠ 工程判斷值（AI 擬定、使用者授權，2026-11-12）：額定外氣低於設計外氣時，設計日實際容量低於型錄值',
+    ref_en: "⚠ Engineering judgement (drafted by AI, authorised by user, 2026-11-12): when the rated ambient is below the design ambient, actual design-day capacity is lower than catalog"
   },
   // V12 E1／E2：流體性質與管徑準則
   water_cp_kj_kgk: {
     val: 4.186, unit: 'kJ/(kg·K)',
     label: '水的比熱（泵流量計算）',
     label_en: 'Specific heat of water (pump flow)',
-    ref: '使用者工程基準 domain-standards.md：水 cp ≈ 4.18 kJ/kg·K（約 20 °C），冰水溫度區間誤差 < 0.5%'
+    ref: '使用者工程基準 domain-standards.md：水 cp ≈ 4.18 kJ/kg·K（約 20 °C），冰水溫度區間誤差 < 0.5%',
+    ref_en: "Project engineering basis: water cp ≈ 4.18 kJ/kg·K (about 20 °C); error < 0.5% in the chilled water range"
   },
   water_density_kg_m3: {
     val: 998, unit: 'kg/m³',
     label: '水的密度（質量流量換算體積流量）',
     label_en: 'Density of water (mass to volume flow)',
-    ref: '使用者工程基準 domain-standards.md：水 ρ ≈ 998 kg/m³（約 20 °C）'
+    ref: '使用者工程基準 domain-standards.md：水 ρ ≈ 998 kg/m³（約 20 °C）',
+    ref_en: "Project engineering basis: water ρ ≈ 998 kg/m³ (about 20 °C)"
   },
   water_kin_viscosity_m2s: {
     val: 1.0e-6, unit: 'm²/s',
     label: '水的運動黏度（管路摩擦損失，取 20 °C 值偏保守）',
     label_en: 'Kinematic viscosity of water (pipe friction; 20 °C value, conservative)',
-    ref: '水在 20 °C 的物性值約 1.0×10⁻⁶ m²/s；溫水黏度較低，摩擦損失會略小'
+    ref: '水在 20 °C 的物性值約 1.0×10⁻⁶ m²/s；溫水黏度較低，摩擦損失會略小',
+    ref_en: "Water at 20 °C is about 1.0×10⁻⁶ m²/s; warmer water is less viscous, so friction loss is slightly lower"
   },
   pipe_friction_max_pa_m: {
     val: 400, unit: 'Pa/m',
     label: '主管選徑的摩擦損失上限（Darcy-Weisbach，摩擦係數用 Swamee-Jain）',
     label_en: 'Maximum pipe friction loss for main sizing (Darcy-Weisbach, Swamee-Jain friction factor)',
-    ref: 'ASHRAE Handbook—Fundamentals 管路設計章節：一般取 100–400 Pa/m（使用者工程基準 domain-standards.md；使用者 2026-11-16 指定採 ASHRAE）'
+    ref: 'ASHRAE Handbook—Fundamentals 管路設計章節：一般取 100–400 Pa/m（使用者工程基準 domain-standards.md；使用者 2026-11-16 指定採 ASHRAE）',
+    ref_en: "ASHRAE Handbook—Fundamentals, pipe design chapter: typically 100–400 Pa/m (ASHRAE basis specified by user, 2026-11-16)"
   },
   pipe_velocity_max_mps: {
     val: 3.0, unit: 'm/s',
     label: '主管選徑的流速上限（與摩擦損失上限同時檢核；大管徑在 400 Pa/m 時流速可達 4–5 m/s）',
     label_en: 'Maximum main pipe velocity (checked together with the friction limit; large pipes reach 4–5 m/s at 400 Pa/m)',
-    ref: '⚠ 待確認：常見冰水主管設計上限（沖蝕／噪音考量）；ASHRAE Handbook—Fundamentals 依年運轉時數的沖蝕流速表未取得原文核對'
+    ref: '⚠ 待確認：常見冰水主管設計上限（沖蝕／噪音考量）；ASHRAE Handbook—Fundamentals 依年運轉時數的沖蝕流速表未取得原文核對',
+    ref_en: "⚠ To be confirmed: common design limit for chilled water mains (erosion / noise); the ASHRAE Handbook—Fundamentals erosion velocity table by annual operating hours has not been checked against the original"
   },
   pipe_roughness_mm: {
     val: 0.046, unit: 'mm',
     label: '管壁絕對粗糙度（商用鋼管）',
     label_en: 'Pipe absolute roughness (commercial steel)',
-    ref: '⚠ 待確認：商用鋼管常用值（Moody 圖），應依案場管材規範'
+    ref: '⚠ 待確認：商用鋼管常用值（Moody 圖），應依案場管材規範',
+    ref_en: "⚠ To be confirmed: common value for commercial steel pipe (Moody chart); follow the project pipe specification"
   },
   design_wb_fallback_c: {
     val: 28.0, unit: '°C',
@@ -276,7 +287,8 @@ const ASSUMPTIONS = {
     val: 12.0, unit: 'K',
     label: '水冷冰機冷凝溫度 = 冷卻水進水溫 + 此值（冷卻水溫升 10 K + 冷凝器 approach 2 K）',
     label_en: 'Water-cooled chiller condensing temp = entering CW temp + this offset (10 K rise + 2 K approach)',
-    ref: '冷卻水溫差依 cw_loop_delta_t_c（使用者指定 10 °C）；冷凝器 approach ≈ 2 K（原 AHRI 30→35°C 時為 5+2 = 7）'
+    ref: '冷卻水溫差依 cw_loop_delta_t_c（使用者指定 10 °C）；冷凝器 approach ≈ 2 K（原 AHRI 30→35°C 時為 5+2 = 7）',
+    ref_en: "Condenser water ΔT follows cw_loop_delta_t_c (user-specified 10 °C); condenser approach ≈ 2 K (5+2 = 7 at the original AHRI 30→35°C)"
   },
   chiller_cond_offset_air_k: {
     val: 15.0, unit: 'K',
@@ -300,13 +312,15 @@ const ASSUMPTIONS = {
     val: 0.40, unit: 'ratio',
     label: '氣冷冰機 Carnot 揚程修正阻尼係數（扣除佔總功耗 ~25% 之冷凝風扇與固定損耗）',
     label_en: 'Air-cooled chiller Carnot lift correction damping factor',
-    ref: 'AHRI 550/590 氣冷冰機 EER 對外氣溫度敏感度 ~1.8%/°C'
+    ref: 'AHRI 550/590 氣冷冰機 EER 對外氣溫度敏感度 ~1.8%/°C',
+    ref_en: "AHRI 550/590 air-cooled chiller EER sensitivity to ambient temperature ~1.8%/°C"
   },
   chiller_carnot_damp_water: {
     val: 0.65, unit: 'ratio',
     label: '水冷冰機 Carnot 揚程修正阻尼係數（反映壓縮機壓比極限與馬達/變頻固定損耗）',
     label_en: 'Water-cooled chiller Carnot lift correction damping factor',
-    ref: 'AHRI 550/590 水冷冰機 EIR-FT 敏感度'
+    ref: 'AHRI 550/590 水冷冰機 EIR-FT 敏感度',
+    ref_en: "AHRI 550/590 water-cooled chiller EIR-FT sensitivity"
   },
   chiller_evap_temp_cap_c: {
     val: 20.0, unit: '°C',
@@ -330,7 +344,8 @@ const ASSUMPTIONS = {
     val: 10.5, unit: '-',
     label: '冰水主機實務運轉 COP 上限（含變頻、油泵與控制輔助損耗）',
     label_en: 'Practical chiller operating COP ceiling (incl. VFD, oil pump & controls)',
-    ref: 'AHRI 550/590 高溫磁浮冰機實務上限；防止低揚程部分負載外推產生不合理 COP（V13.1 取代硬編碼 COP_MAX=20）'
+    ref: 'AHRI 550/590 高溫磁浮冰機實務上限；防止低揚程部分負載外推產生不合理 COP（V13.1 取代硬編碼 COP_MAX=20）',
+    ref_en: "AHRI 550/590 practical upper limit for high-temperature magnetic-bearing chillers; prevents unrealistic COP from low-lift part-load extrapolation (V13.1, replaces hard-coded COP_MAX=20)"
   },
   // Note [R7-0c]: engines_chiller.js fixed 分支在 CHWS 超出曲線範圍（水冷 preset 上限 14 °C，Trim 冰機實際 30 °C）時直接截斷、沒有 Carnot 外推修正，偏保守。
 
@@ -391,43 +406,50 @@ const ASSUMPTIONS = {
     val: 41.0, unit: '°C',
     label: '預設晶片側（TCS）供水溫度',
     label_en: 'Default chip-side (TCS) supply temperature',
-    ref: '使用者指定一般設計值（2026-12-24）；搭配 CDU approach 4 °C → FWS 37/47 °C、外氣門檻 DB ≤ 30.0 °C'
+    ref: '使用者指定一般設計值（2026-12-24）；搭配 CDU approach 4 °C → FWS 37/47 °C、外氣門檻 DB ≤ 30.0 °C',
+    ref_en: "User-specified design value (2026-12-24); with CDU approach 4 °C → FWS 37/47 °C, free-cooling threshold DB ≤ 30.0 °C"
   },
   design_tcs_return_c: {
     val: 51.0, unit: '°C',
     label: '預設晶片側（TCS）回水溫度',
     label_en: 'Default chip-side (TCS) return temperature',
-    ref: '使用者指定一般設計值（2026-12-24）'
+    ref: '使用者指定一般設計值（2026-12-24）',
+    ref_en: "User-specified design value (2026-12-24)"
   },
   design_cdu_approach_c: {
     val: 4.0, unit: '°C',
     label: '預設 CDU 熱交換 approach（FWS 供水 = 晶片供水 − approach）',
     label_en: 'Default CDU heat-exchanger approach (FWS supply = chip supply − approach)',
-    ref: '使用者指定一般設計值（2026-11-10）'
+    ref: '使用者指定一般設計值（2026-11-10）',
+    ref_en: "User-specified design value (2026-11-10)"
   },
   design_rej_approach_c: {
     val: 5.0, unit: '°C',
     label: '預設排熱設備 approach（乾冷器／水塔）',
     label_en: 'Default heat-rejection approach (dry cooler / tower)',
-    ref: '使用者指定一般設計值（2026-11-10）'
+    ref: '使用者指定一般設計值（2026-11-10）',
+    ref_en: "User-specified design value (2026-11-10)"
   },
   design_phe_approach_c: {
     val: 2.0, unit: '°C',
     label: '預設板式熱交換器 approach（有 PHE 的架構）',
     label_en: 'Default plate heat exchanger approach (architectures with PHE)',
-    ref: '使用者指定一般設計值（2026-11-10）'
+    ref: '使用者指定一般設計值（2026-11-10）',
+    ref_en: "User-specified design value (2026-11-10)"
   },
   design_chw_supply_c: {
     val: 20.0, unit: '°C',
     label: '預設氣冷側冰水供水溫度',
     label_en: 'Default air-side chilled water supply temperature',
-    ref: '使用者指定一般設計值（2026-12-24）'
+    ref: '使用者指定一般設計值（2026-12-24）',
+    ref_en: "User-specified design value (2026-12-24)"
   },
   design_chw_return_c: {
     val: 30.0, unit: '°C',
     label: '預設氣冷側冰水回水溫度',
     label_en: 'Default air-side chilled water return temperature',
-    ref: '使用者指定一般設計值（2026-12-24）'
+    ref: '使用者指定一般設計值（2026-12-24）',
+    ref_en: "User-specified design value (2026-12-24)"
   },
 
   // ── [Round 6] 全廠電力損耗 (P0-E1) ───────────────────────────────────────
@@ -444,31 +466,36 @@ const ASSUMPTIONS = {
     val: 4.76, unit: 'ratio',
     label: '蒸發式水塔 100% 轉速時，空氣側與水側的等效熱容量比（焓差法）',
     label_en: 'Evaporative tower air/water equivalent capacity ratio at 100% fan speed (enthalpy basis)',
-    ref: '由 BAC FXV3-1426-28D-40 原廠部分負載表 15 點擬合（50→32 °C，WB 18.2–27.3 °C），轉速均方根誤差 0.4 個百分點；⚠ 其他塔型沿用'
+    ref: '由 BAC FXV3-1426-28D-40 原廠部分負載表 15 點擬合（50→32 °C，WB 18.2–27.3 °C），轉速均方根誤差 0.4 個百分點；⚠ 其他塔型沿用',
+    ref_en: "Fitted to 15 points of the BAC FXV3-1426-28D-40 factory part-load table (50→32 °C, WB 18.2–27.3 °C), RMS fan speed error 0.4 percentage points; ⚠ also applied to other tower types"
   },
   evap_tower_ua_speed_exp: {
     val: 0.35, unit: '-',
     label: '蒸發式水塔熱傳能力 UA 隨風扇轉速變化的指數',
     label_en: 'Evaporative tower UA exponent versus fan speed',
-    ref: '同上，BAC FXV3-1426-28D-40 原廠部分負載表擬合'
+    ref: '同上，BAC FXV3-1426-28D-40 原廠部分負載表擬合',
+    ref_en: "Same fit: BAC FXV3-1426-28D-40 factory part-load table"
   },
   evap_tower_fan_min_speed: {
     val: 0.33, unit: 'ratio',
     label: '蒸發式水塔風扇最低變頻轉速',
     label_en: 'Evaporative tower fan minimum VFD speed',
-    ref: 'BAC FXV3-1426-28D-40 原廠部分負載表最低運轉點 33%'
+    ref: 'BAC FXV3-1426-28D-40 原廠部分負載表最低運轉點 33%',
+    ref_en: "Lowest operating point in the BAC FXV3-1426-28D-40 factory part-load table: 33%"
   },
   dry_cooler_ua_speed_exp: {
     val: 0.50, unit: '-',
     label: '乾冷器／絕熱塔盤管熱傳能力 UA 隨風扇轉速變化的指數',
     label_en: 'Dry / adiabatic cooler UA exponent versus fan speed',
-    ref: '⚠ 推測：空氣側 h ∝ v^0.65，扣除管內側熱阻後整體約 0.5；無原廠部分負載表，取得後應校正'
+    ref: '⚠ 推測：空氣側 h ∝ v^0.65，扣除管內側熱阻後整體約 0.5；無原廠部分負載表，取得後應校正',
+    ref_en: "⚠ Assumed: air-side h ∝ v^0.65, about 0.5 overall after tube-side resistance; no factory part-load table, calibrate when available"
   },
   heat_rej_fan_min_speed: {
     val: 0.55, unit: 'ratio',
     label: '乾冷器／絕熱塔風扇最低變頻轉速',
     label_en: 'Dry / adiabatic cooler fan minimum VFD speed',
-    ref: '⚠ 維持 V13.1 設定值；無原廠部分負載表佐證，取得後應校正'
+    ref: '⚠ 維持 V13.1 設定值；無原廠部分負載表佐證，取得後應校正',
+    ref_en: "⚠ Kept from V13.1; no factory part-load table to support it, calibrate when available"
   },
   // ── [Round 6] 終端設備運轉中最低轉速 (P0-T1) ────────────────────────────
   cdu_pump_min_speed_active: {
@@ -508,25 +535,29 @@ const ASSUMPTIONS = {
     val: 16.0, unit: 'm',
     label: '排熱側循環泵揚程：PHE 二次側壓降 + 室外排熱設備（乾冷器 / 絕熱塔 / 閉式塔）盤管 + 室外管路',
     label_en: 'Heat rejection loop pump head: PHE secondary side + outdoor heat rejection coil + outdoor piping',
-    ref: 'Alfa Laval / SWEP Brazed & Gasketed PHE Hydraulic Drop (50-70 kPa) + Secondary Loop Piping (90-100 kPa)；R8 起為獨立泵組，不再疊加於 FWS 泵'
+    ref: 'Alfa Laval / SWEP Brazed & Gasketed PHE Hydraulic Drop (50-70 kPa) + Secondary Loop Piping (90-100 kPa)；R8 起為獨立泵組，不再疊加於 FWS 泵',
+    ref_en: "Alfa Laval / SWEP Brazed & Gasketed PHE Hydraulic Drop (50-70 kPa) + Secondary Loop Piping (90-100 kPa); separate pump set since R8, no longer added to the FWS pump"
   },
   phe_primary_side_drop_m: {
     val: 6.0, unit: 'm',
     label: '板式熱交換器 (PHE) 一次側（FWS 側）壓降，計入 FWS 循環泵揚程',
     label_en: 'Plate heat exchanger (PHE) primary (FWS) side pressure drop, added to the FWS pump head',
-    ref: 'PHE 設計壓降典型 50–70 kPa（約 5–7 m）'
+    ref: 'PHE 設計壓降典型 50–70 kPa（約 5–7 m）',
+    ref_en: "Typical PHE design pressure drop 50–70 kPa (about 5–7 m)"
   },
   chw_primary_pump_head_m: {
     val: 15.0, unit: 'm',
     label: '一次冰水泵揚程（冰機蒸發器 + 一次側集管 / 旁通管），一次＋二次泵配置使用；VPF 時疊加於主泵',
     label_en: 'Primary CHW pump head (chiller evaporator + primary header / decoupler); added to the main pump under VPF',
-    ref: '冰機蒸發器壓降 50–80 kPa + 機房集管與閥件'
+    ref: '冰機蒸發器壓降 50–80 kPa + 機房集管與閥件',
+    ref_en: "Chiller evaporator pressure drop 50–80 kPa + plant headers and valves"
   },
   trim_chw_pump_head_m: {
     val: 15.0, unit: 'm',
     label: 'Trim 冰機冰水泵揚程（蒸發器 + 二次板換 + 機房管路）',
     label_en: 'Trim chiller CHW pump head (evaporator + secondary HX + plant piping)',
-    ref: '冰機蒸發器 50–80 kPa + 板換 50–70 kPa'
+    ref: '冰機蒸發器 50–80 kPa + 板換 50–70 kPa',
+    ref_en: "Chiller evaporator 50–80 kPa + plate heat exchanger 50–70 kPa"
   },
   cw_pump_head_default_m: {
     val: 22.0, unit: 'm',
@@ -538,7 +569,8 @@ const ASSUMPTIONS = {
     val: 10.0, unit: '°C',
     label: '水冷式冰機冷卻水迴路設計溫差（泵流量與逐時計算共用；原本兩處分別用 5 與 5.5）',
     label_en: 'Water-cooled chiller condenser water loop design ΔT (shared by pump sizing and hourly model)',
-    ref: '使用者指定設計值（2026-11-16）：一次側溫差 10 °C'
+    ref: '使用者指定設計值（2026-11-16）：一次側溫差 10 °C',
+    ref_en: "User-specified design value (2026-11-16): primary-side ΔT 10 °C"
   },
   closed_tower_spray_pump_kw_per_kw: {
     val: 0.0055, unit: 'kW/kW_th',
@@ -555,8 +587,8 @@ const ASSUMPTIONS = {
 };
 
 // V12 U9：程式版本（畫面標題與計算書封面共用）
-if (typeof window !== 'undefined') window.APP_VERSION = 'V13.2';
-if (typeof global !== 'undefined') global.APP_VERSION = 'V13.2';
+if (typeof window !== 'undefined') window.APP_VERSION = 'V13.3';
+if (typeof global !== 'undefined') global.APP_VERSION = 'V13.3';
 
 function A(key, state) {
   if (!ASSUMPTIONS[key]) throw new Error('Unknown assumption: ' + key);

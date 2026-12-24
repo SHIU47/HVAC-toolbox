@@ -194,7 +194,7 @@
                 warnings.push(t('sizing.warnRdhxCondensation', { sup: chwSup.toFixed(1), limit: minChws.toFixed(1), dp: dp.toFixed(1), source }, `RDHX 供水 ${chwSup.toFixed(1)}°C 低於結露保護溫度 ${minChws.toFixed(1)}°C（機房露點 ${dp.toFixed(1)}°C，${source}），有結露風險`));
             }
 
-            return {
+            const model = {
                 title: t('topo.rdhxTopo', null, 'RDHX 背板水冷散熱拓樸'),
                 referenceLabel: null,
                 banners: [
@@ -282,6 +282,8 @@
                 warnings,
                 op
             };
+            // V13.3：與氣冷冰機一致，機型沒有自然冷卻盤管時不畫盤管與三段模式
+            return (op?.hasFcCoil === false) ? root.CoolingArchHelpers.topologyWithoutFcCoil(model, 'rdhx', h_mech, chwSup, chwRet) : model;
         },
 
         simulateHour(ctx) {

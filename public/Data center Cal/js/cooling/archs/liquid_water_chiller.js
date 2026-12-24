@@ -79,7 +79,7 @@
                 derate: (curItem, ctx) => {
                     if (typeof root.ChillerEngine === 'undefined') return 1.0;
                     const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
-                    const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+                    const towerApp = root.CoolingArchHelpers.condenserApproachC(ctx.sys, 'liquid');
                     const T_cewt = Math.max(minCewt, ctx.designCond.designWb + towerApp);
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
@@ -152,7 +152,7 @@
             const pheApp = hasPhe ? (sys?.pheApproachC ?? 2.0) : 0.0;
             const tChws = tSup - pheApp;
             const tChwr = tRet - pheApp;
-            const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+            const towerApp = root.CoolingArchHelpers.condenserApproachC(sys, 'liquid');
             const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
             const tCewt = Math.max(minCewt, wb_c + towerApp);
             const condIn = Number(tCewt.toFixed(1));
@@ -460,7 +460,7 @@
                 );
             }
 
-            const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+            const towerApp = root.CoolingArchHelpers.condenserApproachC(sys, 'liquid');
             const d5CanFreeCool = ((design?.designWb ?? 28) + towerApp + (hasPhe ? (sys?.pheApproachC ?? 2.0) : 0)) < (op?.temps?.fwsSup ?? 40.0);
             const warnings = [];
             if (d5CanFreeCool) {

@@ -78,9 +78,7 @@
             const plants = (state.coolingPlants || []).filter(p => p.loop === loop && (p.memberIds || []).length > 0);
             plants.forEach(p => {
                 if (p.system) {
-                    p.system.architecture = archId;
-                    p.system.sizing = [];
-                    delete p.system.sizingArch;
+                    window.CoolingArchHelpers.switchArch(p.system, archId, loop);
                 }
             });
             const units = S._allCoolingUnits ? S._allCoolingUnits() : [];
@@ -89,9 +87,7 @@
                 const sys = u.plantDesign && u.plantDesign[sysKey];
                 if (!sys) return;
                 if (!sys.plantId) {
-                    sys.architecture = archId;
-                    sys.sizing = [];
-                    delete sys.sizingArch;
+                    window.CoolingArchHelpers.switchArch(sys, archId, loop);
                 }
             });
             S.syncAllUnitsFromPlants();
@@ -2043,9 +2039,7 @@ ${inputsHtml}
         updatePlantArch(plantId, arch) {
             const plant = window.AppStore.getCoolingPlant(plantId);
             if (plant && plant.system) {
-                plant.system.architecture = arch;
-                plant.system.sizing = [];
-                delete plant.system.sizingArch;
+                window.CoolingArchHelpers.switchArch(plant.system, arch, plant.loop);
                 window.AppStore.syncAllUnitsFromPlants();
                 window.AppStore.notify();
             }
@@ -2137,13 +2131,10 @@ ${inputsHtml}
             const target = this.getTargetObj(targetId);
             if (target) {
                 if (target.system) {
-                    target.system.architecture = arch;
-                    target.system.sizing = [];
-                    delete target.system.sizingArch;
+                    window.CoolingArchHelpers.switchArch(target.system, arch, 'liquid');
                     window.AppStore.syncAllUnitsFromPlants();
                 } else if (target.plantDesign?.cduSystem) {
-                    target.plantDesign.cduSystem.architecture = arch;
-                    target.plantDesign.cduSystem.sizing = [];
+                    window.CoolingArchHelpers.switchArch(target.plantDesign.cduSystem, arch, 'liquid');
                 }
                 window.AppStore.notify();
             }

@@ -61,7 +61,7 @@
                 derate: (curItem, ctx) => {
                     if (typeof root.ChillerEngine === 'undefined') return 1.0;
                     const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
-                    const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+                    const towerApp = root.CoolingArchHelpers.condenserApproachC(ctx.sys, 'air');
                     const T_cewt = Math.max(minCewt, ctx.designCond.designWb + towerApp);
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
@@ -141,7 +141,7 @@
             const chwSupplyC = sys?.chwSupplyC ?? 12.0;
             const chwReturnC = sys?.chwReturnC ?? 18.0;
             const hxApproach = sys?.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);   // V12 E8：原 hx_approach_c 1.5，合併為一般設計 PHE approach
-            const towerApproach = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+            const towerApproach = root.CoolingArchHelpers.condenserApproachC(sys, 'air');
             const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
             const tAvail = Number((wb_c + towerApproach + hxApproach).toFixed(1));
             const tCewt = Number(Math.max(minCewt, wb_c + towerApproach).toFixed(1));
@@ -201,7 +201,7 @@
             const chwRet = op?.temps?.chwRet ?? sys?.chwReturnC ?? 18.0;
             const chwPre = op?.temps?.chwPre ?? chwSup;
             const designWb = design?.designWb ?? 28.0;
-            const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+            const towerApp = root.CoolingArchHelpers.condenserApproachC(sys, 'air');
             const hxApp = sys?.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);
             const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
             const tCw = op?.temps?.condIn ?? Number(Math.max(minCewt, designWb + towerApp).toFixed(1));

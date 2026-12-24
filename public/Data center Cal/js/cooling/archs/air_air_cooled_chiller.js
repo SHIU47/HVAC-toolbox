@@ -248,23 +248,7 @@
             };
 
             // R6 P0-C1: 純氣冷機型無自然冷卻盤管 → 單一全機械模式、移除 fc_coil 節點
-            if (op?.hasFcCoil === false) {
-                model.banners = [{
-                    id: 'mode3',
-                    title: t('topo.airChillerAllYearMech', null, '全年機械製冷'),
-                    label: t('topo.airChillerNoFcCoil', null, `全年機械製冷（機型無自然冷卻盤管）${h_mech ? ` — 全年 ${h_mech}` : ''}`),
-                    sub: t('topo.noFcCoilAllYearMech', { hours: h_mech || '8760 h' }, `機型無水側自然冷卻盤管 ｜ 全年 ${h_mech || '8760 h'} ｜ 氣冷壓縮製冷`),
-                    detail: t('topo.noFcCoilAllYearMech', { hours: h_mech || '8760 h' }, `機型無水側自然冷卻盤管 ｜ 全年 ${h_mech || '8760 h'} ｜ 氣冷壓縮製冷`),
-                    tone: 'indigo'
-                }];
-                model.nodes = model.nodes.filter(n => n.id !== 'fc_coil');
-                const rej = model.nodes.find(n => n.id === 'heat_rejection');
-                if (rej) rej.lines = rej.lines.filter(l => !l.includes('自然冷卻盤管') && !l.includes('FC coil'));
-                model.pipes = [
-                    { from: 'crah', to: 'evaporator', label: `${chwRet}°C`, tone: 'hot' },
-                    { from: 'evaporator', to: 'crah', label: `${chwSup}°C`, tone: 'cold' }
-                ];
-            }
+            if (op?.hasFcCoil === false) root.CoolingArchHelpers.topologyWithoutFcCoil(model, 'crah', h_mech, chwSup, chwRet);
             return model;
         },
 

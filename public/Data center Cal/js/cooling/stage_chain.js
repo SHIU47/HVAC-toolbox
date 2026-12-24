@@ -196,7 +196,7 @@
                         t_cewt_c = op?.tCewt ?? (w.db + 5.0);
                         fallbackCop = mechanical.fallbackCop ?? ctx.trimCop ?? ctx.fallbackCop ?? 6.2;
                     } else {
-                        const towerApproach = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+                        const towerApproach = approach;   // V13.3：與自然冷卻同一座水塔、同一個 approach（原本固定讀假設值）
                         const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
                         t_chws_c = op?.temps?.chwSup ?? t_supply_c;
                         t_cewt_c = op?.temps?.condIn ?? Math.max(minCewt, w.wb + towerApproach);
@@ -221,14 +221,16 @@
                 if (chRes.deficitKw) deficitKw += chRes.deficitKw;
             }
 
-            // R6 P0-F1: 串聯冰機的冷凝熱與預冷熱同排至外部排熱設備 → Q_reject = Q_kw + 壓縮機功
+            // R6 P0-F1: 串聯冰機的冷凝熱與預冷熱同排至外部排熱設備 → Q_reject = 實際移除熱 + 壓縮機功
+            // V13.3：冰機容量不足時，沒帶走的熱不會到排熱設備（原本仍用全部負載，耗水與風扇高估）
+            const rejectKw = Q_fc + (chRes ? chRes.Q_removed_kw : 0) + compressorKw;
             if (economizer.type === 'evap_tower' && mechanical.condenserSink === 'evap_tower') {
                 // 冷卻塔同時擔任 WSE 與冰機冷凝排熱：自然冷卻時依冰水出水溫基準調速，機械模式依冷凝設計濕球調速
                 const towerCtx = { ...stageCtx, devices: ctx.equip?.[economizer.equipKey] || ctx.equip?.cooling_tower || [] };
                 if (!isFullFc) towerCtx.isCondenserRejection = true;
-                fanKw = ecoStage.rejectionCost(towerCtx, Q_kw + compressorKw, isFullFc).fanKw;
+                fanKw = ecoStage.rejectionCost(towerCtx, rejectKw, isFullFc).fanKw;
             } else if (economizer.type !== 'fc_coil') {
-                const ecoCost = ecoStage.rejectionCost(stageCtx, Q_kw + compressorKw, isFullFc);
+                const ecoCost = ecoStage.rejectionCost(stageCtx, rejectKw, isFullFc);
                 fanKw = ecoCost.fanKw;
                 waterM3 = ecoCost.waterM3 || 0;
             }
@@ -237,8 +239,7 @@
             if (economizer.type === 'evap_tower' && mechanical.condenserSink === 'evap_tower') {
                 const evapFactor = ctx.evapFactor ?? ((typeof root.A === 'function') ? root.A('ct_evap_m3h_per_kw') : 0.00124);
                 const cycles = ctx.cycles ?? (sys.cyclesOfConcentration || ((typeof A === 'function') ? A('ct_cycles') : 5));
-                const fwHeatRejKw = Q_kw + compressorKw;
-                const evap = fwHeatRejKw * evapFactor;
+                const evap = rejectKw * evapFactor;
                 const bd = evap / Math.max(1, cycles - 1);
                 waterM3 = evap + bd;
             }

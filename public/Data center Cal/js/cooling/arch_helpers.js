@@ -94,8 +94,72 @@
         const model = item?.selectedModel ?? equip?.air_cooled_chiller?.[0]?.model;
         if (!model) return false;
         const find = (list) => (list || []).find(c => c.model === model);
-        const flag = find(item?.catalog)?.has_fc_coil ?? find(root.CatalogManager?.catalogs?.chiller_air)?.has_fc_coil;
+        // V13.3：相容抽取欄位 has_free_cooling_coil（舊專案內嵌型錄與未重跑匯入的資料）
+        const own = find(item?.catalog), live = find(root.CatalogManager?.catalogs?.chiller_air);
+        const flag = own?.has_fc_coil ?? own?.has_free_cooling_coil ?? live?.has_fc_coil ?? live?.has_free_cooling_coil;
         return (typeof flag === 'boolean') ? flag : /XCAF/i.test(model);
+    }
+
+    /**
+     * V13.3：冰機冷凝側冷卻水塔 approach。有水側自然冷卻時同一座水塔兼做兩用，使用者設定的 ctApproachC 兩邊都要生效；
+     * 液冷冰水主機未啟用 WSE 時畫面沒有這個欄位（ctApproachC 可能是切換架構前的殘留），用假設值。
+     */
+    function condenserApproachC(sys, loop) {
+        const def = (typeof root.A === 'function') ? root.A('tower_approach_c') : 5.0;
+        const v = Number(sys?.ctApproachC);
+        const useSys = (loop === 'air' || sys?.enableWse === true) && sys?.ctApproachC != null && Number.isFinite(v);
+        return useSys ? v : def;
+    }
+
+    /**
+     * V13.3：Trim 尖峰選型的外氣條件。絕熱塔有效進風溫度由濕球主導，濕球取全年最高（原本只用 0.4% 設計濕球，尖峰小時會缺容量）。
+     * 乾球極值與濕球極值不一定同時發生，合併使用偏保守。
+     */
+    function trimPeakWeather(dc) {
+        const db = dc?.peakDb?.value ?? dc?.maxDb ?? ((dc?.designDb ?? 34.0) + 3.0);
+        const wb = Math.max(dc?.designWb ?? 28.0, Number.isFinite(dc?.maxWb) ? dc.maxWb : -Infinity);
+        return { db, wb: Math.min(wb, db) };
+    }
+
+    /** V13.3：型號是否屬於乾冷器型錄（以乾球額定，不適用水塔的濕球降額） */
+    function isDryCoolerModel(item) {
+        return !!item?.model && (root.CatalogManager?.getCatalog('dry_cooler') || []).some(c => c.model === item.model);
+    }
+
+    /** V13.3：切換冷卻架構。清掉選型，並把 hasPhe 回到新架構預設（原本殘留 false，純乾冷器／絕熱塔會少算板熱溫差） */
+    function switchArch(sys, archId, loop) {
+        if (!sys) return;
+        const reg = root.CoolingArchRegistry;
+        const next = reg?.get(archId);
+        const changed = (reg?.get(sys.architecture)?.id ?? sys.architecture) !== (next?.id ?? archId);
+        sys.architecture = archId;
+        sys.sizing = [];
+        delete sys.sizingArch;
+        if (changed && loop === 'liquid') {
+            const def = (next?.params || []).find(p => p.key === 'hasPhe')?.default;
+            sys.hasPhe = (def !== undefined) ? !!def : !!(next?.flags?.isTrim || next?.flags?.requiresPhe);
+        }
+    }
+
+    /** V13.3：機型沒有自然冷卻盤管時，拓樸圖只留全年機械製冷（氣冷冰機與 RDHx 共用） */
+    function topologyWithoutFcCoil(model, terminalId, h_mech, chwSup, chwRet) {
+        const tt = (k, p, fb) => { const v = root.I18N ? root.I18N.t(k, p, fb) : fb; return v || fb; };
+        model.banners = [{
+            id: 'mode3',
+            title: tt('topo.airChillerAllYearMech', null, '全年機械製冷'),
+            label: tt('topo.airChillerNoFcCoil', null, `全年機械製冷（機型無自然冷卻盤管）${h_mech ? ` — 全年 ${h_mech}` : ''}`),
+            sub: tt('topo.noFcCoilAllYearMech', { hours: h_mech || '8760 h' }, `機型無水側自然冷卻盤管 ｜ 全年 ${h_mech || '8760 h'} ｜ 氣冷壓縮製冷`),
+            detail: tt('topo.noFcCoilAllYearMech', { hours: h_mech || '8760 h' }, `機型無水側自然冷卻盤管 ｜ 全年 ${h_mech || '8760 h'} ｜ 氣冷壓縮製冷`),
+            tone: 'indigo'
+        }];
+        const fcLines = [tt('topo.airChillerFcIntegrate', null, '氣冷壓縮製冷 + FC 盤管整合'), tt('topo.integratedFcCoil', null, '整合式冷媒/水側自然冷卻盤管')];
+        model.nodes = model.nodes.filter(n => n.id !== 'fc_coil');
+        model.nodes.forEach(n => { n.lines = (n.lines || []).filter(l => !fcLines.includes(l)); });
+        model.pipes = [
+            { from: terminalId, to: 'evaporator', label: `${chwRet}°C`, tone: 'hot' },
+            { from: 'evaporator', to: terminalId, label: `${chwSup}°C`, tone: 'cold' }
+        ];
+        return model;
     }
 
     /** V13: 判斷氣冷系統是否使用 RDHX 背板終端（相容舊 architecture:'rdhx' 與新 airTerminalType:'rdhx'） */
@@ -166,6 +230,11 @@
         chillerFallbackCop,
         archHasPhe,
         hasIntegratedFcCoil,
+        condenserApproachC,
+        trimPeakWeather,
+        isDryCoolerModel,
+        switchArch,
+        topologyWithoutFcCoil,
         isRdhxTerminal,
         rdhxTerminalEquipment,
         usesPrimarySecondary,

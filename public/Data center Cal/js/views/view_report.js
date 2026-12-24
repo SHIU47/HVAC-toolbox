@@ -530,7 +530,7 @@
             const aRows = Object.keys(AS).filter(k => !usedSet || usedSet.has(k)).map(k => {
                 const a = AS[k];
                 const val = (ov[k] !== undefined) ? ov[k] : a.val;
-                return { _cls: ov[k] !== undefined ? 'ng' : '', cells: [`<code>${esc(k)}</code>`, esc(isEn() && a.label_en ? a.label_en : a.label), esc(typeof val === 'object' ? JSON.stringify(val) : val) + (ov[k] !== undefined ? ' *' : ''), esc(a.unit || ''), esc(a.ref || '—')] };
+                return { _cls: ov[k] !== undefined ? 'ng' : '', cells: [`<code>${esc(k)}</code>`, esc(isEn() && a.label_en ? a.label_en : a.label), esc(typeof val === 'object' ? JSON.stringify(val) : val) + (ov[k] !== undefined ? ' *' : ''), esc(a.unit || ''), esc((isEn() && a.ref_en) || a.ref || '—')] };
             });
             const sA = this.sec('appA', L('附錄 A', 'Appendix A'), L('工程假設值總表', 'Engineering assumptions'), `
                 ${this.note(L('來源：js/assumptions.js。標 * 並著色者為本專案覆寫值。', 'Source: js/assumptions.js. Rows marked * are project overrides.'))}

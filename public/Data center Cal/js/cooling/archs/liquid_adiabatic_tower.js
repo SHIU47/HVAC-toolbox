@@ -110,6 +110,7 @@
                 },
                 derate: (curItem, ctx) => {
                     if (typeof root.CoolingTowerEngine === 'undefined') return 1.0;
+                    if (root.CoolingArchHelpers.isDryCoolerModel(curItem)) return 1.0;   // V13.3：乾冷器型錄以乾球額定，不套水塔濕球降額
                     const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw, rated_wb_c: curItem.wet_bulb_design_c };
                     return root.CoolingTowerEngine.deratedCapacityKW(spec, ctx.designCond.designWb)?.derate_factor ?? 1.0;
                 }

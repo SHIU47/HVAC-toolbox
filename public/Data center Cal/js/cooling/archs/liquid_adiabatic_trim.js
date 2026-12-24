@@ -87,6 +87,7 @@
                 },
                 derate: (curItem, ctx) => {
                     if (typeof root.CoolingTowerEngine === 'undefined') return 1.0;
+                    if (root.CoolingArchHelpers.isDryCoolerModel(curItem)) return 1.0;   // V13.3：乾冷器型錄以乾球額定，不套水塔濕球降額
                     const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw, rated_wb_c: curItem.wet_bulb_design_c };
                     return root.CoolingTowerEngine.deratedCapacityKW(spec, ctx.designCond.designWb)?.derate_factor ?? 1.0;
                 }
@@ -115,10 +116,9 @@
                     const designCond = (typeof ctx.helpers?.designConditions === 'function')
                         ? ctx.helpers.designConditions()
                         : (root.AppStore?.designConditions ? root.AppStore.designConditions() : { designDb: 34.0, designWb: 28.0, maxDb: 38.0 });
-                    const peakDb = designCond.peakDb?.value ?? designCond.maxDb ?? ((designCond.designDb ?? 34.0) + 3.0);
-                    const peakWb = designCond.designWb ?? 28.0;
+                    const peakW = root.CoolingArchHelpers.trimPeakWeather(designCond);
                     const arch = root.CoolingArchRegistry.get('adiabatic_trim');
-                    const opPeak = arch.operatingPoint(ctx.sys || {}, { db: peakDb, wb: peakWb });
+                    const opPeak = arch.operatingPoint(ctx.sys || {}, peakW);
                     const frac = opPeak.chiller_fraction ?? 0;
                     return ctx.reqKw > 0 ? Math.max(50, Math.round(ctx.reqKw * frac)) : 0;
                 },
@@ -126,10 +126,9 @@
                     const designCond = (typeof ctx.helpers?.designConditions === 'function')
                         ? ctx.helpers.designConditions()
                         : (root.AppStore?.designConditions ? root.AppStore.designConditions() : { designDb: 34.0, designWb: 28.0, maxDb: 38.0 });
-                    const peakDb = designCond.peakDb?.value ?? designCond.maxDb ?? ((designCond.designDb ?? 34.0) + 3.0);
-                    const peakWb = designCond.designWb ?? 28.0;
+                    const peakW = root.CoolingArchHelpers.trimPeakWeather(designCond);
                     const arch = root.CoolingArchRegistry.get('adiabatic_trim');
-                    const opPeak = arch.operatingPoint(ctx.sys || {}, { db: peakDb, wb: peakWb });
+                    const opPeak = arch.operatingPoint(ctx.sys || {}, peakW);
                     return {
                         peakRatio: opPeak.chiller_fraction ?? 0,
                         maxMechanicalKw: Math.round(ctx.reqKw)
@@ -141,10 +140,9 @@
                 },
                 derate: (curItem, ctx) => {
                     if (typeof root.ChillerEngine === 'undefined') return 1.0;
-                    const peakDb = ctx.designCond?.peakDb?.value ?? ctx.designCond?.maxDb ?? ((ctx.designCond?.designDb ?? 34.0) + 3.0);
-                    const peakWb = ctx.designCond?.designWb ?? 28.0;
+                    const peakW = root.CoolingArchHelpers.trimPeakWeather(ctx.designCond);
                     const arch = root.CoolingArchRegistry.get('adiabatic_trim');
-                    const opPeak = arch.operatingPoint(ctx.sys || {}, { db: peakDb, wb: peakWb });
+                    const opPeak = arch.operatingPoint(ctx.sys || {}, peakW);
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
                         chiller_type: 'water_cooled',
@@ -152,7 +150,7 @@
                         t_chws_design: curItem.t_chws_c,
                         category: curItem.category
                     };
-                    return root.ChillerEngine.deratedCapacityKW(spec, opPeak.tChws, opPeak.tCewt, peakDb)?.derate_factor ?? 1.0;
+                    return root.ChillerEngine.deratedCapacityKW(spec, opPeak.tChws, opPeak.tCewt, peakW.db)?.derate_factor ?? 1.0;
                 }
             },
             root.CoolingArchHelpers.pumpEquipment('rej_pump', 'Heat Rejection Loop Pump 排熱側循環泵', () => true),
@@ -243,8 +241,7 @@
         peakPoint(sys, design, equip) {
             const peakDb = design?.peakDb?.value ?? design?.maxDb ?? ((design?.designDb ?? 35.0) + 3.0);
             const peakBasis = design?.peakDb?.basis ?? t('schematic.peakBasisMaxDb', null, '年最高 DB');
-            const designWb = design?.designWb ?? 28.0;
-            const res = this.operatingPoint(sys, { db: peakDb, wb: designWb }, equip, { withChiller: true, design });
+            const res = this.operatingPoint(sys, root.CoolingArchHelpers.trimPeakWeather(design), equip, { withChiller: true, design });
             return { ...res, db: peakDb, basis: peakBasis };
         },
 
