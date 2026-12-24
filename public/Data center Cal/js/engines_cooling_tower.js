@@ -196,9 +196,10 @@ const HeatRejectionFanEngine = {
     return v;
   },
 
-  /** 蒸發式水塔。ref / op：{ tIn, tOut, tAir(濕球) }；回傳 0–1 轉速比（未套用最低轉速） */
-  wetSpeed(ref, op) {
-    const ratio = A('evap_tower_air_capacity_ratio'), exp = A('evap_tower_ua_speed_exp');
+  /** 蒸發式水塔。ref / op：{ tIn, tOut, tAir(濕球) }；closed＝密閉式（盤管）；回傳 0–1 轉速比（未套用最低轉速） */
+  wetSpeed(ref, op, closed) {
+    const pre = closed ? 'evap_tower_' : 'open_tower_';   // V13.3 P1：開式填料塔與閉式塔分開校正
+    const ratio = A(pre + 'air_capacity_ratio'), exp = A(pre + 'ua_speed_exp');
     return this._memo(['w', ratio, exp, ref.tIn, ref.tOut, ref.tAir, op.tIn, op.tOut, op.tAir].join('|'), () => {
       const h = (t) => this.satEnthalpy(t);
       return this._solve(h, ref, op, ratio / (h(ref.tIn) - h(ref.tOut)), exp);

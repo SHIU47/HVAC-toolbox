@@ -40,8 +40,10 @@
             const t_supply_c = ctx.t_supply_c ?? ctx.sys?.fwsSupplyC ?? 42.0;
             const approach = ctx.approach_c ?? (ctx.sys?.ctApproachC ?? 4.0);
 
-            // V13.2：以 ε-NTU 反推「維持目標出水溫」所需轉速（BAC 原廠部分負載表校正），取代手調斜率。
-            const refWbMax = root.A('ct_fan_ref_wb_max_c');
+            // V13.2：以 ε-NTU 反推「維持目標出水溫」所需轉速，取代手調斜率。
+            // V13.3 P1：基準濕球用當地設計濕球（原本固定 28 °C，涼爽地區的風扇會算得過低）
+            const designWb = Number(ctx.designWb ?? root.AppStore?.designConditions?.()?.designWb);
+            const refWbMax = Number.isFinite(designWb) ? designWb : root.A('ct_fan_ref_wb_max_c');
             let ref, op;
             if (ctx.isCondenserRejection) {
                 // 冷凝排熱：冰機模型的冷凝進水溫已隨濕球下降（WB + approach，下限 min_cewt_c），
@@ -58,7 +60,7 @@
                 ref = { tIn, tOut, tAir: Math.min(refWbMax, tOut - approach) };
                 op = { tIn, tOut, tAir: w.wb };
             }
-            const ambSpeed = Math.max(fanMinSpeed, root.HeatRejectionFanEngine.wetSpeed(ref, op));
+            const ambSpeed = Math.max(fanMinSpeed, root.HeatRejectionFanEngine.wetSpeed(ref, op, !!ctx.isClosedTower));
             const speedRatio = Math.max(fanMinSpeed, Math.min(1.0, loadRatio * ambSpeed));
 
             const fStatic = root.A('ct_vfd_static_fraction');

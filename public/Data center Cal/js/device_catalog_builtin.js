@@ -4,7 +4,7 @@
  * 用途：當頁面以 file:// 協議開啟（直接雙擊 index.html）時，CatalogManager
  * 無法用 fetch() 讀取 device_catalog/ 底下的 JSON 檔案（瀏覽器 CORS 限制），
  * 此檔案把相同內容內嵌為 JS 物件，改用 <script> 標籤載入即可繞過限制。
- * 產生時間：2026-12-24T01:31:23.352Z
+ * 產生時間：2026-12-24T02:09:00.548Z
  * 若修改了 device_catalog/*.json，請重新執行：node device_catalog/build_builtin.js
  */
 window.DEVICE_CATALOG_BUILTIN_RAW = {
@@ -833,6 +833,7 @@ window.DEVICE_CATALOG_BUILTIN_RAW = {
         "vendor": "Mitsubishi Electric",
         "chiller_type": "air_cooled",
         "has_fc_coil": true,
+        "fc_full_ambient_c": 19.5,
         "category": "Screw (Air-Cooled)",
         "cooling_capacity_kw": 1927.5,
         "cop_design": 5.61,
@@ -1867,6 +1868,7 @@ window.DEVICE_CATALOG_BUILTIN_RAW = {
         "vendor": "STULZ",
         "chiller_type": "air_cooled",
         "has_fc_coil": true,
+        "fc_full_ambient_c": 10.2,
         "category": "Screw (Air-Cooled)",
         "cooling_capacity_kw": 286,
         "cop_design": 3.36,
@@ -1914,6 +1916,7 @@ window.DEVICE_CATALOG_BUILTIN_RAW = {
         "vendor": "STULZ",
         "chiller_type": "air_cooled",
         "has_fc_coil": true,
+        "fc_full_ambient_c": 11,
         "category": "Screw (Air-Cooled)",
         "cooling_capacity_kw": 965,
         "cop_design": 3.83,
@@ -1961,6 +1964,7 @@ window.DEVICE_CATALOG_BUILTIN_RAW = {
         "vendor": "STULZ",
         "chiller_type": "air_cooled",
         "has_fc_coil": true,
+        "fc_full_ambient_c": 9.9,
         "category": "Screw (Air-Cooled)",
         "cooling_capacity_kw": 1706,
         "cop_design": 3.37,

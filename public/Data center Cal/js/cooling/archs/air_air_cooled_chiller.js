@@ -104,8 +104,8 @@
             const db_c = (typeof w === 'number') ? w : (w?.db ?? 25.0);
             const chwSupplyC = sys?.chwSupplyC ?? 12.0;
             const chwReturnC = sys?.chwReturnC ?? 18.0;
-            const fcApproach = (typeof root.A === 'function') ? root.A('air_chiller_fc_coil_approach_c') : 4.0;
-            const tAvail = db_c + fcApproach;
+            const coil = root.CoolingArchHelpers.fcCoilPoint(sys, db_c, equip);
+            const tAvail = coil.tAvail;
             if (!this.hasIntegratedFcCoil(sys, equip)) {
                 return {
                     fc_fraction: 0.0,
@@ -128,13 +128,14 @@
                 : ((eco.mode === (root.FreeCoolingEngine?.MODE?.FULL_FC || 'FULL_FC'))
                     ? 'free'
                     : ((eco.mode === (root.FreeCoolingEngine?.MODE?.PARTIAL_FC || 'PARTIAL_FC')) ? 'partial' : 'mechanical'));
-            const fullThresh = Number((chwSupplyC - fcApproach).toFixed(1));
-            const mechThresh = Number((chwReturnC - fcApproach).toFixed(1));
+            const fullThresh = coil.full;
+            const mechThresh = coil.mech;
             const chwPre = Number((eco.t_precooled_c ?? Math.min(chwReturnC, Math.max(chwSupplyC, tAvail))).toFixed(1));
             return {
                 ...eco,
                 mode,
                 hasFcCoil: true,
+                condAirC: coil.condAirC,
                 tAvail,
                 chwSupplyC,
                 chwReturnC,
@@ -149,9 +150,9 @@
             if (!op) op = this.operatingPoint(sys, { db: design?.designDb ?? 35.0, wb: design?.designWb ?? 28.0 }, equip, { withChiller: true, design });
             const chwSup = op?.temps?.chwSup ?? sys?.chwSupplyC ?? 12.0;
             const chwRet = op?.temps?.chwRet ?? sys?.chwReturnC ?? 18.0;
-            const fcApproach = (typeof root.A === 'function') ? root.A('air_chiller_fc_coil_approach_c') : 4.0;
-            const fullThresh = op?.thresholds?.full ?? Number((chwSup - fcApproach).toFixed(1));
-            const mechThresh = op?.thresholds?.mech ?? Number((chwRet - fcApproach).toFixed(1));
+            const coil = root.CoolingArchHelpers.fcCoilPoint(sys, design?.designDb ?? 35.0, equip);
+            const fullThresh = op?.thresholds?.full ?? coil.full;
+            const mechThresh = op?.thresholds?.mech ?? coil.mech;
 
             const modeHours = design?.fwModeHours || op?.fwModeHours || extra?.fwModeHours;
             const h_free = modeHours?.free !== undefined ? `${modeHours.free} h` : '';
@@ -300,6 +301,7 @@
                 const chStage = CoolingStages.get('chiller');
                 chRes = chStage.simulate({
                     ...ctx,
+                    w: { ...ctx.w, db: op.condAirC ?? ctx.w?.db },
                     Q_kw: Q_mech,
                     chillerType: 'air_cooled',
                     t_chws_c: chwSupplyC,

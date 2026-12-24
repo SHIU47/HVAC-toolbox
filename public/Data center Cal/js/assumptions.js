@@ -191,8 +191,8 @@ const ASSUMPTIONS = {
   // ── 絕熱冷卻塔常數 (P1-4 / P4-4) ─────────────────────────────────────────
   adiabatic_coil_air_dt_k: {
     val: 10.0, unit: 'K',
-    label: '絕熱預冷盤管空氣側溫升',
-    label_en: 'Adiabatic pre-cooling coil air-side temperature rise',
+    label: '乾冷器／絕熱塔盤管空氣側溫升（風扇轉速計算用）',
+    label_en: 'Dry / adiabatic cooler coil air-side temperature rise (fan speed model)',
     ref: '乾冷器／絕熱盤管空氣側溫升典型 8–12 K'
   },
 
@@ -350,11 +350,19 @@ const ASSUMPTIONS = {
   // Note [R7-0c]: engines_chiller.js fixed 分支在 CHWS 超出曲線範圍（水冷 preset 上限 14 °C，Trim 冰機實際 30 °C）時直接截斷、沒有 Carnot 外推修正，偏保守。
 
   // ── Fanwall 氣冷系統自然冷卻常數 (P0-7) ───────────────────────────────
-  air_chiller_fc_coil_approach_c: {
-    val: 4.0, unit: '°C',
-    label: '氣冷冰機 free-cooling 盤管 approach（外氣 DB → 預冷後回水）',
-    label_en: 'Air-cooled chiller free-cooling coil approach (ambient DB to precooled return)',
-    ref: '廠商型錄典型 3–5°C'
+  air_chiller_fc_coil_eps: {
+    val: 0.51, unit: '-',
+    label: '氣冷冰機自然冷卻盤管效能 ε（型錄沒有 100% 自然冷卻外氣溫時使用）',
+    label_en: 'Air-cooled chiller free-cooling coil effectiveness (used when the catalog gives no 100% free-cooling ambient)',
+    ref: 'STULZ CyberCool Explorer WSF／WSJ 型錄（2025）30/20 °C 工況 42 個機型，100% 自然冷卻外氣溫 7.9–12.9 °C，換算 ε 平均 0.51；⚠ 其他廠牌沿用',
+    ref_en: "STULZ CyberCool Explorer WSF/WSJ catalog (2025), 42 models at 30/20 °C, 100% free-cooling ambient 7.9–12.9 °C, mean effectiveness 0.51; ⚠ also applied to other brands"
+  },
+  air_chiller_fc_coil_air_dt_k: {
+    val: 15.5, unit: 'K',
+    label: '自然冷卻盤管承擔全部負載時的空氣溫升（混合模式時提高冷凝器進風溫度）',
+    label_en: 'Air temperature rise across the free-cooling coil at full load (raises condenser inlet air in mixed mode)',
+    ref: '三菱 i-FR2-FC 選型計算書：1,927.5 kW、風量 102.6 m³/s，Q = 1.21 × V × ΔT；盤管在冷凝器上風側（MECH-iF3-FC 規格書）；⚠ 其他廠牌沿用',
+    ref_en: "Mitsubishi i-FR2-FC selection: 1,927.5 kW, 102.6 m³/s, Q = 1.21 × V × ΔT; coil sits upstream of the condenser (MECH-iF3-FC specification); ⚠ also applied to other brands"
   },
   air_chiller_fc_fan_kw_per_kw: {
     val: 0.05, unit: 'kW/kW',
@@ -464,17 +472,31 @@ const ASSUMPTIONS = {
   // V13.2：不再用「每低 1 °C 降幾 %」的手調斜率，改由 HeatRejectionFanEngine 以 ε-NTU 反推維持出水溫所需轉速
   evap_tower_air_capacity_ratio: {
     val: 4.76, unit: 'ratio',
-    label: '蒸發式水塔 100% 轉速時，空氣側與水側的等效熱容量比（焓差法）',
-    label_en: 'Evaporative tower air/water equivalent capacity ratio at 100% fan speed (enthalpy basis)',
-    ref: '由 BAC FXV3-1426-28D-40 原廠部分負載表 15 點擬合（50→32 °C，WB 18.2–27.3 °C），轉速均方根誤差 0.4 個百分點；⚠ 其他塔型沿用',
-    ref_en: "Fitted to 15 points of the BAC FXV3-1426-28D-40 factory part-load table (50→32 °C, WB 18.2–27.3 °C), RMS fan speed error 0.4 percentage points; ⚠ also applied to other tower types"
+    label: '密閉式水塔 100% 轉速時，空氣側與水側的等效熱容量比（焓差法）',
+    label_en: 'Closed-circuit tower air/water equivalent capacity ratio at 100% fan speed (enthalpy basis)',
+    ref: '由 BAC FXV3-1426-28D-40 原廠部分負載表 15 點擬合（50→32 °C，WB 18.2–27.3 °C），轉速均方根誤差 0.4 個百分點',
+    ref_en: "Fitted to 15 points of the BAC FXV3-1426-28D-40 factory part-load table (50→32 °C, WB 18.2–27.3 °C), RMS fan speed error 0.4 percentage points"
   },
   evap_tower_ua_speed_exp: {
     val: 0.35, unit: '-',
-    label: '蒸發式水塔熱傳能力 UA 隨風扇轉速變化的指數',
-    label_en: 'Evaporative tower UA exponent versus fan speed',
+    label: '密閉式水塔熱傳能力 UA 隨風扇轉速變化的指數',
+    label_en: 'Closed-circuit tower UA exponent versus fan speed',
     ref: '同上，BAC FXV3-1426-28D-40 原廠部分負載表擬合',
     ref_en: "Same fit: BAC FXV3-1426-28D-40 factory part-load table"
+  },
+  open_tower_air_capacity_ratio: {
+    val: 1.25, unit: 'ratio',
+    label: '開式水塔 100% 轉速時，空氣側與水側的等效熱容量比（焓差法）',
+    label_en: 'Open tower air/water equivalent capacity ratio at 100% fan speed (enthalpy basis)',
+    ref: '擬合 YorkCalc 變風量關聯式（EnergyPlus Engineering Reference）與 Merkel 積分（L/G 1.0、1.2、1.5），轉速均方根誤差 4 個百分點；⚠ 無原廠部分負載表，取得後應校正',
+    ref_en: "Fitted to the YorkCalc variable-airflow correlation (EnergyPlus Engineering Reference) and the Merkel integral (L/G 1.0, 1.2, 1.5), RMS fan speed error 4 percentage points; ⚠ no factory part-load table, calibrate when available"
+  },
+  open_tower_ua_speed_exp: {
+    val: 0.60, unit: '-',
+    label: '開式水塔熱傳能力隨風扇轉速變化的指數',
+    label_en: 'Open tower heat transfer exponent versus fan speed',
+    ref: '填料特性 KaV/L ∝ (L/G)^−n，n 平均 0.55–0.65、範圍 0.35–1.1（SPX／Merkel 設計技術通報 TB-R61P13）',
+    ref_en: "Fill characteristic KaV/L ∝ (L/G)^−n, average n 0.55–0.65, range 0.35–1.1 (Merkel design technical bulletin TB-R61P13)"
   },
   evap_tower_fan_min_speed: {
     val: 0.33, unit: 'ratio',
@@ -487,8 +509,8 @@ const ASSUMPTIONS = {
     val: 0.50, unit: '-',
     label: '乾冷器／絕熱塔盤管熱傳能力 UA 隨風扇轉速變化的指數',
     label_en: 'Dry / adiabatic cooler UA exponent versus fan speed',
-    ref: '⚠ 推測：空氣側 h ∝ v^0.65，扣除管內側熱阻後整體約 0.5；無原廠部分負載表，取得後應校正',
-    ref_en: "⚠ Assumed: air-side h ∝ v^0.65, about 0.5 overall after tube-side resistance; no factory part-load table, calibrate when available"
+    ref: '⚠ 推測：空氣側 h ∝ v^0.65，扣除管內側熱阻後整體約 0.5。以 BAC TRF 台北全年分析驗證（15,087 kW、50→40 °C）：全年風扇耗電誤差 +4%、+17%（偏保守）',
+    ref_en: "⚠ Assumed: air-side h ∝ v^0.65, about 0.5 overall after tube-side resistance. Checked against two BAC TRF annual analyses for Taipei (15,087 kW, 50→40 °C): annual fan energy +4% and +17% (conservative)"
   },
   heat_rej_fan_min_speed: {
     val: 0.55, unit: 'ratio',
@@ -513,8 +535,8 @@ const ASSUMPTIONS = {
 
   ct_fan_ref_wb_max_c: {
     val: 28.0, unit: '°C',
-    label: '冷卻塔風扇 100% 轉速對應之濕球基準上限（冷凝排熱用途之設計濕球）',
-    label_en: 'Cooling tower fan 100% speed reference wet bulb upper limit',
+    label: '冷卻塔風扇 100% 轉速對應之濕球（優先用當地設計濕球，讀不到時才用此值）',
+    label_en: 'Cooling tower fan 100% speed reference wet bulb (fallback; local design WB is used first)',
     ref: '台灣主要城市夏季設計濕球 27–29°C'
   },
   ct_vfd_static_fraction: {
@@ -577,6 +599,13 @@ const ASSUMPTIONS = {
     label: '閉式冷卻水塔 (Closed-Circuit Tower) 盤管外部噴淋水泵單位排熱量功耗比 (~5.5 W/kW)',
     label_en: 'Closed-circuit cooling tower spray pump power ratio (~5.5 W/kW)',
     ref: 'BAC FXV3 / Evapcoeco-ATWB Catalog Spray Pump Motor Spec (e.g. 7.5-11 kW per 1500 kW cell)'
+  },
+  adiabatic_tower_design_air_dt_k: {
+    val: 14.0, unit: 'K',
+    label: '絕熱塔設計風量對應的空氣溫升（耗水量計算用）',
+    label_en: 'Adiabatic cooler air temperature rise at design airflow (water use model)',
+    ref: 'BAC TrilliumSeries TRF 選型報告：15,087 kW、風量 900 與 1,006 m³/s → 14.7 與 13.2 K，取平均',
+    ref_en: "BAC TrilliumSeries TRF selections: 15,087 kW at 900 and 1,006 m³/s → 14.7 and 13.2 K, average"
   },
   adiabatic_spray_pump_kw_per_kw: {
     val: 0.0020, unit: 'kW/kW_th',

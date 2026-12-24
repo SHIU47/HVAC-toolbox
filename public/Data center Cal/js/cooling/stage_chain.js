@@ -14,9 +14,8 @@
     if (!CoolingStages.has('fc_coil')) {
         CoolingStages.register('fc_coil', {
             availableTemp(ctx) {
-                const approach = ctx.approach_c ?? ctx.params?.approach_c ?? ((typeof root.A === 'function') ? root.A('air_chiller_fc_coil_approach_c') : 4.0);
                 const w = ctx.w || { db: 25, wb: 20 };
-                return w.db + approach;
+                return root.CoolingArchHelpers.fcCoilPoint(ctx.sys, w.db, ctx.equip).tAvail;
             },
             rejectionCost(ctx, Q_reject_kw, isFullFc) {
                 const kwPerKw = ctx.params?.kw_per_kw ?? ((typeof root.A === 'function') ? root.A('air_chiller_fc_fan_kw_per_kw') : 0.05);
@@ -118,7 +117,7 @@
             const ecoStage = CoolingStages.get(economizer.type);
             const ecoParams = economizer.params || {};
             const approach = economizer.type === 'fc_coil'
-                ? (ecoParams.approach_c ?? ((typeof root.A === 'function') ? root.A('air_chiller_fc_coil_approach_c') : 4.0))
+                ? 0   // 盤管用效能 ε（fcCoilPoint），沒有固定 approach
                 : (ecoParams.approach_c ?? (economizer.type === 'evap_tower' || economizer.type === 'closed_tower' ? (sys.ctApproachC ?? ((typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0)) : (sys.dryCoolerApproachC || 5.0)));
             const hasPhe = resolveHasPhe(economizer, mechanical, sys, arch);
             const pheApproach = hasPhe
@@ -209,6 +208,7 @@
 
                 chRes = mechStage.simulate({
                     ...ctx,
+                    w: (op?.condAirC !== undefined) ? { ...w, db: op.condAirC } : w,   // V13.3 P4：冷凝器吸到盤管加熱後的空氣
                     Q_kw: Q_mech,
                     chillerType: mechanical.chillerType,
                     t_chws_c,

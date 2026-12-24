@@ -101,6 +101,26 @@
     }
 
     /**
+     * V13.3 P4：內建自然冷卻盤管的性能。冷卻水流量與風量固定時效能 ε 為定值：
+     *   ε = (回水 − 供水) ÷ (回水 − 100% 自然冷卻外氣溫)
+     * 外氣低於回水溫就開始預冷。型錄有 fc_full_ambient_c（100% 自然冷卻外氣溫）時逐機型反推，否則用假設值。
+     */
+    function fcCoilPoint(sys, db, equip) {
+        const A = root.A;
+        const tSup = sys?.chwSupplyC ?? 12.0, tRet = sys?.chwReturnC ?? 18.0, dT = Math.max(0.1, tRet - tSup);
+        const item = (sys?.sizing || []).find(s => s.key === 'air_cooled_chiller');
+        const model = item?.selectedModel ?? equip?.air_cooled_chiller?.[0]?.model;
+        const find = (list) => (list || []).find(c => c.model === model && typeof c.fc_full_ambient_c === 'number');
+        const m = model ? (find(item?.catalog) ?? find(root.CatalogManager?.catalogs?.chiller_air)) : null;
+        const eps = m ? (m.t_chwr_c - m.t_chws_c) / (m.t_chwr_c - m.fc_full_ambient_c) : A('air_chiller_fc_coil_eps');
+        const tAvail = tRet - eps * Math.max(0, tRet - db);        // 盤管能達到的出水溫（回水以下）
+        const frac = Math.max(0, Math.min(1, (tRet - tAvail) / dT));
+        // 盤管在冷凝器上風側，混合模式時冷凝器吸到的是被盤管加熱過的空氣
+        const condAirC = db + Math.min(frac * A('air_chiller_fc_coil_air_dt_k'), Math.max(0, tRet - db));
+        return { eps, tAvail, condAirC, full: Number((tRet - dT / eps).toFixed(1)), mech: Number(tRet.toFixed(1)) };
+    }
+
+    /**
      * V13.3：冰機冷凝側冷卻水塔 approach。有水側自然冷卻時同一座水塔兼做兩用，使用者設定的 ctApproachC 兩邊都要生效；
      * 液冷冰水主機未啟用 WSE 時畫面沒有這個欄位（ctApproachC 可能是切換架構前的殘留），用假設值。
      */
@@ -230,6 +250,7 @@
         chillerFallbackCop,
         archHasPhe,
         hasIntegratedFcCoil,
+        fcCoilPoint,
         condenserApproachC,
         trimPeakWeather,
         isDryCoolerModel,

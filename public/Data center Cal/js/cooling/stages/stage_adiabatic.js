@@ -71,8 +71,8 @@
 
                 // Air-side sensible energy balance to calculate adiabatic evaporation
                 const T_eff = effectiveDb;
-                const dtAir = (typeof root.A === 'function') ? root.A('adiabatic_coil_air_dt_k') : 10.0;
-                const m_air = Q_reject_kw / (1.006 * Math.max(1.0, dtAir));
+                // V13.3 P2：風扇降速時通過濕簾的風量同比減少（原本固定用滿速風量，耗水高估約一倍）
+                const m_air = Q_reject_kw / (1.006 * root.A('adiabatic_tower_design_air_dt_k')) * ambSpeed;
                 const m_evap = Math.max(0, m_air * 1.006 * (w.db - T_eff) / 2450.0);
                 const evap = m_evap * 3.6;
                 const bd = evap / Math.max(1, cycles - 1);

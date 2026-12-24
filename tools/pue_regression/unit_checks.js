@@ -160,24 +160,24 @@ function sizeCduToDeratedN1(S) {
   const summ = { totalItKw: 1000, liquidHeatKw: 0, airHeatKw: 100, lossKw: 0 };
 
   // Case 1: 外氣 DB 7°C，coil approach 4K -> T_avail = 11°C <= 12°C -> 100% full FC
-  const r7 = S.calcHourlyEnergy(plant, summ, { db: 7.0, wb: 5.0 });
-  test('P0-7 air_cooled_chiller DB=7C (T_avail 11 <= 12) is 100% free cooling', () => {
+  const r7 = S.calcHourlyEnergy(plant, summ, { db: 6.0, wb: 4.0 });   // V13.3 P4：ε 0.51 → 100% 自然冷卻門檻 6.2 °C
+  test('P0-7 air_cooled_chiller DB=6C (below full-FC threshold 6.2) is 100% free cooling', () => {
     assert.strictEqual(r7.fwMode, 'free');
     assert.strictEqual(r7.fwKwh.chiller, 0);
     // V12 E5：冰水負載含機房 CRAH 風扇熱
     assert(Math.abs(r7.heatRejKw - (100 + r7.crahFanKw) * 0.05) < 1e-4, 'fan power should be 5% of air load incl. CRAH fan heat');
   });
 
-  // Case 2: 外氣 DB 12°C，coil approach 4K -> T_avail = 16°C (between 12 and 18) -> partial FC
+  // Case 2: 外氣 DB 12°C，介於 100% 門檻 6.2 °C 與回水溫 18 °C -> partial FC
   const r12 = S.calcHourlyEnergy(plant, summ, { db: 12.0, wb: 10.0 });
-  test('P0-7 air_cooled_chiller DB=12C (T_avail 16 in 12-18) is partial cooling, not 100% free', () => {
+  test('P0-7 air_cooled_chiller DB=12C (between 6.2 and return 18) is partial cooling, not 100% free', () => {
     assert.strictEqual(r12.fwMode, 'partial');
     assert(r12.fwKwh.chiller > 0, 'chiller must run for 66.7% mechanical load');
   });
 
-  // Case 3: 外氣 DB 16°C，coil approach 4K -> T_avail = 20°C >= 18°C -> 100% mechanical
-  const r16 = S.calcHourlyEnergy(plant, summ, { db: 16.0, wb: 14.0 });
-  test('P0-7 air_cooled_chiller DB=16C (T_avail 20 >= 18) is mechanical, not free under old <=18 threshold', () => {
+  // Case 3: 外氣 DB 19°C >= 回水溫 18°C -> 100% mechanical
+  const r16 = S.calcHourlyEnergy(plant, summ, { db: 19.0, wb: 14.0 });
+  test('P0-7 air_cooled_chiller DB=19C (above return 18) is mechanical', () => {
     assert.strictEqual(r16.fwMode, 'mechanical');
     assert(r16.fwKwh.chiller > 0, 'chiller must handle 100% load');
   });
@@ -345,10 +345,12 @@ function sizeCduToDeratedN1(S) {
   const hrAt = S.calcHourlyEnergy(pd3, duSumm, { db, wb });
   test('P1-4 adiabatic_tower wet mode calculates water via sensible energy balance', () => {
     const T_eff = db - (db - wb) * satEff;
-    const m_air = duSumm.liquidHeatKw / (1.006 * 10.0);
-    const m_evap = m_air * 1.006 * (db - T_eff) / 2450.0;
-    const expectedWater = (m_evap * 3.6) * (1 + 1/4);
-    assert(Math.abs(hrAt.waterM3 - expectedWater) < 1e-4);
+    // V13.3 P2：設計風量（空氣溫升 14 K）× 風扇轉速比
+    const full = (q) => q / (1.006 * ctx.A('adiabatic_tower_design_air_dt_k')) * 1.006 * (db - T_eff) / 2450.0 * 3.6 * (1 + 1/4);
+    const st = ctx.CoolingStages.get('adiabatic').rejectionCost({ w: { db, wb }, sys: {}, t_supply_c: 40, t_return_c: 50, approach_c: 5, cycles: 5 }, 1000, true);
+    assert(st.diag.speedRatio < 1 && Math.abs(st.waterM3 - full(1000) * st.diag.speedRatio) < 1e-9);
+    const speed = hrAt.waterM3 / full(duSumm.liquidHeatKw);
+    assert(speed > 0.2 && speed < 1, 'project hour water must follow a reduced fan speed, got ' + speed);
   });
 })();
 
@@ -7229,7 +7231,7 @@ test('V13.1-F1~F4 chiller COP fix, tower catalog filters, Trim/WSE archHasPhe, a
     const rows = Object.values(tw).find(x => x && x._part_load)._part_load;
     assert.strictEqual(rows.length, 15);
     rows.forEach(r => {
-      const s = ctx.HeatRejectionFanEngine.wetSpeed({ tIn: 50, tOut: 32, tAir: 29 }, { tIn: 50, tOut: 32, tAir: r.wb_c }) * 100;
+      const s = ctx.HeatRejectionFanEngine.wetSpeed({ tIn: 50, tOut: 32, tAir: 29 }, { tIn: 50, tOut: 32, tAir: r.wb_c }, true) * 100;
       assert(Math.abs(s - r.fan_speed_pct) < 2, `WB ${r.wb_c}: ${s.toFixed(1)} vs ${r.fan_speed_pct}`);
     });
   });
@@ -7241,9 +7243,10 @@ test('V13.1-F1~F4 chiller COP fix, tower catalog filters, Trim/WSE archHasPhe, a
     let prev = 1.01;
     for (let t = 30; t >= 0; t -= 2) { const s = at(t); assert(s < prev && s > 0, 'monotonic at ' + t); prev = s; }
     const tower = ctx.CoolingStages.get('evap_tower');
-    const speed = (wb, cond) => tower.rejectionCost({ w: { db: wb + 4, wb }, t_supply_c: 37, t_return_c: 47, approach_c: 4, isCondenserRejection: cond }, 1000, true).diag.speedRatio;
+    const speed = (wb, cond, closed) => tower.rejectionCost({ isClosedTower: closed, w: { db: wb + 4, wb }, t_supply_c: 37, t_return_c: 47, approach_c: 4, isCondenserRejection: cond }, 1000, true).diag.speedRatio;
     assert.strictEqual(speed(20, true), 1, 'CEWT already follows WB, so fan must stay at full speed');
-    assert(speed(20, false) < 0.6, 'free cooling slows the fan');
+    assert(speed(20, false, true) < 0.6, 'free cooling slows the closed tower fan');
+    assert(speed(20, false) < 0.75 && speed(20, false) > speed(20, false, true), 'open tower slows less than closed tower');
   });
 
   test('V13.2-9 air-side WSE pump head includes the PHE drop', () => {
@@ -7346,6 +7349,80 @@ test('V13.1-F1~F4 chiller COP fix, tower catalog filters, Trim/WSE archHasPhe, a
     const bad = Object.entries(ctx.ASSUMPTIONS).filter(([, a]) => /使用者|⚠|BAC FXV3.*[一-龥]/.test(a.ref || '') && !a.ref_en).map(([k]) => k);
     assert.strictEqual(bad.join(), '');
     Object.entries(ctx.ASSUMPTIONS).forEach(([k, a]) => assert(!/[一-龥]/.test(a.ref_en || ''), k));
+  });
+})();
+
+// ── V13.3 Phase 2：開式塔風扇、絕熱塔耗水、自然冷卻盤管效能 ──
+(function () {
+  const ctx = freshCtx(), S = ctx.AppStore, H = ctx.CoolingArchHelpers, E = ctx.HeatRejectionFanEngine;
+  const fs = require('fs'), path = require('path');
+
+  test('V13.3-P1a open tower fan speed follows the YorkCalc variable-airflow correlation (rms < 5 pts)', () => {
+    // EnergyPlus Engineering Reference, YorkCalc 27 項係數（approach = f(WB, range, L/G 比)）
+    const C = [-0.359741205, -0.055053608, 0.0023850432, 0.173926877, -0.0248473764, 0.00048430224, -0.005589849456, 0.0005770079712, -1.342427256E-05, 2.84765801111111, -0.121765149, 0.0014599242, 1.680428651, -0.0166920786, -0.0007190532, -0.025485194448, 4.87491696E-05, 2.719234152E-05, -0.06537662555556, -0.002278167, 0.0002500254, -0.0910565458, 0.00318176316, 3.8621772E-05, -0.0034285382352, 8.56589904E-06, -1.516821552E-06];
+    const Y = (w, r, l) => { let s = 0, k = 0; for (const L of [1, l, l * l]) for (const R of [1, r, r * r]) for (const W of [1, w, w * w]) s += C[k++] * L * R * W; return s; };
+    const LG = (w, r, a) => { let lo = 0.02, hi = 8; for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (Y(w, r, m) < a) lo = m; else hi = m; } return lo; };
+    let e = 0, old = 0, n = 0;
+    [[10, 33], [10, 32], [7, 30], [5.5, 25], [10, 24]].forEach(([rng, tOut]) => {
+      const wr = Math.min(26.7, tOut - 5), l0 = LG(wr, rng, tOut - wr), ref = { tIn: tOut + rng, tOut, tAir: wr };
+      for (let w = wr; w >= 0; w -= 3) {
+        const y = l0 / LG(w, rng, tOut - w), op = { ...ref, tAir: w };
+        e += (E.wetSpeed(ref, op) - y) ** 2; old += (E.wetSpeed(ref, op, true) - y) ** 2; n++;
+      }
+    });
+    assert(Math.sqrt(e / n) < 0.05, 'rms ' + Math.sqrt(e / n));
+    assert(Math.sqrt(old / n) > 0.15, 'closed-tower parameters do not fit an open tower');
+  });
+
+  test('V13.3-P1b tower fan reference wet bulb is the local design wet bulb', () => {
+    const t = ctx.CoolingStages.get('evap_tower');
+    const sp = (designWb) => t.rejectionCost({ w: { db: 22, wb: 18 }, designWb, t_supply_c: 37, t_return_c: 47, approach_c: 4 }, 1000, true).diag.speedRatio;
+    assert(sp(20) > sp(28), 'a tower sized for a cooler site needs more speed at the same WB');
+  });
+
+  test('V13.3-P2 adiabatic cooler annual fan energy and evaporation match two BAC TRF selections (Taipei)', () => {
+    const dir = path.resolve(__dirname, '../../public/天氣資料/hourly');
+    const j = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find(x => /Taipei-Songshan/.test(x))), 'utf8'));
+    const hrs = j.hourly || j.hourlyData || j.data || j;
+    const st = ctx.CoolingStages.get('adiabatic');
+    [{ sw: 30.84, fanH: 1280608 / 405.66, evap: 6147 }, { sw: 32.43, fanH: 1145641 / 459.35, evap: 2855 }].forEach(c => {
+      let water = 0, fan = 0, full = 0;
+      const q = 15087, base = { sys: {}, hasPhe: false, t_supply_c: 40, t_return_c: 50, approach_c: 40 - c.sw, cycles: 5 };
+      full = q / 500 * 14;
+      hrs.forEach(h => { const r = st.rejectionCost({ ...base, w: { db: h.db ?? h[0], wb: h.wb ?? h[1] } }, q, true); water += r.waterM3 * 0.8; fan += (r.fanKw - r.diag.sprayPumpKw) / full; });
+      const dw = water / c.evap - 1, df = fan / c.fanH - 1;
+      if (process.env.SHOW_BAC) console.log('BAC', c.sw, 'evap', water.toFixed(0), c.evap, 'fan h', fan.toFixed(0), c.fanH.toFixed(0));
+      assert(Math.abs(dw) < 0.30, 'evaporation error ' + dw); assert(Math.abs(df) < 0.20, 'fan error ' + df);
+    });
+  });
+
+  test('V13.3-P4a coil effectiveness comes from the model 100% free-cooling ambient; default 0.51', () => {
+    const cat = ctx.CatalogManager.catalogs.chiller_air;
+    const pt = (re, sup, ret, db) => { const c = cat.find(x => re.test(x.model)); return [H.fcCoilPoint({ chwSupplyC: sup, chwReturnC: ret, sizing: [{ key: 'air_cooled_chiller', selectedModel: c.model, catalog: [{ model: c.model }] }] }, db), c]; };
+    const [a, ca] = pt(/i-FR2-FC/, 37, 47, 19.5);
+    assert.strictEqual(ca.fc_full_ambient_c, 19.5);
+    assert(Math.abs(a.tAvail - 37) < 1e-9 && a.full === 19.5 && a.mech === 47);
+    assert(Math.abs(pt(/Explorer WSF 090/, 20, 30, 10.2)[0].tAvail - 20) < 1e-9);
+    assert.strictEqual(pt(/XCAF/, 20, 30, 10)[0].eps, ctx.A('air_chiller_fc_coil_eps'));
+    const src = fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/device_catalog/tools/import_extracted.js'), 'utf8');
+    assert(/fc_full_ambient_c:/.test(src));
+  });
+
+  test('V13.3-P4b partial coil cooling warms condenser inlet air and lowers chiller COP', () => {
+    const sys = { chwSupplyC: 20, chwReturnC: 30, hasFcCoil: true };
+    ['air_cooled_chiller', 'rdhx'].forEach(id => {
+      const arch = ctx.CoolingArchRegistry.get(id), op = arch.operatingPoint(sys, { db: 20, wb: 16 }, {});
+      assert.strictEqual(op.mode, 'partial');
+      assert(Math.abs(op.fc_fraction - 0.51) < 1e-6, id + ' fc ' + op.fc_fraction);
+      assert(Math.abs(op.condAirC - (20 + 0.51 * 15.5)) < 1e-6, id);
+      assert.strictEqual(arch.operatingPoint(sys, { db: 31, wb: 25 }, {}).condAirC, 31, 'no preheat without free cooling');
+      const ex = { air_cooled_chiller: [{ model: 'T', cooling_capacity_kw: 3000, cop_design: 4, qty_running: 1, qty_total: 1, chiller_type: 'air_cooled', cop_curve: { type: 'fixed' } }] };
+      const run = () => arch.simulateHour({ Q_kw: 1000, w: { db: 20, wb: 16 }, sys, t_supply_c: 20, t_return_c: 30, equip: ex }).compressorKw;
+      const withHeat = run(), dt = ctx.ASSUMPTIONS.air_chiller_fc_coil_air_dt_k, v = dt.val;
+      dt.val = 0; const without = run(); dt.val = v;
+      assert(without > 0 && withHeat >= without, id + ' ' + withHeat + ' vs ' + without);
+      if (process.env.SHOW_BAC) console.log(id, withHeat, without);
+    });
   });
 })();
 
