@@ -97,13 +97,7 @@
         // 30XA / YVAA / CGAF / CoolLoop / XCAC 等純氣冷壓縮機型全年走機械製冷。
         // sys.hasFcCoil 明確設定時優先。
         hasIntegratedFcCoil(sys, equip) {
-            if (sys?.hasFcCoil === true) return true;
-            if (sys?.hasFcCoil === false) return false;
-            const item = (sys?.sizing || []).find(s => s.key === 'air_cooled_chiller');
-            const catEntry = item ? (item.catalog || []).find(c => c.model === item.selectedModel) : null;
-            const text = [item?.selectedModel, catEntry?.category, equip?.air_cooled_chiller?.[0]?.model, equip?.air_cooled_chiller?.[0]?.category]
-                .filter(Boolean).join(' ');
-            return /XCAF|Free-?Cool|Economizer|自然冷卻/i.test(text);
+            return root.CoolingArchHelpers.hasIntegratedFcCoil(sys, equip);
         },
 
         operatingPoint(sys, w, equip) {

@@ -48,8 +48,12 @@
 
             // R6 P0-F1: 有效進風溫度（乾式=DB，濕式=噴霧預冷後）低於切換點越多，風扇轉速越低
             const effectiveDb = isDry ? w.db : (w.db - (w.db - w.wb) * satEff);
-            const subcoolMarginC = Math.max(0, drySwitchpoint - effectiveDb);
-            const ambSpeed = Math.max(fanMinSpeed, 1.0 - root.A('heat_rej_vfd_slope_per_k') * subcoolMarginC);
+            // V13.2：以 ε-NTU 反推所需轉速；基準為「供水溫 − 盤管 approach − 板熱 approach」時 100% 轉速
+            const hxFan = (ctx.hasPhe === false) ? 0 : (ctx.hx_approach_c ?? 0);
+            const tOutFan = t_supply_c - hxFan;
+            const tInFan = Math.max(tOutFan + 1, (ctx.t_return_c ?? sys.fwsReturnC ?? (t_supply_c + 10)) - hxFan);
+            const ambSpeed = Math.max(fanMinSpeed, root.HeatRejectionFanEngine.drySpeed(
+                { tIn: tInFan, tOut: tOutFan, tAir: tOutFan - approach }, { tIn: tInFan, tOut: tOutFan, tAir: effectiveDb }));
             const speedRatio = Math.max(fanMinSpeed, Math.min(1.0, loadRatio * ambSpeed));
 
             const fStatic = root.A('ct_vfd_static_fraction');

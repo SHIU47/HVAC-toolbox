@@ -155,7 +155,11 @@
                 const hasChiller = !!flags.hasMechanical && !flags.isDistrict;
                 const ps = hasChiller && (H.usesPrimarySecondary ? H.usesPrimarySecondary(sys) : true);
                 const dt = (sys?.chwReturnC ?? 18) - (sys?.chwSupplyC ?? 12);
-                const mainHead = (sys?.pumpHeadM ?? Af('fw_pump_head_default_m', 22)) + ((hasChiller && !ps) ? primHead : 0);
+                // V13.2：水側自然冷卻 (WSE) 的板熱壓損（原本只有液冷側計入）
+                const hasWsePhe = (archDesc?.stages || []).some(s => s.role === 'economizer' && s.hasPhe === true);
+                const mainHead = (sys?.pumpHeadM ?? Af('fw_pump_head_default_m', 22))
+                    + (hasWsePhe ? Af('phe_primary_side_drop_m', 6) : 0)
+                    + ((hasChiller && !ps) ? primHead : 0);
                 add('fw_pump', hasChiller ? (ps ? 'pump.chwSecondary' : 'pump.chwVpf') : 'pump.chwDistribution', qKw, cpW, dt, mainHead);
                 if (ps) add('chw_primary_pump', 'pump.chwPrimary', qKw, cpW, dt, primHead, 'mechanical', true);
                 if (flags.needsCwPump) {
@@ -598,6 +602,7 @@
                         chiller_type: 'water_cooled',
                         cop_curve: curItem.cop_curve || { type: 'fixed' },
                         t_chws_design: curItem.t_chws_c,
+                        t_cewt_design_c: (typeof curItem.t_cewt_design_c === 'number') ? curItem.t_cewt_design_c : undefined,   // V13.2：與逐時模擬同一額定點
                         category: curItem.category
                     };
                     const d = root.ChillerEngine.deratedCapacityKW(spec, opPeak.tChws, opPeak.tCewt, peakDb);
@@ -611,6 +616,7 @@
                         chiller_type: 'water_cooled',
                         cop_curve: curItem.cop_curve || { type: 'fixed' },
                         t_chws_design: curItem.t_chws_c,
+                        t_cewt_design_c: (typeof curItem.t_cewt_design_c === 'number') ? curItem.t_cewt_design_c : undefined,   // V13.2：與逐時模擬同一額定點
                         category: curItem.category
                     };
                     const d = root.ChillerEngine.deratedCapacityKW(spec, cduSys.fwsSupplyC || 40.0, T_cewt, designCond.designDb);
@@ -676,6 +682,7 @@
                         chiller_type: 'air_cooled',
                         cop_curve: curItem.cop_curve || { type: 'fixed' },
                         t_chws_design: curItem.t_chws_c,
+                        t_cewt_design_c: (typeof curItem.t_cewt_design_c === 'number') ? curItem.t_cewt_design_c : undefined,   // V13.2：與逐時模擬同一額定點
                         category: curItem.category
                     };
                     const d = root.ChillerEngine.deratedCapacityKW(spec, fwSys.chwSupplyC || 12.0, undefined, designCond.designDb);
@@ -689,6 +696,7 @@
                         chiller_type: 'water_cooled',
                         cop_curve: curItem.cop_curve || { type: 'fixed' },
                         t_chws_design: curItem.t_chws_c,
+                        t_cewt_design_c: (typeof curItem.t_cewt_design_c === 'number') ? curItem.t_cewt_design_c : undefined,   // V13.2：與逐時模擬同一額定點
                         category: curItem.category
                     };
                     const d = root.ChillerEngine.deratedCapacityKW(spec, fwSys.chwSupplyC || 12.0, T_cewt, designCond.designDb);

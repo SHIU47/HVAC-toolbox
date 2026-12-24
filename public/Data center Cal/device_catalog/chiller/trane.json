@@ -99,6 +99,7 @@
     "model": "Trane CGAF 800kW",
     "vendor": "Trane Technologies",
     "chiller_type": "air_cooled",
+    "has_fc_coil": false,
     "category": "Screw Chiller (Air-Cooled)",
     "cooling_capacity_kw": 800,
     "cop_design": 3.0,

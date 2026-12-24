@@ -115,13 +115,7 @@
 
         // V12.2 C5：與 air_air_cooled_chiller.js 一致，僅內建水側自然冷卻盤管的機型（如 XCAF）才啟用 FC 盤管
         hasIntegratedFcCoil(sys, equip) {
-            if (sys?.hasFcCoil === true) return true;
-            if (sys?.hasFcCoil === false) return false;
-            const item = (sys?.sizing || []).find(s => s.key === 'air_cooled_chiller');
-            const catEntry = item ? (item.catalog || []).find(c => c.model === item.selectedModel) : null;
-            const text = [item?.selectedModel, catEntry?.category, equip?.air_cooled_chiller?.[0]?.model, equip?.air_cooled_chiller?.[0]?.category]
-                .filter(Boolean).join(' ');
-            return /XCAF|Free-?Cool|Economizer|自然冷卻/i.test(text);
+            return root.CoolingArchHelpers.hasIntegratedFcCoil(sys, equip);
         },
 
         operatingPoint(sys, w, equip) {

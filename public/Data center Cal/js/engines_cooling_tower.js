@@ -148,6 +148,75 @@ const CoolingTowerEngine = {
   }
 };
 
+// ============================================================
+// HeatRejectionFanEngine (V13.2) — 維持目標出水溫所需的排熱風扇轉速
+// 逆流 ε-NTU；水塔以飽和空氣焓差（Merkel）、乾冷器以乾球溫差為驅動力。
+// 做法：先由「設計基準點 100% 轉速剛好滿足」求出 UA，再反推其他外氣條件下的轉速。
+// ============================================================
+const HeatRejectionFanEngine = {
+  _cache: new Map(),
+
+  /** 飽和空氣焓 (kJ/kg 乾空氣)，海平面 */
+  satEnthalpy(t) {
+    const p = 0.61078 * Math.exp(17.27 * t / (t + 237.3));
+    const W = 0.622 * p / (101.325 - p);
+    return 1.006 * t + W * (2501 + 1.86 * t);
+  },
+
+  _eps(ntu, r) {
+    if (Math.abs(1 - r) < 1e-6) return ntu / (1 + ntu);
+    const e = Math.exp(-ntu * (1 - r));
+    return (1 - e) / (1 - r * e);
+  },
+
+  /** 以設計熱量＝1 正規化。pot 為驅動位能（焓或溫度）；airCap1 為 100% 轉速的空氣側熱容量 */
+  _solve(pot, ref, op, airCap1, exp) {
+    const wRef = 1 / (pot(ref.tIn) - pot(ref.tOut));
+    const w = 1 / (pot(op.tIn) - pot(op.tOut));
+    const cMin0 = Math.min(airCap1, wRef), r0 = cMin0 / Math.max(airCap1, wRef);
+    const e0 = 1 / (cMin0 * (pot(ref.tIn) - pot(ref.tAir)));
+    if (!(e0 > 0 && e0 < 1)) return 1;
+    const ua = cMin0 * (Math.abs(1 - r0) < 1e-6 ? e0 / (1 - e0) : Math.log((1 - e0 * r0) / (1 - e0)) / (1 - r0));
+    const dPot = pot(op.tIn) - pot(op.tAir);
+    const heat = (s) => {
+      const a = airCap1 * s, cMin = Math.min(a, w);
+      return this._eps(ua * Math.pow(s, exp) / cMin, cMin / Math.max(a, w)) * cMin * dPot;
+    };
+    if (!(heat(1) > 1)) return 1;
+    let lo = 0.01, hi = 1;
+    for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (heat(m) < 1) lo = m; else hi = m; }
+    return hi;
+  },
+
+  _memo(key, fn) {
+    if (this._cache.has(key)) return this._cache.get(key);
+    if (this._cache.size > 50000) this._cache.clear();
+    const v = fn();
+    this._cache.set(key, v);
+    return v;
+  },
+
+  /** 蒸發式水塔。ref / op：{ tIn, tOut, tAir(濕球) }；回傳 0–1 轉速比（未套用最低轉速） */
+  wetSpeed(ref, op) {
+    const ratio = A('evap_tower_air_capacity_ratio'), exp = A('evap_tower_ua_speed_exp');
+    return this._memo(['w', ratio, exp, ref.tIn, ref.tOut, ref.tAir, op.tIn, op.tOut, op.tAir].join('|'), () => {
+      const h = (t) => this.satEnthalpy(t);
+      return this._solve(h, ref, op, ratio / (h(ref.tIn) - h(ref.tOut)), exp);
+    });
+  },
+
+  /** 乾冷器／絕熱塔。tAir 為進風乾球（絕熱塔濕模式用噴霧後溫度） */
+  drySpeed(ref, op) {
+    const exp = A('dry_cooler_ua_speed_exp');
+    // 空氣溫升不可超過進水與進風溫差，溫差小時縮到 80%
+    const dtAir = Math.min(A('adiabatic_coil_air_dt_k'), 0.8 * (ref.tIn - ref.tAir));
+    return this._memo(['d', dtAir, exp, ref.tIn, ref.tOut, ref.tAir, op.tIn, op.tOut, op.tAir].join('|'), () =>
+      this._solve((t) => t, ref, op, 1 / dtAir, exp));
+  }
+};
+
+if (typeof window !== 'undefined') window.HeatRejectionFanEngine = HeatRejectionFanEngine;
+if (typeof global !== 'undefined') global.HeatRejectionFanEngine = HeatRejectionFanEngine;
 if (typeof window !== 'undefined') window.CoolingTowerEngine = CoolingTowerEngine;
 if (typeof global !== 'undefined') global.CoolingTowerEngine = CoolingTowerEngine;
 if (typeof module !== 'undefined' && module.exports) module.exports = CoolingTowerEngine;

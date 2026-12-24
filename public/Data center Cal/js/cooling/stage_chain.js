@@ -225,7 +225,7 @@
             if (economizer.type === 'evap_tower' && mechanical.condenserSink === 'evap_tower') {
                 // 冷卻塔同時擔任 WSE 與冰機冷凝排熱：自然冷卻時依冰水出水溫基準調速，機械模式依冷凝設計濕球調速
                 const towerCtx = { ...stageCtx, devices: ctx.equip?.[economizer.equipKey] || ctx.equip?.cooling_tower || [] };
-                if (!isFullFc) towerCtx.refWbC = (typeof root.A === 'function') ? root.A('ct_fan_ref_wb_max_c') : 28.0;
+                if (!isFullFc) towerCtx.isCondenserRejection = true;
                 fanKw = ecoStage.rejectionCost(towerCtx, Q_kw + compressorKw, isFullFc).fanKw;
             } else if (economizer.type !== 'fc_coil') {
                 const ecoCost = ecoStage.rejectionCost(stageCtx, Q_kw + compressorKw, isFullFc);
@@ -314,6 +314,7 @@
                 const sinkStage = CoolingStages.get(mechanical.condenserSink);
                 const sinkCost = sinkStage.rejectionCost({
                     ...ctx,
+                    isCondenserRejection: true,
                     heatLoadKw: Q_kw,
                     devices: ctx.equip?.[mechanical.sinkEquipKey || 'cooling_tower']
                 }, chRes.rejectToSinkKw, false);

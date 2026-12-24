@@ -439,23 +439,36 @@ const ASSUMPTIONS = {
   },
 
   // ── [Round 6 / V13.1] 室外排熱風扇變頻 (P0-F1 / F4 收斂避免過度折減) ──────
-  heat_rej_vfd_slope_per_k: {
-    val: 0.015, unit: '1/K',
-    label: '乾冷器/絕熱塔外氣低於自然冷卻門檻時，每低 1°C 風扇轉速調降比例',
-    label_en: 'Dry cooler / adiabatic tower fan speed reduction rate per 1°C below FC threshold',
-    ref: 'V13.1 收斂（原 0.022）：符合鰭片盤管空氣側熱傳係數 h_a ∝ v^0.65，避免與 design_plr 疊乘過度折減'
+  // V13.2：不再用「每低 1 °C 降幾 %」的手調斜率，改由 HeatRejectionFanEngine 以 ε-NTU 反推維持出水溫所需轉速
+  evap_tower_air_capacity_ratio: {
+    val: 4.76, unit: 'ratio',
+    label: '蒸發式水塔 100% 轉速時，空氣側與水側的等效熱容量比（焓差法）',
+    label_en: 'Evaporative tower air/water equivalent capacity ratio at 100% fan speed (enthalpy basis)',
+    ref: '由 BAC FXV3-1426-28D-40 原廠部分負載表 15 點擬合（50→32 °C，WB 18.2–27.3 °C），轉速均方根誤差 0.4 個百分點；⚠ 其他塔型沿用'
   },
-  evap_tower_vfd_slope_per_k: {
-    val: 0.018, unit: '1/K',
-    label: '蒸發式冷卻塔濕球低於設計基準時，每低 1°C 風扇轉速調降比例',
-    label_en: 'Evaporative cooling tower fan speed reduction rate per 1°C below design wet bulb',
-    ref: 'V13.1 收斂（原 0.025）：ASHRAE 90.1 / CTI 變速冷卻塔實務控制斜率'
+  evap_tower_ua_speed_exp: {
+    val: 0.35, unit: '-',
+    label: '蒸發式水塔熱傳能力 UA 隨風扇轉速變化的指數',
+    label_en: 'Evaporative tower UA exponent versus fan speed',
+    ref: '同上，BAC FXV3-1426-28D-40 原廠部分負載表擬合'
+  },
+  evap_tower_fan_min_speed: {
+    val: 0.33, unit: 'ratio',
+    label: '蒸發式水塔風扇最低變頻轉速',
+    label_en: 'Evaporative tower fan minimum VFD speed',
+    ref: 'BAC FXV3-1426-28D-40 原廠部分負載表最低運轉點 33%'
+  },
+  dry_cooler_ua_speed_exp: {
+    val: 0.50, unit: '-',
+    label: '乾冷器／絕熱塔盤管熱傳能力 UA 隨風扇轉速變化的指數',
+    label_en: 'Dry / adiabatic cooler UA exponent versus fan speed',
+    ref: '⚠ 推測：空氣側 h ∝ v^0.65，扣除管內側熱阻後整體約 0.5；無原廠部分負載表，取得後應校正'
   },
   heat_rej_fan_min_speed: {
     val: 0.55, unit: 'ratio',
-    label: '室外排熱風扇（乾冷器/冷卻塔/絕熱塔）連續運轉最低變頻轉速',
-    label_en: 'Outdoor heat rejection fan minimum VFD operating speed floor',
-    ref: 'V13.1 收斂（原 0.45）：EC 風扇/VFD 馬達散熱與最小迎面風速下限（55% 轉速 ≈ 25% 功率）'
+    label: '乾冷器／絕熱塔風扇最低變頻轉速',
+    label_en: 'Dry / adiabatic cooler fan minimum VFD speed',
+    ref: '⚠ 維持 V13.1 設定值；無原廠部分負載表佐證，取得後應校正'
   },
   // ── [Round 6] 終端設備運轉中最低轉速 (P0-T1) ────────────────────────────
   cdu_pump_min_speed_active: {

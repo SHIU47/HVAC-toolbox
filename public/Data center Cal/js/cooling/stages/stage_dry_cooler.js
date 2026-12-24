@@ -39,10 +39,12 @@
             const t_supply_c = ctx.t_supply_c ?? ctx.sys?.fwsSupplyC ?? 42.0;
             const freeThresh = t_supply_c - approach - pheApproach;
 
-            // R6 P0-F1: 外氣達自然冷卻門檻時風扇需 100% 轉速才能維持設計 approach；
-            // 低於門檻時依過冷裕度線性降速，功耗再由三次方親和律計算
-            const subcoolMarginC = Math.max(0, freeThresh - w.db);
-            const ambSpeed = isFullFc ? Math.max(fanMinSpeed, 1.0 - root.A('heat_rej_vfd_slope_per_k') * subcoolMarginC) : 1.0;
+            // V13.2：門檻溫度時 100% 轉速剛好維持設計 approach；低於門檻時以 ε-NTU 反推所需轉速
+            const tOut = t_supply_c - pheApproach;
+            const tIn = Math.max(tOut + 1, (ctx.t_return_c ?? ctx.sys?.fwsReturnC ?? (t_supply_c + 10)) - pheApproach);
+            const ambSpeed = isFullFc
+                ? Math.max(fanMinSpeed, root.HeatRejectionFanEngine.drySpeed({ tIn, tOut, tAir: freeThresh }, { tIn, tOut, tAir: w.db }))
+                : 1.0;
             const speedRatio = Math.max(fanMinSpeed, Math.min(1.0, loadRatio * ambSpeed));
 
             let fanKw = 0;

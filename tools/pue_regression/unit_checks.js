@@ -3515,15 +3515,16 @@ function sizeCduToDeratedN1(S) {
   const projPath = path.resolve(__dirname, 'fixtures/PUE_Project_高雄 (Kaohsiung)_20260901.json');
   if (fs.existsSync(projPath)) {
     // V12 E5：冰水負載加入機房 CRAH 風扇熱（本專案為舊型錄 CRAH，風扇約 80 W/kW），基準 1.158/1.121 → 1.164/1.124
-    test('R6 Benchmark: 17.95 MW Kaohsiung project 4.5% loss PUE is 1.164 ± 0.005 and DU-01 is 1.124 ± 0.005 (V12: CRAH fan heat)', () => {
+    // V13.2：絕熱塔風扇改用 ε-NTU（排熱占 IT 1.55% → 0.73%），基準 1.164 → 1.153
+    test('R6 Benchmark: 17.95 MW Kaohsiung project 4.5% loss PUE is 1.153 ± 0.005 and DU-01 is 1.116 ± 0.005 (V13.2: e-NTU fan)', () => {
       const projRaw = fs.readFileSync(projPath, 'utf8');
       S.deserializeProject(projRaw);
       S.state.facilityElectricalLossPct = 4.5;
       S.calculate();
       const pue = S.state.results.overall.annualPue;
       const du1Pue = S.state.results.byDu[0]?.annualPue;
-      assert(Math.abs(pue - 1.164) < 0.005, `17.95MW project PUE must be ~1.164, got ${pue}`);
-      assert(Math.abs(du1Pue - 1.124) < 0.005, `DU-01 PUE must be ~1.124, got ${du1Pue}`);
+      assert(Math.abs(pue - 1.153) < 0.005, `17.95MW project PUE must be ~1.153, got ${pue}`);
+      assert(Math.abs(du1Pue - 1.116) < 0.005, `DU-01 PUE must be ~1.116, got ${du1Pue}`);
     });
   }
 })();
@@ -7084,8 +7085,7 @@ test('V13.1-F1~F4 chiller COP fix, tower catalog filters, Trim/WSE archHasPhe, a
   assert.strictEqual(A1('design_chw_supply_c'), 20.0);
   assert.strictEqual(A1('design_chw_return_c'), 30.0);
   assert.strictEqual(A1('chiller_cop_max'), 10.5);
-  assert.strictEqual(A1('heat_rej_vfd_slope_per_k'), 0.015);
-  assert.strictEqual(A1('evap_tower_vfd_slope_per_k'), 0.018);
+  // V13.2：手調斜率已改為 ε-NTU（見 V13.2-5）
   assert.strictEqual(A1('heat_rej_fan_min_speed'), 0.55);
 
   const S = ctx1.AppStore;
@@ -7194,6 +7194,75 @@ test('V13.1-F1~F4 chiller COP fix, tower catalog filters, Trim/WSE archHasPhe, a
     S.deserializeProject(JSON.stringify(p));
     assert.strictEqual(JSON.stringify(S.state.assumptions_override), '{}');
     assert.strictEqual(ctx.A('chiller_cop_max'), 10.5);
+  });
+})();
+
+// ── V13.2 Phase 2：自然冷卻盤管欄位、風扇 ε-NTU、WSE 板熱壓損、選型降額額定點 ──
+(function () {
+  const ctx = freshCtx();
+  const fs = require('fs');
+  const path = require('path');
+
+  test('V13.2-4 FC coil is read from has_fc_coil; every air-cooled model carries the field', () => {
+    const H = ctx.CoolingArchHelpers;
+    const dir = path.resolve(__dirname, '../../public/Data center Cal/device_catalog');
+    ['verified/chiller', 'chiller/carrier', 'chiller/schneider', 'chiller/trane', 'chiller/vertiv', 'chiller/york'].forEach(f => {
+      Object.entries(JSON.parse(fs.readFileSync(path.join(dir, f + '.json'), 'utf8'))).forEach(([k, v]) => {
+        if (v && v.chiller_type === 'air_cooled') assert.strictEqual(typeof v.has_fc_coil, 'boolean', f + ' ' + k);
+      });
+    });
+    const cat = ctx.CatalogManager.catalogs.chiller_air;
+    const has = (re) => cat.filter(c => re.test(c.model)).map(c => H.hasIntegratedFcCoil({ sizing: [{ key: 'air_cooled_chiller', selectedModel: c.model, catalog: cat }] }));
+    const all = (re, v) => { const r = has(re); assert(r.length > 0 && r.every(x => x === v), re + ' must be ' + v); };
+    all(/XCAC.*Economizer/, false);
+    all(/XCAF/, true);
+    all(/WPA .*Free Cooling/, true);
+    all(/WPA .*Standard/, false);
+    all(/Explorer WSF/, true);
+    all(/i-FR2-FC/, true);
+    assert.strictEqual(H.hasIntegratedFcCoil({ hasFcCoil: false, sizing: [{ key: 'air_cooled_chiller', selectedModel: 'Uniflair XCAF1913A' }] }), false, 'explicit setting wins');
+    assert.strictEqual(H.hasIntegratedFcCoil({ sizing: [{ key: 'air_cooled_chiller', selectedModel: 'OLD XCAF', catalog: [{ model: 'OLD XCAF' }] }] }), true, 'old embedded catalog keeps XCAF');
+  });
+
+  test('V13.2-5a tower fan speed reproduces the BAC part-load table (every point within 2 pts)', () => {
+    const tw = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../public/Data center Cal/device_catalog/verified/cooling_tower.json'), 'utf8'));
+    const rows = Object.values(tw).find(x => x && x._part_load)._part_load;
+    assert.strictEqual(rows.length, 15);
+    rows.forEach(r => {
+      const s = ctx.HeatRejectionFanEngine.wetSpeed({ tIn: 50, tOut: 32, tAir: 29 }, { tIn: 50, tOut: 32, tAir: r.wb_c }) * 100;
+      assert(Math.abs(s - r.fan_speed_pct) < 2, `WB ${r.wb_c}: ${s.toFixed(1)} vs ${r.fan_speed_pct}`);
+    });
+  });
+
+  test('V13.2-5b fan speed is 100% at the design point, monotonic, and condenser duty gets no low-WB discount', () => {
+    const E = ctx.HeatRejectionFanEngine;
+    const at = (t) => E.drySpeed({ tIn: 45, tOut: 35, tAir: 30 }, { tIn: 45, tOut: 35, tAir: t });
+    assert(at(30) > 0.999 && at(33) === 1);
+    let prev = 1.01;
+    for (let t = 30; t >= 0; t -= 2) { const s = at(t); assert(s < prev && s > 0, 'monotonic at ' + t); prev = s; }
+    const tower = ctx.CoolingStages.get('evap_tower');
+    const speed = (wb, cond) => tower.rejectionCost({ w: { db: wb + 4, wb }, t_supply_c: 37, t_return_c: 47, approach_c: 4, isCondenserRejection: cond }, 1000, true).diag.speedRatio;
+    assert.strictEqual(speed(20, true), 1, 'CEWT already follows WB, so fan must stay at full speed');
+    assert(speed(20, false) < 0.6, 'free cooling slows the fan');
+  });
+
+  test('V13.2-9 air-side WSE pump head includes the PHE drop', () => {
+    const S = ctx.AppStore, A = ctx.A;
+    const head = (id) => ctx.SizingEngine.designPumps(ctx.CoolingArchRegistry.get(id), { chwSupplyC: 20, chwReturnC: 30 }, 'air', 1000).find(p => p.key === 'fw_pump').head_m;
+    assert.strictEqual(head('water_cooled_chiller') - head('air_cooled_chiller'), A('phe_primary_side_drop_m'));
+  });
+
+  test('V13.2-12 sizing derate uses the model rated condenser temperature (same as hourly model)', () => {
+    const S = ctx.AppStore;
+    S.calculate();
+    const air = S.state.halls[0].dus[0].plantDesign.fanwallSystem;
+    const item = air.sizing.find(s => s.key === 'air_cooled_chiller');
+    const o = item.optionPreview.find(p => /i-FR2-FC/.test(p.model));
+    const c = item.catalog.find(x => x.model === o.model);
+    const dCond = S.designConditions();
+    const exp = ctx.ChillerEngine.deratedCapacityKW({ cooling_capacity_kw: c.capKw, chiller_type: 'air_cooled', cop_curve: c.cop_curve || { type: 'fixed' },
+      t_chws_design: c.t_chws_c, t_cewt_design_c: c.t_cewt_design_c, category: c.category }, air.chwSupplyC, undefined, dCond.designDb).derate_factor;
+    assert(typeof c.t_cewt_design_c === 'number' && Math.abs(o.derate - exp) < 1e-9, `${o.derate} vs ${exp}`);
   });
 })();
 

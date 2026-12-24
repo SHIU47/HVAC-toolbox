@@ -83,6 +83,21 @@
         return p ? !!p.default : false;
     }
 
+    /**
+     * V13.2：氣冷冰機是否內建水側自然冷卻盤管。依型錄欄位 has_fc_coil 判斷，不再比對型號文字
+     * （XCAC 的 Economizer 是壓縮機經濟器，不是盤管；STULZ「Free Cooling」曾因空格漏判）。
+     * sys.hasFcCoil 明確設定時優先；舊專案檔內嵌的型錄沒有此欄位時，只認 XCAF 系列。
+     */
+    function hasIntegratedFcCoil(sys, equip) {
+        if (sys?.hasFcCoil === true || sys?.hasFcCoil === false) return sys.hasFcCoil;
+        const item = (sys?.sizing || []).find(s => s.key === 'air_cooled_chiller');
+        const model = item?.selectedModel ?? equip?.air_cooled_chiller?.[0]?.model;
+        if (!model) return false;
+        const find = (list) => (list || []).find(c => c.model === model);
+        const flag = find(item?.catalog)?.has_fc_coil ?? find(root.CatalogManager?.catalogs?.chiller_air)?.has_fc_coil;
+        return (typeof flag === 'boolean') ? flag : /XCAF/i.test(model);
+    }
+
     /** V13: 判斷氣冷系統是否使用 RDHX 背板終端（相容舊 architecture:'rdhx' 與新 airTerminalType:'rdhx'） */
     function isRdhxTerminal(archDesc, sys) {
         return !!(archDesc?.flags?.isRdhx || sys?.airTerminalType === 'rdhx');
@@ -150,6 +165,7 @@
         modeFromEco,
         chillerFallbackCop,
         archHasPhe,
+        hasIntegratedFcCoil,
         isRdhxTerminal,
         rdhxTerminalEquipment,
         usesPrimarySecondary,
