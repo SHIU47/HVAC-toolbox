@@ -19,6 +19,7 @@ const I18N = {
         recommended: '建議',
         types: {
             end_suction: ['端吸式', '中小流量通用，背拉式好維修'],
+            close_coupled: ['直結式', '葉輪直接裝在馬達軸上，無聯軸器、免對心'],
             split_case: ['雙吸中開式', '大流量、高效率、NPSHr 低'],
             inline: ['立式管道泵', '省空間，直接裝在管線上'],
             multistage: ['立式多段泵', '小流量、高揚程'],
@@ -49,8 +50,8 @@ const I18N = {
         },
         notes: [
             '流量 <code>Q = 熱負荷 / (ρ · cp · ΔT)</code>，ρ、cp 依泵送水溫計算；冷卻水熱負荷 = RT × 冷凝熱係數 (≈ 1 + 1/COP)。',
-            '泵曲線以 BEP 無因次模型建立 <code>H = Hbep · [s·r² − (s−1)(Q/Qbep)²]</code>，s 為關斷揚程比（依泵型 1.15–1.45）。',
-            '效率曲線 <code>η/ηbep = x(2−x)</code>（x ≤ 1）、<code>1 − (x−1)²</code>（x > 1），x = Q/(r·Qbep)；BEP 效率依泵型、流量規模與比轉速估算，也可改用型錄值。',
+            '泵曲線以 BEP 無因次模型建立 <code>H = r²·Hbep · (s − c₂x² − c₃x³)</code>，x = Q/(r·Qbep)，通過關斷點 s、BEP 與曲線末端 (xEnd, hEnd)；形狀對照 Grundfos NBG/NKG 60 Hz 型錄校正（端吸 s ≈ 1.08 含低流量微駝峰、末端 1.3 Qbep @ 0.76 Hbep）。',
+            '效率曲線 <code>η/ηbep = 1 − (1−x)^m</code>（x ≤ 1）、<code>1 − c(x−1)²</code>（x > 1），對照型錄 x = 0.55 / 0.7 / 1.3 時 ≈ 0.86 / 0.95 / 0.95；軸功率 <code>P = ρgQH/η</code>（關斷 ≈ 0.43 Pbep、末端 ≈ 1.05 Pbep），揚程、效率、功率三條曲線互相一致。BEP 效率依泵型、流量規模與比轉速估算，也可改用型錄值。',
             '比轉速 <code>nq = n·√(Q/吸入口數) / (H/段數)^0.75</code>（rpm、m³/s、m）。NPSHr 由吸入比轉速 Nss（US）推估，並隨 n² 變化。',
             'NPSHa：開放水池 <code>Patm/ρg + 水位 − 吸入損失 − Pv/ρg</code>；密閉系統 <code>(P入口 + Patm)/ρg − Pv/ρg</code>。需求裕度取 max(1.1·NPSHr, NPSHr + 0.6 m)。',
             '馬達以 100% 轉速運轉點軸功率 × 服務係數（≤7.5 kW: 1.25、≤22 kW: 1.15、其餘 1.10）選 IEC 標準容量，並檢查單台 run-out 全曲線不過載；效率採 IE3 4P 參考值，VFD 效率 97%。',
@@ -76,6 +77,7 @@ const I18N = {
         recommended: 'Rec.',
         types: {
             end_suction: ['End suction', 'General purpose, back pull-out'],
+            close_coupled: ['Close-coupled', 'Impeller on motor shaft, no coupling or alignment'],
             split_case: ['Split case', 'Large flow, high efficiency, low NPSHr'],
             inline: ['Vertical inline', 'Compact, installs in the pipe'],
             multistage: ['Vertical multistage', 'Low flow, high head'],
@@ -106,8 +108,8 @@ const I18N = {
         },
         notes: [
             'Flow <code>Q = load / (ρ · cp · ΔT)</code> with ρ, cp at the pumped water temperature; CW load = RT × heat rejection factor (≈ 1 + 1/COP).',
-            'Pump curve from a BEP-normalised model <code>H = Hbep · [s·r² − (s−1)(Q/Qbep)²]</code>; s is the shut-off ratio (1.15–1.45 by type).',
-            'Efficiency <code>η/ηbep = x(2−x)</code> (x ≤ 1), <code>1 − (x−1)²</code> (x > 1), x = Q/(r·Qbep). BEP efficiency estimated from type, size and specific speed, or entered from a catalog.',
+            'Pump curve from a BEP-normalised model <code>H = r²·Hbep · (s − c₂x² − c₃x³)</code>, x = Q/(r·Qbep), through shut-off s, BEP and curve end (xEnd, hEnd); shapes calibrated to Grundfos NBG/NKG 60 Hz curves (end suction s ≈ 1.08 with a slight low-flow hump, end at 1.3 Qbep @ 0.76 Hbep).',
+            'Efficiency <code>η/ηbep = 1 − (1−x)^m</code> (x ≤ 1), <code>1 − c(x−1)²</code> (x > 1), matching catalog ≈ 0.86 / 0.95 / 0.95 at x = 0.55 / 0.7 / 1.3; shaft power <code>P = ρgQH/η</code> (shut-off ≈ 0.43 Pbep, curve end ≈ 1.05 Pbep). BEP efficiency estimated from type, size and specific speed, or entered from a catalog.',
             'Specific speed <code>nq = n·√(Q/eyes) / (H/stages)^0.75</code> (rpm, m³/s, m). NPSHr from suction specific speed Nss (US), scaled with n².',
             'NPSHa: open basin <code>Patm/ρg + level − suction loss − Pv/ρg</code>; pressurized <code>(Ps + Patm)/ρg − Pv/ρg</code>. Required margin max(1.1·NPSHr, NPSHr + 0.6 m).',
             'Motor = shaft power at 100% speed × service factor (≤7.5 kW 1.25, ≤22 kW 1.15, else 1.10), next IEC size, checked non-overloading to single-pump run-out. IE3 4P efficiency, VFD 97%.',

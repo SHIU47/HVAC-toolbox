@@ -16,48 +16,54 @@ const FanEngine = (() => {
     const PL_F = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3];
 
     // x: Q/Q_bep；p: Δp/Δp_bep（全壓，Plug 為靜壓）；w: 軸功率/P_bep
-    // psi/phi: BEP 壓力 / 流量係數；eta: BEP 效率；stall: 失速 (surge) 區上限 x
+    // psi/phi: BEP 壓力 / 流量係數；eta: BEP 效率；stall: 失速 (surge) 區上限 x（≈ 壓力峰值，左側 dp/dQ>0 不穩定）
+    // p、w 依同一 x 網格製表，使隱含效率 η/η_bep = x·p/w 在 x=1 單峰；FC 軸功率隨風量持續上升（overloading）
+    // 對照峰緯 (Feng Wei) 型錄校正（AMCA 210 / CNS 7778）：
+    //   FBD #4 雙吸多翼 D=0.65 m、400 rpm：266–408 m³/min、靜壓 25→6 mmAq → φ_bep≈1.0、ψt≈2.6、ηt≈0.68；出口 0.52 m² (1.23·D²)
+    //   FAS #5 後傾單吸 D=0.75 m、900 rpm：BEP ≈220 m³/min、67.9 mmAq、3.15 kW → φ≈0.235、ψt≈0.93、ηt≈0.81；出口 0.495 m² (0.88·D²)
+    //   FVA 24" 直結軸流 1750 rpm：272 CMM @ 22.8 mmAq → φ≈0.28、ψt≈0.20
+    // aOut / aIn：出口 / 入口面積 ÷ D²（AMCA 以風機出口全面積計算動壓；軸流取外殼全斷面）
     const TYPES = {
         fc: {
-            x: [0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8],
-            p: [0.95, 0.92, 1.00, 1.07, 1.06, 1.00, 0.88, 0.70, 0.47, 0.20],
-            w: [0.35, 0.42, 0.55, 0.71, 0.86, 1.00, 1.10, 1.15, 1.14, 1.03],
-            psi: 2.2, phi: 0.60, eta: 0.65, stall: 0.6, tipMax: 32, housed: true, aOut: 0.75, aIn: 2 * 0.785 * 0.75 * 0.75,
+            x: [0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.50, 1.60, 1.70, 1.80],
+            p: [0.95, 0.945, 0.935, 0.92, 0.905, 0.90, 0.93, 0.99, 1.035, 1.03, 1.00, 0.93, 0.85, 0.73, 0.60, 0.47, 0.33, 0.20, 0.08],
+            w: [0.40, 0.43, 0.465, 0.51, 0.555, 0.60, 0.665, 0.76, 0.86, 0.935, 1.00, 1.06, 1.12, 1.17, 1.22, 1.27, 1.31, 1.35, 1.39],
+            psi: 2.6, phi: 1.0, eta: 0.67, stall: 0.8, tipMax: 32, housed: true, aOut: 1.18, aIn: 1.62, rAdjMin: 0.8,
             drives: ['belt', 'direct'], igv: true
         },
         bc: {
-            x: [0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6],
-            p: [1.25, 1.27, 1.27, 1.22, 1.13, 1.00, 0.82, 0.58, 0.28],
-            w: [0.40, 0.50, 0.63, 0.77, 0.92, 1.00, 1.04, 1.02, 0.90],
-            psi: 1.0, phi: 0.25, eta: 0.80, stall: 0.4, tipMax: 65, housed: true, aOut: 0.55, aIn: 0.785 * 0.7 * 0.7,
+            x: [0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.50, 1.60],
+            p: [1.00, 0.99, 0.985, 0.99, 1.015, 1.06, 1.105, 1.125, 1.11, 1.065, 1.00, 0.91, 0.785, 0.635, 0.46, 0.27, 0.08],
+            w: [0.32, 0.365, 0.41, 0.46, 0.525, 0.61, 0.715, 0.82, 0.91, 0.97, 1.00, 1.015, 1.015, 0.955, 0.83, 0.655, 0.37],
+            psi: 0.95, phi: 0.24, eta: 0.81, stall: 0.7, tipMax: 65, housed: true, aOut: 0.86, aIn: 0.89, rAdjMin: 0.8,
             drives: ['belt', 'direct'], igv: true
         },
         af: {
-            x: [0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6],
-            p: [1.18, 1.24, 1.33, 1.27, 1.15, 1.00, 0.80, 0.55, 0.25],
-            w: [0.38, 0.47, 0.62, 0.78, 0.93, 1.00, 1.02, 0.97, 0.84],
-            psi: 1.0, phi: 0.22, eta: 0.86, stall: 0.45, tipMax: 70, housed: true, aOut: 0.55, aIn: 0.785 * 0.7 * 0.7,
+            x: [0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.50, 1.60],
+            p: [0.97, 0.96, 0.955, 0.96, 0.985, 1.035, 1.095, 1.13, 1.12, 1.07, 1.00, 0.90, 0.77, 0.62, 0.45, 0.26, 0.07],
+            w: [0.30, 0.35, 0.40, 0.45, 0.52, 0.61, 0.72, 0.83, 0.915, 0.97, 1.00, 1.005, 0.995, 0.93, 0.81, 0.64, 0.355],
+            psi: 1.0, phi: 0.22, eta: 0.86, stall: 0.7, tipMax: 70, housed: true, aOut: 0.86, aIn: 0.89, rAdjMin: 0.8,
             drives: ['belt', 'direct'], igv: true
         },
         plug: {
-            x: [0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8],
-            p: [1.30, 1.31, 1.29, 1.22, 1.12, 1.00, 0.84, 0.64, 0.40, 0.12],
-            w: [0.35, 0.45, 0.58, 0.75, 0.91, 1.00, 1.08, 1.12, 1.10, 1.00],
-            psi: 0.95, phi: 0.20, eta: 0.72, stall: 0.4, tipMax: 65, housed: false, staticBasis: true, aIn: 0.785 * 0.7 * 0.7,
+            x: [0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.50, 1.60, 1.70, 1.80],
+            p: [1.06, 1.06, 1.06, 1.07, 1.09, 1.11, 1.13, 1.13, 1.11, 1.065, 1.00, 0.92, 0.82, 0.71, 0.58, 0.45, 0.31, 0.17, 0.03],
+            w: [0.35, 0.40, 0.45, 0.51, 0.58, 0.655, 0.74, 0.82, 0.90, 0.96, 1.00, 1.025, 1.035, 1.035, 1.025, 1.005, 0.98, 0.955, 0.93],
+            psi: 0.95, phi: 0.20, eta: 0.72, stall: 0.65, tipMax: 65, housed: false, staticBasis: true, aIn: 0.785 * 0.7 * 0.7, rAdjMin: 0.8,
             drives: ['ec', 'direct', 'belt'], igv: false
         },
         tubeaxial: {
-            x: [0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0, 1.2, 1.4, 1.5],
-            p: [2.00, 1.70, 1.35, 1.22, 1.25, 1.24, 1.18, 1.00, 0.72, 0.38, 0.18],
-            w: [1.60, 1.45, 1.25, 1.12, 1.08, 1.06, 1.04, 1.00, 0.92, 0.80, 0.73],
-            psi: 0.22, phi: 0.30, eta: 0.68, stall: 0.7, tipMax: 90, housed: true, hub: 0.4,
+            x: [0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.55, 0.60, 0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.45],
+            p: [1.90, 1.72, 1.52, 1.33, 1.18, 1.10, 1.08, 1.09, 1.13, 1.12, 1.075, 1.00, 0.885, 0.73, 0.54, 0.32, 0.20],
+            w: [1.55, 1.45, 1.34, 1.24, 1.15, 1.08, 1.06, 1.04, 1.02, 1.01, 1.005, 1.00, 0.985, 0.95, 0.89, 0.82, 0.78],
+            psi: 0.22, phi: 0.30, eta: 0.68, stall: 0.72, tipMax: 90, housed: true, hub: 0.4, rAdjMin: 0.6,
             drives: ['direct', 'belt'], igv: false, axial: true
         },
         vaneaxial: {
-            x: [0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0, 1.2, 1.4, 1.5],
-            p: [2.30, 1.90, 1.50, 1.30, 1.30, 1.27, 1.19, 1.00, 0.70, 0.34, 0.15],
-            w: [1.75, 1.55, 1.30, 1.12, 1.07, 1.05, 1.03, 1.00, 0.90, 0.76, 0.70],
-            psi: 0.30, phi: 0.28, eta: 0.82, stall: 0.7, tipMax: 90, housed: true, hub: 0.5,
+            x: [0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.55, 0.60, 0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.47],
+            p: [2.15, 1.92, 1.68, 1.46, 1.28, 1.16, 1.12, 1.13, 1.17, 1.15, 1.09, 1.00, 0.88, 0.73, 0.55, 0.34, 0.20],
+            w: [1.65, 1.52, 1.39, 1.27, 1.17, 1.09, 1.065, 1.045, 1.025, 1.012, 1.004, 1.00, 0.985, 0.95, 0.895, 0.82, 0.77],
+            psi: 0.30, phi: 0.28, eta: 0.82, stall: 0.72, tipMax: 90, housed: true, hub: 0.5, rAdjMin: 0.6,
             drives: ['direct', 'belt'], igv: false, axial: true
         }
     };
@@ -66,7 +72,7 @@ const FanEngine = (() => {
         t.xEnd = t.x[t.x.length - 1];
         t.mp = slopes(t.x, t.p);
         t.mw = slopes(t.x, t.w);
-        if (t.axial) { t.aOut = 0.785 * (1 - t.hub * t.hub); t.aIn = t.aOut; }
+        if (t.axial) { t.aOut = 0.785; t.aIn = 0.785; }
     }
 
     // AMCA 201 system effect 預設 loss coefficient（× 該處動壓）— 近似值，可覆寫
@@ -219,7 +225,10 @@ const FanEngine = (() => {
         const cands = [];
         let iUp = R20.findIndex(d => d / 1000 >= Dexact);
         if (iUp < 0) iUp = R20.length - 1;
-        [iUp - 1, iUp, iUp + 1].forEach(i => {
+        // 直結：需讓設計轉速貼近馬達極數轉速 → 擴大尺寸搜尋範圍，以葉片角度（軸流）或葉輪寬度（離心）微調匹配
+        const poles = POLE_RPM[g.hz] || POLE_RPM[60];
+        const span = drive === 'direct' ? [-4, -3, -2, -1, 0, 1, 2, 3, 4] : [-1, 0, 1];
+        span.map(k => iUp + k).forEach(i => {
             if (i < 0 || i >= R20.length) return;
             const Dm = R20[i] / 1000;
             // 尺寸改變 → 動壓與 system effect 重算
@@ -229,24 +238,30 @@ const FanEngine = (() => {
             const u = solveU(t, Dm, rho, Qd, p);
             if (!u) return;
             const b = bep(t, Dm, u, rho, etaFor(Dm));
-            cands.push({ D: Dm, u, b, x: Qd / b.Qbep, pvO, pvI, sI, sO, ps, p });
+            const nC = 60 * u / (Math.PI * Dm);
+            const kMax = t.axial ? 1.1 : 1;                 // 軸流可加大葉片角度 ≈ +10%
+            const nP = poles.filter(n => n >= nC / kMax * 0.999).sort((a, b) => a - b)[0] || null;
+            const tipC = Math.PI * Dm * (drive === 'direct' && nP ? nP : nC) / 60;
+            cands.push({ D: Dm, u, b, x: Qd / b.Qbep, pvO, pvI, sI, sO, ps, p, nP, rN: nP ? nC / nP : 0, tip: tipC, eta: etaFor(Dm) });
         });
         if (!cands.length) { res.ok = false; res.noFit = true; return res; }
-        const score = c => Math.abs(c.x - xd) + (c.x < t.stall + 0.15 ? 1 : 0) + (c.x > Math.min(1.25, t.xEnd - 0.15) ? 1 : 0);
+        const score = c => Math.abs(c.x - xd) + (c.x < t.stall + 0.15 ? 1 : 0) + (c.x > Math.min(1.25, t.xEnd - 0.15) ? 1 : 0)
+            + (drive === 'direct' ? (c.nP ? 1.5 * Math.abs(1 - c.rN) + (c.rN < t.rAdjMin ? 3 : 0) : 6) : 0)
+            + Math.max(0, c.tip / t.tipMax - 0.85) * 2 + (1 - c.eta / t.eta);     // 葉尖速度（噪音）與尺寸效率
         const sel = cands.reduce((a, c) => score(c) < score(a) ? c : a);
         D = sel.D; pvOut = sel.pvO; pvIn = sel.pvI; seIn = sel.sI; seOut = sel.sO; psReq = sel.ps; pReq = sel.p;
-        const etaBep = etaFor(D);
+        // 直結匹配係數 kAdj = 設計轉速 / 極數轉速（以葉片角度 / 葉輪寬度達成，效率略降）
+        const kAdj = drive === 'direct' && sel.nP ? Math.min(t.axial ? 1.1 : 1, Math.max(t.rAdjMin, sel.rN)) : 1;
+        const etaBep = etaFor(D) * (1 - 0.4 * Math.abs(1 - kAdj));
         const uReq = sel.u;
         const nReq = 60 * uReq / (Math.PI * D);
 
         // 3) 傳動與轉速
         let nMax = nReq, motorRpm = null, ratio = null;
         if (drive === 'direct') {
-            const poles = POLE_RPM[g.hz] || POLE_RPM[60];
-            const ok = poles.filter(n => n >= nReq * 0.999).sort((a, b) => a - b);
-            nMax = ok.length ? ok[0] : poles[0];
+            nMax = sel.nP || Math.max(...poles);
             motorRpm = nMax;
-            if (!ok.length) res.warnings.push({ lvl: 'fail', key: 'wDirectSlow', v: nReq.toFixed(0) });
+            if (!sel.nP) res.warnings.push({ lvl: 'fail', key: 'wDirectSlow', v: nReq.toFixed(0) });
         } else if (drive === 'belt') {
             motorRpm = g.hz == 50 ? 1450 : 1750;
             ratio = motorRpm / nReq;
@@ -256,10 +271,11 @@ const FanEngine = (() => {
             if (nReq > nMax) res.warnings.push({ lvl: 'fail', key: 'wEcSpeed', v: nReq.toFixed(0) });
         }
         const hasVfd = g.control === 'vav' || drive === 'ec' || g.vfd;
-        const nRun = (drive === 'direct' && !hasVfd) ? nMax : nReq;
+        // 直結：馬達以極數轉速運轉，葉片角度 / 寬度調整後的等效葉尖速度 = 實際 × kAdj
+        const nRun = drive === 'direct' ? (hasVfd ? nReq / kAdj : nMax) : nReq;
         // 馬達選定轉速：有 VFD / EC 時以設計轉速為上限
-        const nTop = hasVfd ? nReq : Math.max(nMax, nReq);
-        const uRun = Math.PI * D * nRun / 60, uMax = Math.PI * D * nTop / 60;
+        const nTop = drive === 'direct' ? nMax : hasVfd ? nReq : Math.max(nMax, nReq);
+        const uRun = Math.PI * D * nRun / 60 * kAdj, uMax = Math.PI * D * nTop / 60 * kAdj;
         const bRun = bep(t, D, uRun, rho, etaBep);
         const bMax = bep(t, D, uMax, rho, etaBep);
 
@@ -374,7 +390,7 @@ const FanEngine = (() => {
         if (op.x < t.stall) W.push({ lvl: 'fail', key: 'wOpStall', v: (op.x * 100).toFixed(0) });
         if (opI && opI.beyond) W.push({ lvl: 'warn', key: 'wRunout' });
         if (drive === 'direct' && !hasVfd && op.Qt > Qtot * 1.05) W.push({ lvl: 'warn', key: 'wOverflow', v: ((op.Qt / Qtot - 1) * 100).toFixed(0) });
-        if (drive === 'direct' && nReq / nMax < 0.75) W.push({ lvl: hasVfd ? 'info' : 'warn', key: 'wDirectMismatch', v: (nReq / nMax * 100).toFixed(0) });
+        if (drive === 'direct' && sel.rN < t.rAdjMin) W.push({ lvl: hasVfd ? 'info' : 'warn', key: 'wDirectMismatch', v: (sel.rN * 100).toFixed(0) });
         if (!motor.nonOverload) W.push({ lvl: 'warn', key: 'wOverload', v: Pmax.toFixed(1) });
         if (t.axial && Pshut > motor.kw * (motor.ec ? 1 : motor.eff) * 0.98) W.push({ lvl: 'warn', key: 'wAxialShut', v: Pshut.toFixed(1) });
         if (tip > t.tipMax) W.push({ lvl: 'warn', key: 'wTip', v: tip.toFixed(0) });
@@ -391,7 +407,7 @@ const FanEngine = (() => {
         Object.assign(res, {
             type: g.type, drive, rho, rhoStd: RHO_STD, pAtm, Qtot, N, Qd, xd, xSel: sel.x,
             pReq, psReq, psFix, pvOut, pvIn, se: { in: seIn, out: seOut, total: seIn + seOut },
-            pStd: pReq * RHO_STD / rho, D, nReq, nMax, nRun, nTop, motorRpm, ratio, tip, vOut, sigma, delta,
+            pStd: pReq * RHO_STD / rho, D, nReq, nMax, nRun, nTop, kAdj, motorRpm, ratio, tip, vOut, sigma, delta,
             fan: { Qbep: bRun.Qbep, pBep: bRun.pBep, Pbep: bRun.Pbep, etaBep },
             op, Pmax, Pshut, Pdesign, beltEff: bEff, motor, elecTot, airKW, wireToAir: airKW / elecTot,
             hasVfd, sys, partLoad, energy,

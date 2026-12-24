@@ -39,7 +39,7 @@ const PumpChart = (() => {
     function render(host, cfg) {
         host.innerHTML = '';
         host.style.position = 'relative';
-        const W = Math.max(300, host.clientWidth), H = Math.max(200, host.clientHeight);
+        const W = Math.max(240, host.clientWidth), H = Math.max(200, host.clientHeight);
         const svg = el('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': cfg.aria || '' }, host);
         const pw = W - M.l - (cfg.yR ? M.r : 16), ph = H - M.t - M.b;
 
@@ -80,8 +80,11 @@ const PumpChart = (() => {
                 t.textContent = (cfg.fmtR || fmtTick)(v);
             }
         }
-        for (let v = 0; v <= xs.max + 1e-9; v += xs.step) {
+        // 窄螢幕時刻度文字會互疊，依最長標籤寬度跳格標示
+        const xLblW = (cfg.fmtX || fmtTick)(xs.max).length * 6.4 + 10, xSkip = Math.max(1, Math.ceil(xLblW / (xs.step / xs.max * pw)));
+        for (let v = 0, i = 0; v <= xs.max + 1e-9; v += xs.step, i++) {
             el('line', { x1: X(v), x2: X(v), y1: M.t, y2: M.t + ph, class: 'ch-grid ch-grid-v' }, svg);
+            if (i % xSkip) continue;
             const t = el('text', { x: X(v), y: M.t + ph + 16, class: 'ch-tick', 'text-anchor': 'middle' }, svg);
             t.textContent = (cfg.fmtX || fmtTick)(v);
         }

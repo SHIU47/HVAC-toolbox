@@ -10,7 +10,7 @@ const PumpEngine = (() => {
     const KW_PER_RT = 3.51685;          // 1 USRT = 12,000 BTU/h = 3024 kcal/h
     const M3H_TO_GPM = 4.402868;
     const M_TO_FT = 3.280840;
-    const CURVE_END_X = 1.4;            // 型錄曲線末端 ≈ 140% BEP
+    const CURVE_END_X = 1.3;            // 預設型錄曲線末端（各泵型另有 xEnd）
     const POR = [0.70, 1.20];           // ANSI/HI 9.6.3 優先運轉區 (Preferred Operating Region)
     const VFD_EFF = 0.97;
 
@@ -40,25 +40,34 @@ const PumpEngine = (() => {
     // ---------- 泵型資料 ----------
     // shutoff：關斷揚程 / BEP 揚程；etaMax：大流量時 BEP 效率上限；qRef：達上限的每吸入口流量 (m³/h)
     // nq：建議比轉速範圍 (metric, rpm·√(m³/s)/m^0.75, 每段每吸入口)；nss：吸入比轉速 (US units)
+    // 曲線形狀（對照 Grundfos NBG/NKG 60 Hz 型錄曲線校正）：
+    //   shutoff = 關斷揚程/BEP 揚程；xEnd、hEnd = 曲線末端流量/Qbep 與揚程/Hbep
+    //   m = 左側效率指數 η/ηbep = 1−(1−x)^m；cR = 右側 η/ηbep = 1 − cR·(x−1)²
+    //   NBG 100-80-160 / 200-150-250 / 200-150-315.2：H0/Hbep 1.0–1.13（低流量微駝峰 ≈1.08–1.12）、末端 1.23–1.33 Qbep @ 0.72–0.83 Hbep、
+    //   η/ηbep：x=0.55→0.86、0.7→0.94、0.8→0.975、1.17→0.985、1.3→0.95；P2 關斷 ≈0.32–0.40、末端 ≈1.03–1.10 × P2bep
     const TYPES = {
         end_suction: {
-            shutoff: 1.22, etaMax: 0.86, qRef: 450, nq: [12, 60], suction: 1, multistage: false,
+            shutoff: 1.08, xEnd: 1.3, hEnd: 0.76, m: 2.5, cR: 0.6, etaMax: 0.86, qRef: 450, nq: [12, 60], suction: 1, multistage: false,
+            nss: 8500, rpmPref: [1750, 3500, 1160], zMax: 1
+        },
+        close_coupled: {
+            shutoff: 1.08, xEnd: 1.3, hEnd: 0.76, m: 2.5, cR: 0.6, etaMax: 0.84, qRef: 300, nq: [12, 60], suction: 1, multistage: false,
             nss: 8500, rpmPref: [1750, 3500, 1160], zMax: 1
         },
         split_case: {
-            shutoff: 1.15, etaMax: 0.91, qRef: 1500, nq: [18, 80], suction: 2, multistage: false,
+            shutoff: 1.18, xEnd: 1.3, hEnd: 0.75, m: 2.4, cR: 0.6, etaMax: 0.91, qRef: 1500, nq: [18, 80], suction: 2, multistage: false,
             nss: 9500, rpmPref: [1750, 1160, 3500], zMax: 1
         },
         inline: {
-            shutoff: 1.18, etaMax: 0.83, qRef: 300, nq: [10, 55], suction: 1, multistage: false,
+            shutoff: 1.10, xEnd: 1.3, hEnd: 0.76, m: 2.5, cR: 0.6, etaMax: 0.83, qRef: 300, nq: [10, 55], suction: 1, multistage: false,
             nss: 8500, rpmPref: [1750, 3500, 1160], zMax: 1
         },
         multistage: {
-            shutoff: 1.32, etaMax: 0.78, qRef: 80, nq: [8, 40], suction: 1, multistage: true,
+            shutoff: 1.28, xEnd: 1.3, hEnd: 0.70, m: 2.6, cR: 0.65, etaMax: 0.78, qRef: 80, nq: [8, 40], suction: 1, multistage: true,
             nss: 8000, rpmPref: [3500, 1750], zMax: 16
         },
         vertical_turbine: {
-            shutoff: 1.45, etaMax: 0.87, qRef: 900, nq: [25, 120], suction: 1, multistage: true,
+            shutoff: 1.50, xEnd: 1.3, hEnd: 0.70, m: 2.2, cR: 0.8, etaMax: 0.87, qRef: 900, nq: [25, 120], suction: 1, multistage: true,
             nss: 8000, rpmPref: [1750, 1160, 3500], zMax: 8
         }
     };
@@ -69,28 +78,32 @@ const PumpEngine = (() => {
     const MOTOR_EFF = [0.855, 0.865, 0.865, 0.895, 0.895, 0.917, 0.917, 0.924, 0.930, 0.936, 0.936, 0.941, 0.945, 0.950, 0.954, 0.954, 0.954, 0.958, 0.962, 0.962, 0.962, 0.962, 0.962, 0.962, 0.962];
 
     // ---------- 曲線模型 ----------
-    // H(Q, r) = Hbep·[s·r² − (s−1)·(Q/Qbep)²]
-    function headAt(p, Q, r) { return p.Hbep * (p.s * r * r - (p.s - 1) * Math.pow(Q / p.Qbep, 2)); }
-    // 相對效率 (以 BEP 效率為 1)，x = Q / (r·Qbep)
-    function relEff(x) {
-        if (x <= 0) return 0;
-        if (x <= 1) return x * (2 - x);
-        return Math.max(0, 1 - Math.pow(x - 1, 2));
+    // 無因次揚程 h(x) = s − c2·x² − c3·x³，通過 (0, s)、(1, 1)、(xEnd, hEnd)；x = Q/(r·Qbep)
+    // H(Q, r) = r²·Hbep·h(x)（相似定律）
+    function headCoef(t) {
+        const A = t.shutoff - 1, B = t.shutoff - t.hEnd, e2 = t.xEnd * t.xEnd, e3 = e2 * t.xEnd;
+        const c3 = (B - A * e2) / (e3 - e2);
+        return { s: t.shutoff, c2: A - c3, c3 };
     }
-    function effAt(p, Q, r) { return p.etaBep * relEff(Q / (r * p.Qbep)); }
+    const relHead = (p, x) => p.h.s - p.h.c2 * x * x - p.h.c3 * x * x * x;
+    function headAt(p, Q, r) { return r * r * p.Hbep * relHead(p, Q / (r * p.Qbep)); }
+    // 相對效率：左 1−(1−x)^m、右 1−cR(x−1)²（峰值在 BEP、一階導數連續）
+    function relEff(p, x) {
+        if (x <= 0) return 0;
+        if (x <= 1) return 1 - Math.pow(1 - x, p.m);
+        return Math.max(0.02, 1 - p.cR * (x - 1) * (x - 1));
+    }
+    function effAt(p, Q, r) { return p.etaBep * relEff(p, Q / (r * p.Qbep)); }
     // NPSHr ∝ n²，隨流量上升
     function npshrAt(p, Q, r) {
         const x = Q / (r * p.Qbep);
         return p.npshrBep * r * r * (0.35 + 0.65 * x * x);
     }
-    // 軸功率 kW
-    function shaftKW(p, Q, H, r, rho) {
-        const eta = effAt(p, Q, r);
-        if (eta <= 0.01) {
-            // 關斷極限：Q→0 時 ρgQH/η → r³·Pbep·s/2（與曲線連續）
-            return p.Pbep * Math.pow(r, 3) * p.s / 2;
-        }
-        return rho * G * Q * H / eta / 1000;
+    // 軸功率 kW：P = ρgQH/η = Pbep·r³·x·h(x)/e(x)；Q→0 極限 = Pbep·r³·s/m
+    function shaftKW(p, Q, H, r) {
+        const x = Math.max(0, Q / (r * p.Qbep));
+        const w = x < 1e-6 ? p.h.s / p.m : x * Math.max(0, relHead(p, x)) / relEff(p, x);
+        return p.Pbep * r * r * r * w;
     }
 
     function nqOf(rpm, Q, Hstage, eyes) { return rpm * Math.sqrt(Q / eyes) / Math.pow(Hstage, 0.75); }
@@ -112,12 +125,24 @@ const PumpEngine = (() => {
     }
     function motorSF(kw) { return kw <= 7.5 ? 1.25 : kw <= 22 ? 1.15 : 1.10; }
 
-    // 系統曲線與並聯泵交點：N 台同轉速 r
+    // 揚程峰值位置（駝峰曲線 c2 < 0 時 > 0）
+    const xPeak = p => p.h.c2 < 0 ? -2 * p.h.c2 / (3 * p.h.c3) : 0;
+    function bisect(f, lo, hi, n = 60) {
+        let flo = f(lo);
+        for (let i = 0; i < n; i++) {
+            const mid = (lo + hi) / 2, fm = f(mid);
+            if ((fm > 0) === (flo > 0)) { lo = mid; flo = fm; } else hi = mid;
+        }
+        return (lo + hi) / 2;
+    }
+    // 系統曲線與並聯泵交點：N 台同轉速 r（取揚程峰值右側的穩定交點）
     function solveOperating(p, sys, N, r) {
-        const num = p.Hbep * p.s * r * r - sys.Hst;
-        if (num <= 0) return null;
-        const den = sys.k + p.Hbep * (p.s - 1) / Math.pow(N * p.Qbep, 2);
-        const Qt = Math.sqrt(num / den);
+        const f = Qt => headAt(p, Qt / N, r) - (sys.Hst + sys.k * Qt * Qt);
+        const q0 = xPeak(p) * r * p.Qbep * N;
+        if (f(q0) <= 0) return null;
+        let hi = q0 + r * p.Qbep * N;
+        while (f(hi) > 0 && hi < 50 * p.Qbep * N) hi *= 1.5;
+        const Qt = bisect(f, q0, hi);
         return { Qt, Q: Qt / N, H: sys.Hst + sys.k * Qt * Qt };
     }
 
@@ -183,20 +208,20 @@ const PumpEngine = (() => {
         // 3) BEP 與曲線參數 (100% 轉速)
         const xd = L.selPct / 100;
         const Qbep = Qd / xd;
-        const s = t.shutoff;
-        const Hbep = Hsel / (s - (s - 1) * xd * xd);
+        const s = t.shutoff, hc = headCoef(t);
+        const Hbep = Hsel / (hc.s - hc.c2 * xd * xd - hc.c3 * xd * xd * xd);
         const etaEst = estimateEta(t, Qbep * 3600, sel.nq);
         const etaBep = L.effMode === 'manual' ? L.effManual / 100 : etaEst;
         const QeyeGpm = Qbep * 3600 / t.suction * M3H_TO_GPM;
         const npshrBep = Math.pow(sel.rpm * Math.sqrt(QeyeGpm) / t.nss, 4 / 3) / M_TO_FT;
-        const p = { Qbep, Hbep, s, etaBep, npshrBep, rpm: sel.rpm, z: sel.z };
+        const p = { Qbep, Hbep, s, h: hc, m: t.m, cR: t.cR, xEnd: t.xEnd, etaBep, npshrBep, rpm: sel.rpm, z: sel.z };
         p.Pbep = rho * G * Qbep * Hbep / etaBep / 1000;
 
         // 4) 系統曲線
         const sys = { Hst: L.hStatic, k: (Hd - L.hStatic) / (Qtot * Qtot) };
 
         // 5) 設計點所需轉速
-        const rReq = Math.sqrt((Hd + (s - 1) * Hbep * Math.pow(Qd / Qbep, 2)) / (s * Hbep));
+        const rReq = bisect(rr => headAt(p, Qd, rr) - Hd, Math.max(Qd / (Qbep * t.xEnd * 1.6), 0.05), 2);
         let r;
         if (!L.vfd) r = 1;
         else if (L.speedMode === 'design') r = rReq;
@@ -213,10 +238,10 @@ const PumpEngine = (() => {
 
         // 6) 單台運轉 run-out (100% 轉速，其他台停機)
         const ro = solveOperating(p, sys, 1, 1);
-        const QendCurve = CURVE_END_X * Qbep;
+        const QendCurve = t.xEnd * Qbep;
         let roBeyond = false;
         if (ro && ro.Q > QendCurve) roBeyond = true;
-        const Qscan = ro ? Math.min(ro.Q, QendCurve) : QendCurve;
+        const Qscan = ro ? Math.max(ro.Q, QendCurve) : QendCurve;
         let Pmax = 0;
         for (let i = 1; i <= 120; i++) {
             const q = Qscan * i / 120;
@@ -278,7 +303,7 @@ const PumpEngine = (() => {
         if (motor.oversize) res.warnings.push({ lvl: 'warn', key: 'wMotorBig' });
 
         // 11) 曲線取樣 (給圖表)
-        const curves = sampleCurves(p, sys, N, r, rho, Qtot);
+        const curves = sampleCurves(p, sys, N, r, rho, Qtot, ro ? Math.max(t.xEnd, ro.x * 1.03) : t.xEnd);
 
         Object.assign(res, {
             heatKW, rho, cp, Qtot, N, Qd, Hd, Hsel, pump: p, nq: sel.nq, nqRange: t.nq, etaEst,
@@ -291,11 +316,12 @@ const PumpEngine = (() => {
         return res;
     }
 
-    function sampleCurves(p, sys, N, r, rho, Qtot) {
+    // xEnd：曲線繪至型錄末端；單台 run-out 超出時延伸至 run-out，讓標記落在曲線上（另有警告）
+    function sampleCurves(p, sys, N, r, rho, Qtot, xEnd) {
         const n = 80;
         const single = (rr) => {
             const pts = [];
-            const qEnd = CURVE_END_X * p.Qbep * rr;
+            const qEnd = xEnd * p.Qbep * rr;
             for (let i = 0; i <= n; i++) {
                 const q = qEnd * i / n;
                 pts.push({ q, h: headAt(p, q, rr), eta: effAt(p, q, rr), P: shaftKW(p, q, headAt(p, q, rr), rr, rho), npshr: npshrAt(p, q, rr) });
@@ -304,7 +330,7 @@ const PumpEngine = (() => {
         };
         const s100 = single(1);
         const sR = single(r);
-        const qSysMax = Math.max(N * CURVE_END_X * p.Qbep, Qtot * 1.3);
+        const qSysMax = Math.max(N * xEnd * p.Qbep, Qtot * 1.3);
         const sysPts = [];
         for (let i = 0; i <= n; i++) {
             const q = qSysMax * i / n;
