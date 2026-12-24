@@ -72,9 +72,9 @@
                     + '<div class="text-xs font-extrabold text-slate-900 truncate">' + window.UIKit.escapeHTML(pod.name) + '</div>'
                     + '<div class="text-[11px] text-teal-800 font-bold mt-0.5">' + ps.totalItKw.toFixed(1) + ' kW <span class="text-[10px] font-normal text-slate-400">(' + topoModeLabel + ')</span></div>'
                     + '</div>'
-                    + '<div class="flex items-center gap-1 shrink-0">'
+                    + '<div class="flex items-center gap-2.5 shrink-0">'
                     + '<button onclick="event.stopPropagation(); ViewCorePod.copyPod(\'' + pod.id + '\')" title="' + t('corepod.copyTitle', null, '複製此 CorePOD') + '" class="px-1.5 py-1 text-xs bg-slate-100 hover:bg-teal-100 text-slate-600 hover:text-teal-900 rounded font-bold transition flex items-center"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>'
-                    + (pods.length > 1 ? '<button onclick="event.stopPropagation(); ViewCorePod.deletePod(\'' + pod.id + '\')" title="' + t('corepod.deleteTitle', null, '刪除此 CorePOD') + '" class="px-1.5 py-0.5 text-xs bg-slate-100 hover:bg-red-100 text-slate-400 hover:text-red-600 rounded font-bold transition">✕</button>' : '')
+                    + (pods.length > 1 ? '<button onclick="event.stopPropagation(); ViewCorePod.deletePod(\'' + pod.id + '\')" title="' + t('corepod.deleteTitle', null, '刪除此 CorePOD') + '" class="px-1.5 py-0.5 text-xs bg-slate-100 hover:bg-red-100 text-slate-400 hover:text-red-600 rounded font-bold transition ml-1">✕</button>' : '')
                     + '</div>'
                     + '</div>';
             });
@@ -93,7 +93,7 @@
                             </div>
                             <div class="flex items-center gap-2 flex-wrap">
                                 <button onclick="ViewHallSU.openTemplateManager()" class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold text-xs rounded-xl border border-indigo-200 transition flex items-center gap-1.5 shadow-2xs">
-                                    <i data-lucide="book-open" class="w-3.5 h-3.5"></i> ${t('template.title', null, '範本庫')} (${(S.state.templates || []).length})
+                                    <i data-lucide="book-open" class="w-3.5 h-3.5"></i> ${t('corepod.tplLibBtn', null, 'CorePOD 範本庫')} (${(S.state.templates || []).length})
                                 </button>
                                 <button onclick="ViewCorePod.addPod()" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5">
                                     <i data-lucide="plus" class="w-3.5 h-3.5"></i> ${t('corepod.addBtn', null, '新增 CorePOD')}
@@ -140,6 +140,7 @@
                                         <span class="flex items-center gap-1"><i data-lucide="link" class="w-3.5 h-3.5 text-slate-400"></i> ${t('corepod.servicedHalls', null, '服務關聯 Hall:')}</span>
                                         <span class="font-bold text-slate-800">${halls.map(h=>h.name).join(', ') || t('corepod.allHalls', null, '全廠共用')}</span>
                                     </div>
+                                    ${currentPod.topologyMode === 'shared_plant' ? `<div class="text-[11px] text-teal-800 bg-teal-50 border border-teal-200 rounded-lg px-3 py-1.5 flex items-center gap-1.5"><i data-lucide="info" class="w-3.5 h-3.5 text-teal-600 shrink-0"></i><span>${t('corepod.sharedPlantHint', null, '已標記為共用全廠冷水，請於 Step 4 指定所屬共用主機房群組。')}</span></div>` : ''}
                                 </div>
 
                                 ${isLinked ? `<div class="p-3 bg-indigo-50/70 rounded-2xl border border-indigo-200 text-xs text-indigo-900 font-medium flex items-center gap-2"><i data-lucide="link-2" class="w-4 h-4 text-indigo-600 shrink-0"></i><span>${t('template.linkedNotice', null, '此單元已連結標準範本，設備由範本統一管理。如需個別微調，請點選上方「解除連結」。')}</span></div>` : ''}
@@ -165,6 +166,17 @@
                 window.EquipmentDesigner.render('corePodEquipmentDesignerContainer', {
                     equipment: currentPod.equipment || [],
                     allowGpu: false, // CorePOD Quick Add 不含 GPU
+                    onBeforeEdit: () => {
+                        if (!currentPod.templateRef?.linked) return true;
+                        const tplRef = S.getTemplate(currentPod.templateRef.id);
+                        const tplName = tplRef ? tplRef.name : t('template.linked', null, '標準範本');
+                        if (typeof confirm === 'function' && confirm(t('template.unlinkToEdit', { name: tplName }, `此單元已連結範本「${tplName}」，要解除連結後再修改嗎？`))) {
+                            S.unlinkCorePod(currentPod.id);
+                            this.scheduleRender();
+                            return true;
+                        }
+                        return false;
+                    },
                     onChange: (newEq) => {
                         currentPod.equipment = newEq;
                         window.AppStore.notify();
@@ -206,6 +218,12 @@
             this.render(document.getElementById('stepContent'));
         },
         deletePod(id) {
+            const pod = (window.AppStore.state.corePods || []).find(p => p.id === id);
+            if (pod && typeof confirm === 'function') {
+                const kw = window.AppStore.calcCorePodSummary(pod).totalItKw.toFixed(1);
+                const t = (k, p, fb) => (window.I18N ? window.I18N.t(k, p, fb) : (fb || k));
+                if (!confirm(t('corepod.deleteConfirm', { name: pod.name, kw }, `確定要刪除 CorePOD「${pod.name}」（IT ${kw} kW）嗎？`))) return;
+            }
             if (window.AppStore.deleteCorePod(id)) {
                 const pods = window.AppStore.state.corePods;
                 selectedPodId = pods[0] ? pods[0].id : null;
@@ -222,21 +240,31 @@
         },
         setMode(mode) {
             window.AppStore.updateCorePod(selectedPodId, { topologyMode: mode });
-            if (mode === 'shared_plant' && window.App && typeof window.App.renderStep === 'function') {
-                window.App.renderStep(4);
-            } else {
-                this.render(document.getElementById('stepContent'));
-            }
+            this.render(document.getElementById('stepContent'));
         },
         saveAsTemplate(podId) {
             const S = window.AppStore;
-            const t = (k, p, fb) => (window.I18N ? window.I18N.t(k, p) : (fb || k));
+            const t = (k, p, fb) => (window.I18N ? window.I18N.t(k, p, fb) : (fb || k));
             const pod = (S.state.corePods || []).find(p => p.id === podId);
             if (!pod) return;
             const defaultName = pod.name + ' ' + t('template.defaultSuffix', null, '標準範本');
+            const hasTerminal = !!(pod.plantDesign?.cduSystem?.sizing?.length || pod.plantDesign?.fanwallSystem?.sizing?.length);
+            if (window.IT_MODAL) {
+                const fields = [{ name: 'name', type: 'text', label: t('template.templateNamePrompt', null, '範本名稱'), value: defaultName }];
+                if (hasTerminal) fields.push({ name: 'includeTerminal', type: 'checkbox', label: t('template.modalIncludeTerminal', null, '同時納入終端設備選型 (CDU / CRAH 型號與冗餘)'), value: false });
+                window.IT_MODAL.open({
+                    title: t('template.saveAsTemplate', null, '存為範本'),
+                    fields,
+                    onConfirm: (vals) => {
+                        if (!vals.name || !vals.name.trim()) return;
+                        S.saveCorePodAsTemplate(podId, vals.name.trim(), !!vals.includeTerminal);
+                        this.render(document.getElementById('stepContent'));
+                    }
+                });
+                return;
+            }
             const name = prompt(t('template.templateNamePrompt', null, '請輸入範本名稱:'), defaultName);
             if (!name) return;
-            const hasTerminal = !!(pod.plantDesign?.cduSystem?.sizing?.length || pod.plantDesign?.fanwallSystem?.sizing?.length);
             let includeTerminal = false;
             if (hasTerminal) {
                 includeTerminal = confirm(t('template.includeTerminalPrompt', null, '是否同時將終端設備選型 (CDU / CRAH 型號與冗餘) 納入範本？'));
@@ -246,25 +274,29 @@
         },
         promptApplyTemplate(podId) {
             const S = window.AppStore;
-            const t = (k, p, fb) => (window.I18N ? window.I18N.t(k, p) : (fb || k));
+            const t = (k, p, fb) => (window.I18N ? window.I18N.t(k, p, fb) : (fb || k));
             const cpTemplates = (S.state.templates || []).filter(item => item.kind === 'corepod');
             if (cpTemplates.length === 0) {
                 alert(t('template.empty', null, '目前無已儲存的範本。'));
                 return;
             }
-            let choiceText = t('template.applyTemplate', null, '套用範本') + ':\n';
-            cpTemplates.forEach((tpl, idx) => {
-                choiceText += (idx + 1) + '. ' + tpl.name + ' (v' + (tpl.version || 1) + ')\n';
-            });
-            choiceText += '\n' + t('template.selectTemplatePrompt', { n: cpTemplates.length }, '請輸入欲套用的範本編號 (1-' + cpTemplates.length + '):');
-            const choice = prompt(choiceText, '1');
-            if (!choice) return;
-            const idx = parseInt(choice, 10) - 1;
-            if (isNaN(idx) || idx < 0 || idx >= cpTemplates.length) {
+            if (window.IT_MODAL) {
+                window.IT_MODAL.open({
+                    title: t('template.applyTemplate', null, '套用範本'),
+                    fields: [{
+                        name: 'tplId', type: 'select', label: t('template.modalSelectTpl', null, '選擇範本'),
+                        value: cpTemplates[0].id,
+                        options: cpTemplates.map(tpl => ({ value: tpl.id, label: `${tpl.name} (v${tpl.version || 1})` }))
+                    }],
+                    onConfirm: (vals) => {
+                        if (!vals.tplId) return;
+                        S.applyTemplateToCorePod(podId, vals.tplId, true);
+                        this.render(document.getElementById('stepContent'));
+                    }
+                });
                 return;
             }
-            const selectedTpl = cpTemplates[idx];
-            S.applyTemplateToCorePod(podId, selectedTpl.id, true);
+            S.applyTemplateToCorePod(podId, cpTemplates[0].id, true);
             this.render(document.getElementById('stepContent'));
         },
         unlinkPod(podId) {

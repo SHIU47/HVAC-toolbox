@@ -36,8 +36,10 @@
                 calcQty: (reqKw, cap) => {
                     const minUnits = Math.max(1, Math.ceil(reqKw / 60));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
-                }
+                },
+                when: (sys) => (sys?.airTerminalType || 'crah') !== 'rdhx'
             },
+            root.CoolingArchHelpers.rdhxTerminalEquipment(),
             {
                 key: 'plant_decoupler_hx',
                 get label() { return t('equip.plant_decoupler_hx', null, 'Central Plant Decoupler / 廠務冰水介面'); },
@@ -87,6 +89,7 @@
             const distSup = op?.temps?.districtSup ?? (chwSup - 2.0);
             const A = (k) => root.AppStore?.getAssumption ? root.AppStore.getAssumption(k) : (root.ASSUMPTIONS?.[k]?.val ?? 5.5);
             const distCop = A('district_chw_cop') || 5.5;
+            const isRdhx = (typeof root.CoolingArchHelpers !== 'undefined') ? root.CoolingArchHelpers.isRdhxTerminal(this, sys) : (sys?.airTerminalType === 'rdhx');
             return {
                 title: t('topo.districtCooling', null, '市政區域冰水排熱拓樸'),
                 referenceLabel: null,
@@ -96,10 +99,10 @@
                 nodes: [
                     {
                         id: 'crah',
-                        kind: 'crah',
-                        title: 'Compute Data Hall (CRAH)',
+                        kind: isRdhx ? 'rdhx' : 'crah',
+                        title: isRdhx ? 'Compute Data Hall (RDHX)' : 'Compute Data Hall (CRAH)',
                         lines: [
-                            t('topo.crahAirUnit', null, 'CRAH 氣冷機組'),
+                            isRdhx ? t('topo.rdhxRearDoor', null, 'RDHX 背板式熱交換器') : t('topo.crahAirUnit', null, 'CRAH 氣冷機組'),
                             t('topo.crahSupplyReturn', { sup: chwSup, ret: chwRet }, `供回水: ${chwSup} ⇄ ${chwRet}°C`)
                         ]
                     },
@@ -176,7 +179,7 @@
                 waterM3: 0,
                 mode: op.mode,
                 deficitKw: 0,
-                heatRemovedKw: Q_kw,
+                heatRemovedKw: distRes.Q_removed_kw,
                 mechLoadKw: Q_kw,
                 op,
                 diag: { distRes }

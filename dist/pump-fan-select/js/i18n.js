@@ -45,7 +45,7 @@ const I18N_PF = {
         w: {
             wSelBep: '設計點位於 {v}% BEP，建議選在 80–115% 之間', wOpStall: '運轉點位於 {v}% BEP，落在失速 (surge) 區',
             wRunout: '系統阻力低於預期，風機跑到曲線末端', wOverflow: '直結無變頻時風量超出設計 {v}%，需加變頻器或改皮帶傳動',
-            wDirectMismatch: '設計轉速僅為馬達極數轉速的 {v}%，直結匹配不佳：考慮皮帶傳動或換尺寸',
+            wDirectMismatch: '設計轉速僅為馬達極數轉速的 {v}%，超出葉片角度 / 葉輪寬度可調範圍：考慮皮帶傳動或變頻',
             wDirectSlow: '所需轉速 {v} rpm 高於 2 極馬達，直結無法達成', wOverload: '全曲線最大軸功率 {v} kW 超過馬達容量',
             wAxialShut: '軸流風機關斷功率 {v} kW 最大，不可在風門全關下啟動', wTip: '葉尖速度 {v} m/s 偏高，需確認風機構造等級 (Class)',
             wOutletV: '出口風速 {v} m/s 偏高（> 12.5 m/s），注意噪音與出口動壓損失', wSE: 'System effect 佔靜壓 {v}%，建議改善入出口條件',
@@ -63,10 +63,10 @@ const I18N_PF = {
             gMotor: '馬達與耗電', mReq: '所需 (× 裕度)', mSel: '選用馬達 / 效率', belt: '皮帶傳動效率', elec: '每台 / 總輸入功率', w2a: 'Wire-to-air 效率', annual: '年耗電量'
         },
         notesFan: [
-            '性能曲線以無因次係數建立：<code>ψ = Δp / (ρu²/2)</code>、<code>φ = Q / (πD²/4 · u)</code>、<code>u = πDn/60</code>；各型式使用典型型錄曲線形狀（含失速區），供初步選型與方案比較，最終以廠商型錄確認。',
+            '性能曲線以無因次係數建立：<code>ψ = Δp / (ρu²/2)</code>、<code>φ = Q / (πD²/4 · u)</code>、<code>u = πDn/60</code>；各型式曲線形狀與 BEP 係數對照峰緯 FBD（多翼）/ FAS（後傾）/ FVA（軸流）型錄校正（含失速區）；動壓以風機出口全面積計算（AMCA 210）。供初步選型與方案比較，最終以廠商型錄確認。',
             '空氣密度 <code>ρ = (1+W)/v</code>，<code>v = 0.287042·(T+273.15)·(1+1.607858W)/P</code>，P 依海拔求；型錄換算 <code>Δp_std = Δp × 1.204/ρ</code>、<code>P_act = P_std × ρ/1.204</code>。',
             '需求靜壓 = 外部靜壓 + 機內元件 + 裕度 + system effect（<code>C × 動壓</code>，AMCA 201）；有蝸殼與軸流風機的需求全壓 = 靜壓 + 出口動壓，Plug fan 以靜壓為基準。',
-            '葉輪直徑先由 BEP 係數求得，再取 R20 標準尺寸，並以二分法求出讓曲線通過設計點的轉速；直結取極數轉速，皮帶傳動依轉速求皮帶比，EC 連續調速。',
+            '葉輪直徑先由 BEP 係數求得，再取 R20 標準尺寸，並以二分法求出讓曲線通過設計點的轉速；直結由多個尺寸中挑選設計轉速最接近馬達極數轉速者，差額以葉片角度（軸流 60–110%）或葉輪寬度（離心 80–100%）匹配，效率依調整量折減；皮帶傳動依轉速求皮帶比，EC 連續調速。',
             '部分負載沿系統曲線 <code>Δp = Δp₀ + k·Q²</code>：VFD 依相似定律求解；出口風門為全速沿風機曲線；IGV 採 DOE-2 曲線 <code>0.584 − 0.579·f + 0.994·f²</code>。馬達、VFD、皮帶（AMCA 203 近似）的部分負載效率都已計入。',
             '馬達以設計轉速下的軸功率 ÷ 皮帶效率 × 服務係數選 IEC 標準容量（IE3），並檢查全曲線最大功率；EC 馬達效率取 90%（含控制器）。'
         ]
@@ -113,7 +113,7 @@ const I18N_PF = {
         w: {
             wSelBep: 'Design point at {v}% BEP; select within 80–115%', wOpStall: 'Operating point at {v}% BEP is in the stall (surge) region',
             wRunout: 'System resistance lower than expected; fan runs to curve end', wOverflow: 'Direct drive without VFD overflows by {v}%; add VFD or use belt drive',
-            wDirectMismatch: 'Design speed is only {v}% of motor pole speed; consider belt drive or another size',
+            wDirectMismatch: 'Design speed is only {v}% of motor pole speed, beyond blade-pitch / wheel-width adjustment; consider belt drive or VFD',
             wDirectSlow: 'Required {v} rpm exceeds 2-pole speed; not possible direct-driven', wOverload: 'Max shaft power {v} kW along the curve exceeds motor rating',
             wAxialShut: 'Axial shut-off power {v} kW is the maximum; do not start against a closed damper', wTip: 'Tip speed {v} m/s is high; check fan construction class',
             wOutletV: 'Outlet velocity {v} m/s is high (> 12.5 m/s): noise and outlet losses', wSE: 'System effect is {v}% of static pressure; improve inlet/outlet',
@@ -131,10 +131,10 @@ const I18N_PF = {
             gMotor: 'Motor & energy', mReq: 'Required (× margin)', mSel: 'Selected motor / eff.', belt: 'Belt drive efficiency', elec: 'Input per fan / total', w2a: 'Wire-to-air efficiency', annual: 'Annual energy'
         },
         notesFan: [
-            'Curves from dimensionless coefficients <code>ψ = Δp/(ρu²/2)</code>, <code>φ = Q/(πD²/4·u)</code>, <code>u = πDn/60</code>, with typical catalog shapes per type (including stall). For preliminary selection; confirm with manufacturer data.',
+            'Curves from dimensionless coefficients <code>ψ = Δp/(ρu²/2)</code>, <code>φ = Q/(πD²/4·u)</code>, <code>u = πDn/60</code>, curve shapes and BEP coefficients calibrated to Feng Wei FBD (FC) / FAS (BC) / FVA (axial) catalogs, including stall; velocity pressure on the full fan outlet area (AMCA 210). For preliminary selection; confirm with manufacturer data.',
             'Air density <code>ρ = (1+W)/v</code>, <code>v = 0.287042·(T+273.15)·(1+1.607858W)/P</code>, P from altitude; catalog conversion <code>Δp_std = Δp × 1.204/ρ</code>, <code>P_act = P_std × ρ/1.204</code>.',
             'Required static = external + internal + margin + system effect (<code>C × Pv</code>, AMCA 201); housed and axial fans add outlet velocity pressure for total; plug fans use static basis.',
-            'Wheel diameter from BEP coefficients, rounded to R20 sizes; speed solved so the curve passes the design point. Direct drive uses pole speeds, belt drive gives the sheave ratio, EC is continuously variable.',
+            'Wheel diameter from BEP coefficients, rounded to R20 sizes; speed solved so the curve passes the design point. Direct drive picks the size whose design speed is closest to a motor pole speed; the remainder is matched by blade pitch (axial 60–110%) or wheel width (centrifugal 80–100%) with an efficiency debit. Belt drive gives the sheave ratio; EC is continuously variable.',
             'Part load along <code>Δp = Δp₀ + k·Q²</code>: VFD by fan laws; outlet damper rides the full-speed curve; IGV uses the DOE-2 curve <code>0.584 − 0.579·f + 0.994·f²</code>. Motor, VFD and belt (AMCA 203 approx.) part-load efficiencies included.',
             'Motor sized from design-speed shaft power ÷ belt efficiency × service factor to IEC sizes (IE3), checked against the curve maximum; EC efficiency 90% incl. controller.'
         ]

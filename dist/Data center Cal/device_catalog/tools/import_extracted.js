@@ -169,6 +169,10 @@ for (const m of load('02_chiller')) {
         cop_curve: { type: 'ahri_biquadratic', preset: curvePreset(isAir, v.compressor) },
         refrigerant: v.refrigerant,
         has_free_cooling_coil: v.has_free_cooling_coil,
+        // V13.3：程式讀的欄位；只有氣冷機型才有意義（原本漏寫，重新匯入會遺失）
+        has_fc_coil: (isAir && typeof v.has_free_cooling_coil === 'boolean') ? v.has_free_cooling_coil : undefined,
+        // V13.3 P4：100% 自然冷卻外氣溫度（抽取資料寫在備註），用來反推盤管效能
+        fc_full_ambient_c: num(([].concat(m.notes || []).join(' ').match(/(?:全自然冷卻額定溫度|100% 自然冷卻外氣溫度為)\s*([\d.]+)\s*°C/) || [])[1]) ?? undefined,
         seer: num(v.seer), sepr: num(v.sepr), iplv: num(v.iplv), nplv: num(v.nplv),
         chw_flow_m3h: num(v.chw_flow_m3h),
         evap_pressure_drop_kpa: num(v.evap_pressure_drop_kpa),

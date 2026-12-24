@@ -74,6 +74,7 @@
 
     const PUMP_SVG = {
         end_suction: '<circle cx="10" cy="13" r="5"/><path d="M15 13h6M10 8V3M2 13h3"/>',
+        close_coupled: '<circle cx="8" cy="14" r="4.5"/><rect x="12.5" y="10" width="9" height="8" rx="1.5"/><path d="M8 9.5V4M14.5 18v3h5v-3"/>',
         split_case: '<rect x="3" y="7" width="12" height="11" rx="2"/><path d="M3 12.5h12M15 12.5h6M9 3v4"/>',
         inline: '<path d="M2 16h6M16 16h6"/><circle cx="12" cy="16" r="4"/><rect x="9" y="3" width="6" height="8" rx="1"/>',
         multistage: '<rect x="8" y="9" width="8" height="12" rx="1"/><path d="M8 13h8M8 17h8"/><rect x="9" y="2" width="6" height="6" rx="1"/>',
@@ -454,7 +455,7 @@
 
     function pumpPerf(r) {
         const p = r.pump, rr = r.r, pc = r.curves;
-        const xMax = PumpEngine.CURVE_END_X * p.Qbep * rr * M3H;
+        const xMax = pc.sR[pc.sR.length - 1].q * M3H;
         const qx = o => o.q * M3H, opQ = r.op.Q * M3H;
         const band = [{ x0: r.por[0] * rr * p.Qbep * M3H, x1: r.por[1] * rr * p.Qbep * M3H, color: 'rgba(34,197,94,0.08)', label: 'POR' }];
         let cfg, leg;

@@ -281,7 +281,7 @@ body {
 .speedbar b { display: block; height: 100%; background: var(--loop); border-radius: 3px; }
 
 /* ===== Datasheet ===== */
-.ds-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; padding: 14px; }
+.ds-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; padding: 14px; }
 .ds-grp { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .ds-h { padding: 8px 12px; font-size: 11px; font-weight: 800; letter-spacing: 0.05em; color: var(--ink-2); background: #F8FAFC; border-bottom: 1px solid var(--line); }
 .ds-r { display: grid; grid-template-columns: minmax(110px, 0.8fr) minmax(0, 1.4fr); gap: 10px; padding: 8px 12px; border-top: 1px solid #F0F2F7; font-size: 12px; }
@@ -343,3 +343,108 @@ body {
 .ebar .vv small { display: block; color: var(--muted); font-weight: 500; font-size: 11px; }
 @media (max-width: 640px) { .ebar { grid-template-columns: 80px minmax(0, 1fr); } .ebar .vv { grid-column: 1 / -1; text-align: left; } }
 .v3d-wrap { position: relative; flex: 1; display: flex; flex-direction: column; }
+
+/* =====================================================================
+ * 螢幕自適應
+ * ≥2100 特寬 / ≥1700 寬 / 981–1699 桌機 / 641–980 平板 / ≤640 手機
+ * ===================================================================== */
+.v3d canvas { position: absolute; inset: 0; }                 /* 不撐住容器，縮小視窗時 3D 才會跟著縮 */
+.v3d-badges { z-index: 1; }
+.checks { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); align-items: start; }
+
+@media (min-width: 981px) {
+    .panel { top: 78px; max-height: calc(100dvh - 90px); }    /* 讓開置頂的頁首 */
+}
+@media (min-width: 981px) and (max-width: 1240px) {
+    .shell { grid-template-columns: 310px minmax(0, 1fr); padding: 14px; gap: 14px; }
+    .brand p { display: none; }
+    .sum-tile { min-width: 84px; padding: 4px 10px; }
+}
+@media (min-width: 1700px) {
+    .shell, .hero-inner { max-width: 2300px; }
+    .shell { grid-template-columns: 390px minmax(0, 1fr); }
+    .chart { height: 430px; }
+    .chart.sm { height: 370px; }
+}
+@media (min-width: 2100px) {
+    .kpis { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+    .chart { height: 500px; }
+    .chart.sm { height: 420px; }
+}
+
+@media (max-width: 980px) {
+    /* 頁首：捲動後標題收起，只留數值摘要置頂，改輸入時可即時看結果 */
+    .hero { padding: 10px 12px 8px; top: var(--hero-tuck, -50px); }
+    .hero-inner { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .brand { height: 40px; min-width: 0; }
+    .brand > div:last-child { min-width: 0; }
+    .brand h1, .brand p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .sum-tile { min-width: 0; padding: 4px 8px; }
+    .sum-tile .k, .sum-tile .k span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sum-tile .v { white-space: nowrap; }
+
+    .shell { gap: 14px; }
+    .panel { position: static; max-height: none; overflow: visible; }
+    .panel-sec { break-inside: avoid; }
+
+    /* 觸控：16px 字級避免 iOS 點輸入框時自動放大 */
+    .iw { height: 44px; }
+    .iw input, .iw select, .prof .pc input { font-size: 16px; }
+    .iw input { padding: 0 4px 0 9px; }
+    .iw .u { padding-right: 7px; }
+    .seg button { min-height: 38px; }
+    .tbtn { height: 38px; }
+    .spin { width: 32px; }
+}
+@media (min-width: 700px) and (max-width: 980px) {
+    #panelPump, #panelFan { columns: 2; column-gap: 0; }
+}
+
+@media (max-width: 640px) {
+    .shell { padding: 10px; }
+    .main { gap: 12px; }
+    .sum { gap: 5px; }
+    .sum-tile { padding: 4px 6px; border-radius: 8px; }
+    .sum-tile .k { font-size: 10px; gap: 4px; }
+    .sum-tile .v { font-size: 13px; letter-spacing: -0.03em; }
+    .sum-tile .v small { font-size: 9px; margin-left: 2px; }
+    .kpis { gap: 8px; }
+    .kpi { padding: 10px 11px; }
+    .kpi .kv { font-size: 19px; }
+    .card-head { padding: 11px 13px; }
+    .panel-sec { padding: 14px 13px; }
+    .chart { height: 290px; margin: 6px 4px 4px; }
+    .chart.sm { height: 260px; }
+    .legend { padding: 0 13px 12px; }
+    .v3d { min-height: 290px; }
+    .checks { padding: 10px; }
+    .ds-grid { padding: 10px; }
+    .notes { padding: 12px 13px 14px; }
+    /* 寬表格：首欄固定，其餘左右滑 */
+    .tbl th, .tbl td { padding-left: 10px; padding-right: 10px; }
+    .tbl th:first-child, .tbl td:first-child { position: sticky; left: 0; z-index: 1; }
+    .tbl td:first-child { background: var(--card); }
+    .tbl tr.cur td:first-child { background: var(--loop-soft); }
+    .tbl td[colspan] { white-space: normal; text-align: left !important; }
+    .speedbar { width: 32px; margin-right: 6px; }
+}
+
+/* 頁首多一列水泵／風機切換 */
+@media (min-width: 981px) and (max-width: 1240px) { .mode-seg { min-width: 200px; } }
+@media (max-width: 980px) {
+    .hero { --hero-tuck: -56px; }
+    .hero-inner { grid-template-columns: minmax(0, 1fr) 260px; }
+    .mode-seg { min-width: 0; height: 46px; }
+    .mode-seg button { height: 36px; min-height: 36px; }
+    .sum { grid-column: 1 / -1; }
+    .unit-sel { width: 88px; }
+}
+@media (max-width: 640px) {
+    .hero { --hero-tuck: -104px; }
+    .hero-inner { grid-template-columns: minmax(0, 1fr); }
+    .prof { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .prof .pc input { height: 40px; }
+}
+@media (min-width: 760px) and (max-width: 980px) { .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 350px) { .spin { width: 24px; } .iw input { padding-left: 6px; letter-spacing: -0.05em; } .iw .u { padding-right: 5px; font-size: 11px; } .sum { gap: 4px; } .sum-tile { padding: 4px 5px; } .sum-tile .v { font-size: 12px; } }

@@ -46,9 +46,29 @@
         },
 
         // ───────────────────────── 資料整理 ─────────────────────────
-        archLabel(id) {
+        archLabel(id, sys) {
             const a = root.CoolingArchRegistry ? root.CoolingArchRegistry.get(id) : null;
-            return (a && (a.optionLabel || a.cardLabel || a.dashboardLabel)) || id || '—';
+            let base = (a && (a.optionLabel || a.cardLabel || a.dashboardLabel)) || id || '—';
+            if (a?.flags?.supportsWse && sys?.enableWse === true) {
+                const sfx = root.I18N ? root.I18N.t('arch.suffix.wse', null, L('＋ WSE 板熱自然冷卻旁通', '+ WSE Free-Cooling Bypass')) : L('＋ WSE 板熱自然冷卻旁通', '+ WSE Free-Cooling Bypass');
+                base += ' ' + sfx;
+            }
+            if (sys?.airTerminalType === 'rdhx' && !a?.flags?.isRdhx) {
+                const sfx = root.I18N ? root.I18N.t('arch.suffix.rdhx', null, L('（RDHX 背板終端）', '(RDHX Rear-Door Terminal)')) : L('（RDHX 背板終端）', '(RDHX Rear-Door Terminal)');
+                base += ' ' + sfx;
+            }
+            return base;
+        },
+
+        equipLabel(item, archDesc) {
+            const key = String(item?.key || '');
+            const raw = String(item?.label || key);
+            if (!isEn()) return raw;
+            const i18nKey = (key === 'cooling_tower' && archDesc?.flags?.isOpenTower) ? 'equip.open_tower' : `equip.${key}`;
+            const tVal = root.I18N && root.I18N.t ? root.I18N.t(i18nKey, null, '') : '';
+            if (tVal && tVal !== i18nKey && !/[\u4e00-\u9fff]/.test(tVal)) return tVal;
+            const stripped = raw.replace(/[\u4e00-\u9fff（）・／、]/g, ' ').replace(/\s{2,}/g, ' ').trim();
+            return stripped || key;
         },
 
         pumpLabel(p) {
@@ -143,7 +163,7 @@
                 .rpt-toc, .rpt-ol { list-style: decimal; }
                 @media print {
                     @page { size: A4; margin: 12mm; }
-                    header, .no-print, #stickyBar { display: none !important; }
+                    header, footer, .no-print, #stickyBar { display: none !important; }
                     body { background: #fff !important; }
                     main#stepContent { max-width: none !important; padding: 0 !important; }
                     .rpt-page { border: none; padding: 0; margin: 0; page-break-after: always; }
@@ -168,7 +188,7 @@
             const pwrMark = (r) => r.unitPowerBasis === 'cap/cop' ? ' *' : (r.unitPowerBasis === 'motor' ? ' †' : (r.unitPowerBasis === 'catalog+spray' ? ' ‡' : ''));
             const locTxt = (r) => r.locations.map(l => esc(l.name) + ' ×' + l.qty).join('<br>');
             const mainRows = (cat) => eq.rows.filter(r => r.category === cat).map(r => [
-                esc(r.label), esc(r.model) + (r.vendor ? `<br><span style="color:#666">${esc(r.vendor)}</span>` : ''), num(r.unitCapKw, 0),
+                esc(this.equipLabel(r)), esc(r.model) + (r.vendor ? `<br><span style="color:#666">${esc(r.vendor)}</span>` : ''), num(r.unitCapKw, 0),
                 r.unitPowerKw != null ? num(r.unitPowerKw, 1) + pwrMark(r) : '—',
                 `${r.qtyTotal} (${r.qtyRunning}+${r.qtyStandby})`, num(r.installedCapKw, 0), locTxt(r), srcTxt(r)
             ]);
@@ -345,6 +365,7 @@
             const SE = root.SizingEngine;
             const sizingBlocks = systems.map((sy, i) => {
                 const sys = sy.sys;
+                const archDesc = root.CoolingArchRegistry ? root.CoolingArchRegistry.get(sys.architecture) : null;
                 const rows = (sys.sizing || []).filter(s => !sy.terminalOnly || s.role === 'terminal').map(s => {
                     const red = s.redundancy || 'N+1';
                     const standby = SE ? SE.standbyUnits(s.selectedQty, red) : 1;
@@ -352,7 +373,7 @@
                     const isPump = SE && SE.isPumpItem(s);
                     const margin = s.requiredKw > 0 ? ((s.effectiveCapKw / s.requiredKw) - 1) * 100 : 0;
                     return { _cls: s.passed === false && s.requiredKw > 0 ? 'ng' : '', cells: [
-                        esc(String(s.label || s.key)), esc(s.selectedModel || '—'), num(s.unitCapKw, 1) + (isPump ? ' kW<sub>m</sub>' : ''),
+                        esc(this.equipLabel(s, archDesc)), esc(s.selectedModel || '—'), num(s.unitCapKw, 1) + (isPump ? ' kW<sub>m</sub>' : ''),
                         isPump ? '—' : num(s.derateFactor ?? 1, 3), esc(red), num(s.requiredKw, 1), String(s.requiredUnits ?? '—'),
                         `${s.selectedQty} (${run}+${standby})`, num(s.effectiveCapKw, 0), (s.requiredKw > 0 ? num(margin, 1) + '%' : '—'),
                         s.requiredKw > 0 ? (s.passed ? '✓' : '✗') : '—'
@@ -362,7 +383,7 @@
                     ? `FWS ${num(sys.fwsSupplyC, 1)} / ${num(sys.fwsReturnC, 1)} °C`
                     : `CHW ${num(sys.chwSupplyC, 1)} / ${num(sys.chwReturnC, 1)} °C`;
                 return `<h3 class="rpt-h3">4.${i + 1}　${esc(sy.title)}（${sy.loop === 'liquid' ? L('液冷', 'Liquid') : L('氣冷', 'Air')}${sy.shared ? '・' + L('共用機房', 'shared plant') : ''}）</h3>
-                    <p class="rpt-note">${L('架構', 'Architecture')}：${esc(this.archLabel(sys.architecture))}　·　${temps}${sy.members ? '　·　' + L('成員', 'Members') + '：' + esc(sy.members.join('、')) : ''}${sy.terminalOnly ? '　·　' + L('主機房設備見', 'Central plant: see') + ' ' + esc(sy.plantName) : ''}</p>
+                    <p class="rpt-note">${L('架構', 'Architecture')}：${esc(this.archLabel(sys.architecture, sys))}　·　${temps}${sy.members ? '　·　' + L('成員', 'Members') + '：' + esc(sy.members.join('、')) : ''}${sy.terminalOnly ? '　·　' + L('主機房設備見', 'Central plant: see') + ' ' + esc(sy.plantName) : ''}</p>
                     ${this.table([L('設備', 'Equipment'), L('型號', 'Model'), L('單機容量', 'Unit cap.'), L('降額', 'Derate'), L('冗餘', 'Redund.'), L('需求 kW', 'Req. kW'), L('需求台數', 'Req. qty'), L('選定（運轉+備用）', 'Selected (run+stby)'), L('有效容量 kW', 'Eff. cap kW'), L('餘裕', 'Margin'), L('判定', 'OK')], rows, { alignRight: [2, 3, 5, 6, 8, 9] })}`;
             }).join('');
             const s4 = this.sec('sizing', '4', L('冷卻系統選型核算', 'Cooling equipment sizing check'), `
@@ -379,15 +400,16 @@
 
             // ── §6 水力 ──
             let pumpExample = null;
-            const hydBlocks = systems.filter(sy => !sy.terminalOnly).map((sy, i) => {
-                const pumps = sy.sys.hydraulics?.pumps || [];
-                if (!pumps.length) return '';
+            const hydSystems = systems.filter(sy => !sy.terminalOnly && (sy.sys.hydraulics?.pumps || []).length > 0);
+            const hydBlocks = hydSystems.map((sy, i) => {
+                const pumps = sy.sys.hydraulics.pumps;
+                const loopLabel = sy.loop === 'liquid' ? L('液冷', 'Liquid') : L('氣冷', 'Air');
                 const rows = pumps.map(p => {
                     if (!pumpExample && p.power_kw > 0) pumpExample = p;
                     const pipe = (p.pipe_dn || '—') + ((p.pipe_parallel || 1) > 1 ? ' × ' + p.pipe_parallel : '');
-                    return [esc(this.pumpLabel(p)), num(p.q_kw, 0), num(p.dt_c, 1), num(p.cp, 3), num(p.flow_lpm, 0), num(p.flow_lpm * 0.06, 1), esc(pipe), num(p.friction_pa_m, 0), num(p.velocity_mps, 2), num(p.head_m, 1), num(p.eta_pump, 2), num(p.eta_motor, 2), num(p.power_kw, 1), p.operation === 'mechanical' ? L('冰機運轉時', 'chiller on') : L('連續', 'always')];
+                    return [esc(this.pumpLabel(p)), num(p.q_kw, 0), num(p.dt_c, 1), num(p.cp, 3), num(p.flow_lpm, 0), num(p.flow_lpm * 0.06, 1), esc(pipe), num(p.friction_pa_m, 0), num(p.velocity_mps, 2), num(p.head_m, 1), num(p.eta_pump, 2), num(p.eta_motor, 2), num(p.power_kw, 1), p.operation === 'mechanical' ? (p.constantSpeed ? L('冰機運轉時（定速）', 'chiller on (const)') : L('冰機運轉時', 'chiller on')) : L('連續', 'always')];
                 });
-                return `<h3 class="rpt-h3">6.${i + 1}　${esc(sy.title)}</h3>${this.table([L('泵組', 'Pump set'), 'Q kW', 'ΔT K', 'cp', 'L/min', 'm³/h', L('主管', 'Main'), 'Pa/m', 'm/s', L('揚程 m', 'Head m'), 'η<sub>p</sub>', 'η<sub>m</sub>', L('設計 kW', 'Design kW'), L('運轉', 'Operation')], rows, { alignRight: [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12] })}`;
+                return `<h3 class="rpt-h3">6.${i + 1}　${esc(sy.title)}（${loopLabel}）</h3>${this.table([L('泵組', 'Pump set'), 'Q kW', 'ΔT K', 'cp', 'L/min', 'm³/h', L('主管', 'Main'), 'Pa/m', 'm/s', L('揚程 m', 'Head m'), 'η<sub>p</sub>', 'η<sub>m</sub>', L('設計 kW', 'Design kW'), L('運轉', 'Operation')], rows, { alignRight: [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12] })}`;
             }).join('');
             const ex = pumpExample;
             const s5 = this.sec('hyd', '6', L('水力與泵耗', 'Hydraulics and pump power'), `
@@ -454,6 +476,7 @@
                     [L('熱平衡', 'Thermal balance'), `${L('產生熱', 'Heat generated')} ${mwh(th.total_heat_generated_kwh, 1)} MWh − ${L('移除熱', 'removed')} ${mwh(th.total_heat_removed_kwh, 1)} MWh = ${mwh(th.imbalance_kwh, 1)} MWh`, chk(th.is_balanced)],
                     [L('共用機房分攤', 'Shared-plant allocation'), (el.plant_allocations || []).map(p => `${esc(p.plantName)}：${mwh(p.plantTotalKwh, 1)} → ${mwh(p.allocatedKwh, 1)} MWh`).join('<br>') || '—', el.plant_allocations ? chk(el.plant_allocations_balanced) : '—'],
                     [L('容量不足時數', 'Capacity deficit hours'), `${num(comp.deficitHours)} h，${L('最大缺口', 'max')} ${num(comp.maxDeficitKw)} kW`, chk(!(comp.deficitHours > 0))],
+                    [L('冰機運轉範圍', 'Chiller operating envelope'), `${num(comp.chillerEnvelopeHours || 0)} h ${L('冷凝側進口溫度高於上限', 'with condenser inlet above limit')}`, chk(!(comp.chillerEnvelopeHours > 0))],
                     [L('選型檢核', 'Sizing checks'), `${(comp.sizingFailures || []).length} ${L('項不合格', 'item(s) failed')}`, chk(!(comp.sizingFailures || []).length)]
                 ])}
                 ${failRows.length ? this.table([L('單元', 'Unit'), L('迴路', 'Loop'), L('設備', 'Equip.'), L('型號 × 台數', 'Model × qty'), L('有效容量', 'Eff. cap'), L('需求', 'Req.')], failRows, { alignRight: [4, 5] }) : ''}
@@ -488,10 +511,11 @@
             if (cs.hoursAbove10 > 0) open.push(L('冰機 COP 有超過 10 的時段，需對照型錄。', 'Chiller COP exceeds 10 in some hours; check catalogue.'));
             if (comp.status !== 'pass') open.push(L('合格檢核未通過，見第 9 節。', 'Compliance checks not passed; see Section 9.'));
             const eqW = (root.EquipmentSchedule ? root.EquipmentSchedule.build(st).warnings : []);
-            const noSrc = eqW.filter(w => w.type === 'noSource').map(w => w.model);
-            const unver = eqW.filter(w => w.type === 'unverified').map(w => w.model);
-            const noPwr = eqW.filter(w => w.type === 'noPower').map(w => w.model);
-            const misRate = eqW.filter(w => w.type === 'ratingMismatch').map(w => w.model + L('（', ' (') + (w.issues || []).join(L('；', '; ')) + L('）', ')'));
+            const uniq = (arr) => Array.from(new Set(arr));
+            const noSrc = uniq(eqW.filter(w => w.type === 'noSource').map(w => w.model));
+            const unver = uniq(eqW.filter(w => w.type === 'unverified').map(w => w.model));
+            const noPwr = uniq(eqW.filter(w => w.type === 'noPower').map(w => w.model));
+            const misRate = uniq(eqW.filter(w => w.type === 'ratingMismatch').map(w => w.model + L('（', ' (') + (w.issues || []).join(L('；', '; ')) + L('）', ')')));
             if (noSrc.length) open.push(L('下列設備型錄沒有出處，需以送審型錄核對：', 'No catalogue source for: ') + esc(noSrc.join('、')));
             if (unver.length) open.push(L('下列設備型錄有出處但未驗證：', 'Catalogue source present but unverified: ') + esc(unver.join('、')));
             if (misRate.length) open.push(L('下列設備的型錄額定工況與本案設計工況不符，型錄容量不宜直接套用，請向廠商取得本案工況選型：', 'Catalogue rating conditions differ from design; obtain vendor selection at project conditions: ') + esc(misRate.join('、')));
@@ -506,7 +530,7 @@
             const aRows = Object.keys(AS).filter(k => !usedSet || usedSet.has(k)).map(k => {
                 const a = AS[k];
                 const val = (ov[k] !== undefined) ? ov[k] : a.val;
-                return { _cls: ov[k] !== undefined ? 'ng' : '', cells: [`<code>${esc(k)}</code>`, esc(isEn() && a.label_en ? a.label_en : a.label), esc(typeof val === 'object' ? JSON.stringify(val) : val) + (ov[k] !== undefined ? ' *' : ''), esc(a.unit || ''), esc(a.ref || '—')] };
+                return { _cls: ov[k] !== undefined ? 'ng' : '', cells: [`<code>${esc(k)}</code>`, esc(isEn() && a.label_en ? a.label_en : a.label), esc(typeof val === 'object' ? JSON.stringify(val) : val) + (ov[k] !== undefined ? ' *' : ''), esc(a.unit || ''), esc((isEn() && a.ref_en) || a.ref || '—')] };
             });
             const sA = this.sec('appA', L('附錄 A', 'Appendix A'), L('工程假設值總表', 'Engineering assumptions'), `
                 ${this.note(L('來源：js/assumptions.js。標 * 並著色者為本專案覆寫值。', 'Source: js/assumptions.js. Rows marked * are project overrides.'))}

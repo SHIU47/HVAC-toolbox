@@ -21,14 +21,14 @@
     // V10：新專案預設設計水溫（集中於 assumptions.js）
     const DT = (key, fb) => (typeof A === 'function') ? A(key) : fb;
     const defaultLiquidTemps = () => {
-        const sup = DT('design_tcs_supply_c', 45.0), ret = DT('design_tcs_return_c', 55.0), app = DT('design_cdu_approach_c', 4.0);
+        const sup = DT('design_tcs_supply_c', 41.0), ret = DT('design_tcs_return_c', 51.0), app = DT('design_cdu_approach_c', 4.0);
         return {
             secSupplyC: sup, secReturnC: ret, cduApproachC: app,
             fwsSupplyC: Number((sup - app).toFixed(2)), fwsReturnC: Number((ret - app).toFixed(2)),
             dryCoolerApproachC: DT('design_rej_approach_c', 5.0), pheApproachC: DT('design_phe_approach_c', 2.0)
         };
     };
-    const defaultAirTemps = () => ({ chwSupplyC: DT('design_chw_supply_c', 22.0), chwReturnC: DT('design_chw_return_c', 32.0) });
+    const defaultAirTemps = () => ({ chwSupplyC: DT('design_chw_supply_c', 20.0), chwReturnC: DT('design_chw_return_c', 30.0) });
 
     const MONTH_HOURS = [744, 672, 744, 720, 744, 720, 744, 744, 720, 744, 720, 744]; // 合計 8760
     const MONTH_START = [];
@@ -485,9 +485,8 @@
                 } else {
                     this.state.templates = [];
                 }
-                if (stateData.assumptions_override) {
-                    this.state.assumptions_override = stateData.assumptions_override;
-                }
+                // V13.2：專案檔沒有覆寫欄位時要清空，否則會沿用前一個專案的覆寫值
+                this.state.assumptions_override = stateData.assumptions_override || {};
                 // P0-E1: 舊專案檔未存電損時套用預設值；使用者主動設 0% 時保留 0%
                 const lossPct = Number(stateData.facilityElectricalLossPct);
                 this.state.facilityElectricalLossPct = (stateData.facilityElectricalLossPct !== undefined && stateData.facilityElectricalLossPct !== null && Number.isFinite(lossPct))
@@ -581,10 +580,16 @@
                                 return stationData;
                             }).catch(err => {
                                 this.state.site.isWeatherLoading = false;
-                                console.error('[deserializeProject] Failed to load catalog weather:', err);
+                                console.warn('[deserializeProject] Failed to load catalog weather, falling back to synthetic climate:', err && err.message);
+                                this.state.site.design = null;
+                                this.calculate();
                                 this.notify();
-                                throw err;
+                                return null;
                             });
+                        } else {
+                            this.state.site.isWeatherLoading = false;
+                            this.state.site.design = null;
+                            this.calculate();
                         }
                     } else {
                         // V10-A1：使用者上傳 EPW 的專案，專案檔沒有保存逐時資料；若測站資料庫有同代號測站，改從資料庫載入
@@ -838,7 +843,7 @@
             const out = {
                 linkTemps: sc?.linkTemps !== false,
                 liquid: {
-                    secSupplyC: n(L.secSupplyC, DT('design_tcs_supply_c', 45.0)), secReturnC: n(L.secReturnC, DT('design_tcs_return_c', 55.0)), cduApproachC: n(L.cduApproachC, DT('design_cdu_approach_c', 4.0)),
+                    secSupplyC: n(L.secSupplyC, DT('design_tcs_supply_c', 41.0)), secReturnC: n(L.secReturnC, DT('design_tcs_return_c', 51.0)), cduApproachC: n(L.cduApproachC, DT('design_cdu_approach_c', 4.0)),
                     dryCoolerApproachC: n(L.dryCoolerApproachC, DT('design_rej_approach_c', 5.0)), pheApproachC: n(L.pheApproachC, DT('design_phe_approach_c', 2.0)),
                     // V10-A4：密閉式水塔用的 approach（與乾冷器 approach 分開）；預設取架構參數預設值
                     ctApproachC: n(L.ctApproachC, (() => {
@@ -847,7 +852,7 @@
                         return (p && Number.isFinite(Number(p.default))) ? Number(p.default) : 6.0;
                     })())
                 },
-                air: { chwSupplyC: n(Ai.chwSupplyC, DT('design_chw_supply_c', 22.0)), chwReturnC: n(Ai.chwReturnC, DT('design_chw_return_c', 32.0)) }
+                air: { chwSupplyC: n(Ai.chwSupplyC, DT('design_chw_supply_c', 20.0)), chwReturnC: n(Ai.chwReturnC, DT('design_chw_return_c', 30.0)) }
             };
             out.liquid.outdoorFluid = (L.outdoorFluid === 'glycol') ? 'glycol' : 'water';   // V12 E2
             return out;
@@ -2487,7 +2492,8 @@
         },
 
         designConditions() {
-            if (this.state.site.design) return this.state.site.design;
+            const _curLang = (typeof I18N !== 'undefined' && I18N?.lang) ? I18N.lang : 'zh-TW';
+            if (this.state.site.design && this.state.site.design._lang === _curLang && this.state.site.design.maxWb !== undefined) return this.state.site.design;
             const site = this.state.site;
             const hourly = site.hourly;
             let tmy;
@@ -2497,13 +2503,14 @@
                 tmy = {
                     designDb: dbSorted[34], // 35th largest (0.4% exceedance: 8760 * 0.004 = 35.04)
                     designWb: wbSorted[34],
-                    maxDb: dbSorted[0]
+                    maxDb: dbSorted[0],
+                    maxWb: wbSorted[0]
                 };
             } else {
                 const maxDb = site.stats?.maxDB ?? 38.0;
                 const designDb = site.stats?.maxDB ?? 35.0;
                 const designWb = (typeof A === 'function') ? A('design_wb_fallback_c') : 28.0;
-                tmy = { designDb, designWb, maxDb };
+                tmy = { designDb, designWb, maxDb, maxWb: null };
             }
 
             const dc = site.designConditions || null;
@@ -2542,16 +2549,21 @@
                 designWb,
                 designBasis,
                 maxDb,
+                maxWb: tmy.maxWb,
                 extremes,
                 peakDb,
                 freezeDb,
-                dataQualityWarning
+                dataQualityWarning,
+                _lang: _curLang
             };
             return this.state.site.design;
         },
 
         trimOperatingPoint(cduSys, db_c) {
-            const arch = (typeof CoolingArchRegistry !== 'undefined') ? CoolingArchRegistry.get('dry_cooler_trim') : null;
+            const sysArch = (typeof CoolingArchRegistry !== 'undefined' && cduSys?.architecture)
+                ? CoolingArchRegistry.get(cduSys.architecture) : null;
+            const arch = (sysArch && sysArch.flags?.isTrim) ? sysArch
+                : ((typeof CoolingArchRegistry !== 'undefined') ? CoolingArchRegistry.get('dry_cooler_trim') : null);
             if (arch && typeof arch.operatingPoint === 'function') {
                 return arch.operatingPoint(cduSys, typeof db_c === 'number' ? { db: db_c } : db_c);
             }
@@ -2721,7 +2733,7 @@
                 cw_pump: 'pump',
                 fw_pump: 'pump',
                 dry_cooler: 'dry_cooler',
-                adiabatic_tower: 'cooling_tower',
+                adiabatic_tower: 'dry_cooler',
                 cooling_tower: 'cooling_tower',
                 heat_exchanger: 'heat_exchanger',
                 plant_decoupler_hx: 'heat_exchanger',
@@ -2735,10 +2747,18 @@
             const refreshSys = (sys) => {
                 if (!sys || !Array.isArray(sys.sizing)) return;
                 sys.sizing.forEach(item => {
-                    const catKey = KEY_TO_CATEGORY[item.key];
-                    if (!catKey) return;
+                    // V13.3：類別與篩選一律依架構定義（原本寫死 adiabatic_tower → 水塔型錄，且開式塔會混入閉式塔）
+                    const archKey = SizingEngine.archCatalogKey(sys, item.key);
+                    if (!KEY_TO_CATEGORY[item.key]) return;
+                    const catKey = archKey || KEY_TO_CATEGORY[item.key];
                     const freshCatalog = CatalogManager.getCatalog(catKey);
-                    if (freshCatalog && freshCatalog.length) item.catalog = freshCatalog;
+                    if (!freshCatalog || !freshCatalog.length) return;
+                    const eqDef = (CoolingArchRegistry.get(sys.architecture)?.equipment || []).find(e => e.key === item.key);
+                    if (typeof eqDef?.catalogFilter === 'function') { SizingEngine.setArchCatalog(sys, item, freshCatalog); return; }
+                    // 絕熱塔 V13.1 起改用乾冷器型錄；舊專案已選的水塔型號保留在清單內，結果才不會變
+                    const kept = (item.key === 'adiabatic_tower' && item.selectedModel && !freshCatalog.some(c => c.model === item.selectedModel))
+                        ? (item.catalog || []).filter(c => c.model === item.selectedModel) : [];
+                    item.catalog = kept.length ? [...freshCatalog, ...kept] : freshCatalog;
                 });
             };
 
@@ -3161,7 +3181,8 @@
             };
 
             const deficitKw = cduDeficitKw + (cduSim.deficitKw || 0);
-            const heatRemovedKw = Math.max(0, liquidHeatKw - deficitKw);
+            // V13.2：移除熱取自冷卻架構回傳的設備帶走熱量，再扣 CDU 容量不足而沒進到水側的熱
+            const heatRemovedKw = Math.max(0, (cduSim.heatRemovedKw || 0) - cduDeficitKw);
             // R8: Trim 冰水泵只在冰機承擔負載的小時運轉，依冰機負載比例變頻
             const mechPumpKw = this.mechPumpKw(cduSys, cduSim.mechLoadKw || 0);
 
@@ -3197,7 +3218,9 @@
             const designAirKw = pre ? pre.designAirKw : (fwSys.designBasis?.air_load_kw || airHeatTotal);
             const fwLoadRatio = pre ? pre.fwLoadRatio : (designAirKw > 0 ? Math.min(1.0, airHeatTotal / designAirKw) : 1.0);
 
-            const isFwRdhx = !!fwArchDesc?.flags?.isRdhx;
+            const isFwRdhx = (typeof CoolingArchHelpers !== 'undefined' && CoolingArchHelpers.isRdhxTerminal)
+                ? CoolingArchHelpers.isRdhxTerminal(fwArchDesc, fwSys)
+                : !!(fwArchDesc?.flags?.isRdhx || fwSys?.airTerminalType === 'rdhx');
             const fwUnits = (isFwRdhx ? fwEquip.rdhx_unit : fwEquip.crah_unit) || [];
             const crahFanKw = pre ? pre.crahFanKw : (() => {
                 if (fwUnits.length > 0 && typeof CRAHEngine !== 'undefined' && airHeatTotal > 0) {
@@ -3279,10 +3302,12 @@
             };
 
             const deficitKw = crahDeficitKw + (fwSim.deficitKw || 0);
-            const heatRemovedKw = Math.max(0, fwCoolingKw - deficitKw);
+            const heatRemovedKw = Math.max(0, (fwSim.heatRemovedKw || 0) - crahDeficitKw);   // V13.2：同液冷側
+            // V12.2 C10 (1B)：一次側冰水泵隨冰機運轉且定速 100%
+            const fwMechPumpKw = this.mechPumpKw(fwSys, fwSim.mechLoadKw || 0);
 
             return {
-                pumpKw: fwPumpKw,
+                pumpKw: fwPumpKw + fwMechPumpKw,
                 crahFanKw,
                 fanHeatKw,
                 fanKw: fwSim.fanKw || 0,
@@ -3307,7 +3332,7 @@
             const airHeatTotal = (typeof summ === 'number') ? summ : ((summ?.airHeatKw || 0) + (summ?.lossKw || 0));
             const liquidHeatKw = (typeof summ === 'number') ? summ : (summ?.liquidHeatKw || 0);
             const isFreeHour = (liquidHeatKw === 0 || cduRes.mode === 'free') && (airHeatTotal === 0 || fwRes.mode === 'free');
-            const heatRemovedKw = Math.max(0, liquidHeatKw + airHeatTotal + (fwRes.fanHeatKw || 0) - totalDeficitKw);
+            const heatRemovedKw = (cduRes.heatRemovedKw || 0) + (fwRes.heatRemovedKw || 0);
             const mechLoadKw = (cduRes.mechLoadKw || 0) + (fwRes.mechLoadKw || 0);
 
             return {
@@ -3556,7 +3581,7 @@
             // V24 Phase 2: 若架構變更或尚未初始化，依新架構動態生成選型清單；若加入共用群組則單元端只保留 terminal 終端設備
             this._backfillSizingRoles(fwArchDesc, fwSys);
             if (fwSys.plantId) {
-                if (!fwSys.sizing || fwSys.sizing.length === 0 || fwSys.sizingArch !== fwArch || fwSys.sizing.some(s => s.role !== 'terminal')) {
+                if (!fwSys.sizing || fwSys.sizing.length === 0 || fwSys.sizingArch !== fwArch || fwSys.sizing.some(s => s.role !== 'terminal') || this._sizingKeysStale(fwArchDesc, fwSys, 'terminal')) {
                     const oldSizing = fwSys.sizing || [];
                     const fullSizing = this.generateFwSizing(fwArch, reqAirKw, fwSys.hydraulics.pump_power_kw, { cwPumpKw: fwSys.hydraulics.cw_pump_power_kw, sys: fwSys });
                     fwSys.sizing = fullSizing.filter(s => s.role === 'terminal');
@@ -3633,8 +3658,7 @@
             let trimPeakFrac = 0, trimCop = 6.2;
             if (archDesc?.flags?.isTrim && qKw > 0) {
                 const dc = this.designConditions();
-                const peakDb = dc?.peakDb?.value ?? dc?.maxDb ?? ((dc?.designDb ?? 34.0) + 3.0);
-                trimPeakFrac = this.trimOperatingPoint(sys, peakDb)?.chiller_fraction ?? 0.35;
+                trimPeakFrac = this.trimOperatingPoint(sys, CoolingArchHelpers.trimPeakWeather(dc))?.chiller_fraction ?? 0.35;
                 trimCop = itemCat('trim_chiller')?.cop || 6.2;
             }
             const pumps = (qKw > 0 && typeof SizingEngine !== 'undefined' && typeof SizingEngine.designPumps === 'function')
@@ -3678,7 +3702,7 @@
             if (!archDesc || !Array.isArray(archDesc.equipment) || !Array.isArray(sys?.sizing) || sys.sizing.length === 0) return false;
             const expected = archDesc.equipment
                 .filter(eq => typeof eq.when !== 'function' || eq.when(sys))
-                .filter(eq => mode === 'plant' ? eq.role !== 'terminal' : true)
+                .filter(eq => mode === 'plant' ? eq.role !== 'terminal' : (mode === 'terminal' ? eq.role === 'terminal' : true))
                 .map(eq => eq.key).sort().join('|');
             const current = sys.sizing.map(x => x.key).sort().join('|');
             return expected !== current;
@@ -3692,11 +3716,13 @@
             return pumps.filter(p => (p.operation || 'always') === 'always').reduce((a, p) => a + p.power_kw * ratio, 0);
         },
 
-        // 僅冰機運轉時才開的泵（Trim 冰水泵）：依冰機負載比例變頻，冰機停機時為 0
+        // 僅冰機運轉時才開的泵（Trim 冰水泵／一次定流量冰水泵）
+        //   V12.2 C10 (1B)：constantSpeed=true 時隨冰機運轉定速 100%；其他維持變頻三次方
         mechPumpKw(sys, mechLoadKw, minSpeed = 0.3) {
             const pumps = (sys?.hydraulics?.pumps || []).filter(p => p.operation === 'mechanical');
             if (!pumps.length || !(mechLoadKw > 0)) return 0;
             return pumps.reduce((a, p) => {
+                if (p.constantSpeed) return a + p.power_kw;
                 const spd = Math.max(minSpeed, Math.min(1, p.q_kw > 0 ? mechLoadKw / p.q_kw : 1));
                 return a + p.power_kw * (0.15 + 0.85 * Math.pow(spd, 3));
             }, 0);
@@ -3746,7 +3772,9 @@
                 return load > 0;
             });
 
-            if (plant.memberIds.length === 0) {
+            // V13.2：停用的 CorePOD 保留成員身分（重新啟用時恢復），但不計入負載與選型
+            const activeIds = plant.memberIds.filter(id => allUnitsMap.get(id)?.enabled !== false);
+            if (activeIds.length === 0) {
                 plant.isEmpty = true;
                 return;
             }
@@ -3754,7 +3782,7 @@
 
             // 計算群組成員負載合計
             let sumLoadKw = 0;
-            plant.memberIds.forEach(id => {
+            activeIds.forEach(id => {
                 const u = allUnitsMap.get(id);
                 if (u) {
                     const summ = u.sus ? this.calcDuSummary(u) : this.calcCorePodSummary(u);
@@ -3835,7 +3863,7 @@
 
                 // V12.1 E2：成員機房 CRAH 風扇熱（設計點）由共用冰水機房帶走
                 let fanKw = 0;
-                plant.memberIds.forEach(id => {
+                activeIds.forEach(id => {
                     const u = allUnitsMap.get(id);
                     if (!u) return;
                     const summ = u.sus ? this.calcDuSummary(u) : this.calcCorePodSummary(u);

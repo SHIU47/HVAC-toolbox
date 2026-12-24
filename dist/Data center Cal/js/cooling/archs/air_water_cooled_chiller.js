@@ -38,10 +38,12 @@
                 defaultUnitCapKw: 60,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
-                    const minUnits = Math.max(1, Math.ceil(reqKw / 60));
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 60)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
-                }
+                },
+                when: (sys) => (sys?.airTerminalType || 'crah') !== 'rdhx'
             },
+            root.CoolingArchHelpers.rdhxTerminalEquipment(),
             {
                 key: 'water_cooled_chiller',
                 get label() { return t('equip.water_cooled_chiller', null, 'Water-Cooled Chiller 水冷式冰水主機'); },
@@ -53,13 +55,13 @@
                 defaultUnitCapKw: 500,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
-                    const minUnits = Math.max(1, Math.ceil(reqKw / 400));
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 400)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
                 },
                 derate: (curItem, ctx) => {
                     if (typeof root.ChillerEngine === 'undefined') return 1.0;
                     const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
-                    const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+                    const towerApp = root.CoolingArchHelpers.condenserApproachC(ctx.sys, 'air');
                     const T_cewt = Math.max(minCewt, ctx.designCond.designWb + towerApp);
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
@@ -76,6 +78,7 @@
                 get label() { return t('equip.cooling_tower', null, 'Cooling Tower 冰機散熱冷卻水塔'); },
                 category: 'CoolingTower',
                 catalog: 'cooling_tower',
+                catalogFilter: (c) => c && (c.tower_type ? c.tower_type !== 'closed_tower' : !/closed|FXV|CXV|LCC-S/i.test(String(c.model || ''))),
                 role: 'heat_rejection',
                 resolver: 'tower',
                 defaultModel: 'BAC Series 3000 600kW',
@@ -83,7 +86,7 @@
                 requiredKw: (ctx) => ctx.reqKw * (ctx.getTowerRejectionFactor ? ctx.getTowerRejectionFactor() : 1.2),
                 calcQty: (reqKw, cap, ctx) => {
                     const towerFactor = ctx.getTowerRejectionFactor ? ctx.getTowerRejectionFactor() : 1.2;
-                    const minCtUnits = Math.max(1, Math.ceil(ctx.reqKw * towerFactor / 600));
+                    const minCtUnits = Math.max(1, Math.ceil((reqKw || ctx.reqKw * towerFactor) / (cap || 600)));
                     return { qty: minCtUnits + 1, n1: minCtUnits + 1 };
                 },
                 derate: (curItem, ctx) => {
@@ -138,7 +141,7 @@
             const chwSupplyC = sys?.chwSupplyC ?? 12.0;
             const chwReturnC = sys?.chwReturnC ?? 18.0;
             const hxApproach = sys?.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);   // V12 E8：原 hx_approach_c 1.5，合併為一般設計 PHE approach
-            const towerApproach = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+            const towerApproach = root.CoolingArchHelpers.condenserApproachC(sys, 'air');
             const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
             const tAvail = Number((wb_c + towerApproach + hxApproach).toFixed(1));
             const tCewt = Number(Math.max(minCewt, wb_c + towerApproach).toFixed(1));
@@ -198,7 +201,7 @@
             const chwRet = op?.temps?.chwRet ?? sys?.chwReturnC ?? 18.0;
             const chwPre = op?.temps?.chwPre ?? chwSup;
             const designWb = design?.designWb ?? 28.0;
-            const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+            const towerApp = root.CoolingArchHelpers.condenserApproachC(sys, 'air');
             const hxApp = sys?.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);
             const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
             const tCw = op?.temps?.condIn ?? Number(Math.max(minCewt, designWb + towerApp).toFixed(1));
@@ -216,6 +219,8 @@
             const h_mech = modeHours?.mechanical !== undefined ? `${modeHours.mechanical} h` : '';
 
             const isBypass = (op?.fc_fraction === 0) || (tAvail >= chwRet);
+
+            const isRdhx = (typeof root.CoolingArchHelpers !== 'undefined') ? root.CoolingArchHelpers.isRdhxTerminal(this, sys) : (sys?.airTerminalType === 'rdhx');
 
             return {
                 title: t('topo.waterCooledChillerTower', null, '水冷式冰水主機 + 濕式冷卻塔'),
@@ -249,10 +254,10 @@
                 nodes: [
                     {
                         id: 'crah',
-                        kind: 'crah',
-                        title: 'Compute Data Hall (CRAH)',
+                        kind: isRdhx ? 'rdhx' : 'crah',
+                        title: isRdhx ? 'Compute Data Hall (RDHX)' : 'Compute Data Hall (CRAH)',
                         lines: [
-                            t('topo.crahAirUnit', null, 'CRAH 氣冷機組'),
+                            isRdhx ? t('topo.rdhxRearDoor', null, 'RDHX 背板式熱交換器') : t('topo.crahAirUnit', null, 'CRAH 氣冷機組'),
                             t('topo.crahSupplyReturn', { sup: chwSup, ret: chwRet }, `供回水: ${chwSup} ⇄ ${chwRet}°C`)
                         ]
                     },
@@ -370,7 +375,7 @@
             } else {
                 if (fwChillerLoadKw > 0) {
                     const chStage = CoolingStages.get('chiller');
-                    const T_cewt = Math.max(minCewt, w.wb + towerApproach);
+                    const T_cewt = op.tCewt;
                     chRes = chStage.simulate({
                         ...ctx,
                         Q_kw: fwChillerLoadKw,
@@ -389,7 +394,7 @@
             // P1-3: Evaporative water consumption includes both building load and compressor power
             const evapFactor = ctx.evapFactor ?? ((typeof root.A === 'function') ? root.A('ct_evap_m3h_per_kw') : 0.00124);
             const cycles = ctx.cycles ?? (sys.cyclesOfConcentration || ((typeof A === 'function') ? A('ct_cycles') : 5));
-            const fwHeatRejKw = Q_kw + compressorKw;
+            const fwHeatRejKw = Math.max(0, Q_kw - deficitKw) + compressorKw;
             const evap = fwHeatRejKw * evapFactor;
             const bd = evap / Math.max(1, cycles - 1);
             const waterM3 = evap + bd;
@@ -400,12 +405,12 @@
                 fanKw,
                 compressorKw,
                 waterM3,
-                mode,
+                mode: op.mode,
                 deficitKw,
                 heatRemovedKw: Math.max(0, Q_kw - deficitKw),
                 mechLoadKw: fwChillerLoadKw,
                 chillerEnvelopeExceeded: chRes?.exceedsEnvelope || false,
-                diag: { eco, fwChillerLoadKw, chRes, evap, bd }
+                diag: { eco: op, fwChillerLoadKw, chRes, evap, bd }
             };
         }
     });

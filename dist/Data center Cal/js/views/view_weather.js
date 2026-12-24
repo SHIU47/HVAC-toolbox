@@ -28,6 +28,7 @@
         continentFilter: '',
         countryFilter: '',
         zoneFilter: '',
+        offlineOnlyFilter: false,
         fileProtocolError: false,
         isLoading: false,
         loadingStationId: null,
@@ -138,18 +139,26 @@
                 return '<div class="p-4 text-center text-xs text-emerald-800 font-bold bg-emerald-50 rounded-lg flex items-center justify-center gap-2"><i data-lucide="loader-2" class="w-4 h-4 animate-spin text-emerald-700"></i>' + t('weather.loadingHourly', null, '正在載入測站逐時氣象資料...') + '</div>';
             }
             const site = window.AppStore.state.site || {};
-            const filtered = this.filterStations();
+            let filtered = this.filterStations();
+            if (this.offlineOnlyFilter) {
+                filtered = filtered.filter(s => s.source === 'builtin');
+            }
             if (filtered.length === 0) {
                 return '<div class="p-6 text-center text-xs text-slate-400">' + t('weather.noStations', null, '無符合條件之氣象測站') + '</div>';
             }
-            // V12 U3：目前專案選用的測站固定排第一並標「目前選用」（原本只列前 50 站，選用的站常常看不到）
+            const isFileMode = (window.WeatherSource && typeof window.WeatherSource.mode === 'function' && window.WeatherSource.mode() === 'file') || this.fileProtocolError;
+            // V12 U3：目前專案選用的測站固定排第一並標「目前選用」；V12.2 U-P1-7：file:// 下將 7 個離線可用內建站置頂
             const isSel = (s) => (site.stationId && s.id === site.stationId) ||
                 (s.builtinKey && site.selectedCity === s.builtinKey) ||
                 (site.selectedCity === s.cityZh) ||
                 (site.selectedCity === s.id);
             const selected = filtered.filter(isSel);
-            const toShow = selected.concat(filtered.filter(s => !isSel(s))).slice(0, 50);
-            return toShow.map(s => {
+            const rest = filtered.filter(s => !isSel(s));
+            const orderedRest = isFileMode
+                ? rest.filter(s => s.source === 'builtin').concat(rest.filter(s => s.source !== 'builtin'))
+                : rest;
+            const toShow = selected.concat(orderedRest).slice(0, 50);
+            const cardsHtml = toShow.map(s => {
                 const isSelected = isSel(s);
                 const activeCls = isSelected
                     ? 'border-emerald-500 bg-emerald-50/90 shadow-md ring-2 ring-emerald-400'
@@ -183,6 +192,21 @@
                     </button>
                 `;
             }).join('');
+            const truncHtml = filtered.length > 50
+                ? `<div class="p-2 text-center text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg">${t('weather.truncatedNotice', { shown: toShow.length, total: filtered.length }, `僅顯示前 ${toShow.length} / ${filtered.length} 筆，請輸入關鍵字或篩選條件縮小範圍`)}</div>`
+                : '';
+            return cardsHtml + truncHtml;
+        },
+
+        toggleOfflineOnly() {
+            this.offlineOnlyFilter = !this.offlineOnlyFilter;
+            this.renderStationList();
+            const btn = document.getElementById('btnOfflineOnlyToggle');
+            if (btn) {
+                btn.className = this.offlineOnlyFilter
+                    ? 'px-2 py-0.5 text-[11px] font-bold rounded-lg bg-emerald-600 text-white border border-emerald-700 transition'
+                    : 'px-2 py-0.5 text-[11px] font-bold rounded-lg bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-50 transition';
+            }
         },
 
         renderStationList() {
@@ -193,16 +217,55 @@
             }
         },
 
+        getEffectiveClimateData(site) {
+            const isSynthetic = !(site.hourly && site.hourly.length >= 8760);
+            if (!isSynthetic) {
+                return {
+                    isSynthetic: false,
+                    hourly: site.hourly,
+                    stats: site.stats || { avgDB: 22.8, maxDB: 36.4, minDB: 8.5, avgWB: 19.5, avgDP: 17.2, avgRH: 76.5 },
+                    monthlyStats: site.monthlyStats || [],
+                    binAnalysis: site.binAnalysis || {}
+                };
+            }
+            const S = window.AppStore;
+            const synthHourly = (S && typeof S.generateFallbackWeather === 'function') ? S.generateFallbackWeather() : [];
+            const monthlyStats = (S && typeof S.computeMonthlyStats === 'function' && synthHourly.length >= 8760)
+                ? S.computeMonthlyStats(synthHourly)
+                : [];
+            const stats = (S && typeof S.computeGlobalStats === 'function' && synthHourly.length >= 8760)
+                ? S.computeGlobalStats(synthHourly, monthlyStats)
+                : (site.stats || { avgDB: 22.8, maxDB: 36.4, minDB: 8.5, avgWB: 19.5, avgDP: 17.2, avgRH: 76.5 });
+            const dbBins = {}, wbBins = {}, dpBins = {}, rhBins = {};
+            const dpFn = (typeof calcDewPointC === 'function') ? calcDewPointC : ((db, rh) => db - (100 - rh) / 5);
+            synthHourly.forEach(h => {
+                const dbStep = Math.floor(h.db / 2) * 2;
+                dbBins[dbStep] = (dbBins[dbStep] || 0) + 1;
+                const wbStep = Math.floor(h.wb / 2) * 2;
+                wbBins[wbStep] = (wbBins[wbStep] || 0) + 1;
+                const rh = h.rh !== undefined ? h.rh : 75;
+                const dp = h.dp !== undefined ? h.dp : dpFn(h.db, rh);
+                const dpStep = Math.floor(dp / 2) * 2;
+                dpBins[dpStep] = (dpBins[dpStep] || 0) + 1;
+                const rhStep = Math.floor(rh / 10) * 10;
+                rhBins[rhStep] = (rhBins[rhStep] || 0) + 1;
+            });
+            return {
+                isSynthetic: true,
+                hourly: synthHourly,
+                stats,
+                monthlyStats,
+                binAnalysis: { db: dbBins, wb: wbBins, dp: dpBins, rh: rhBins }
+            };
+        },
+
         render(container) {
             const state = window.AppStore.state;
             const site = state.site;
-            // V12 U3：沒有真實 8,760 h 逐時資料時（例如雙擊開啟讀不到測站資料庫），計算用的是合成氣候。
-            //   整頁統計、自然冷卻時數、圖表一律用同一份合成資料（與計算一致），並在最上方顯示紅色警告。
-            const isSynthetic = !(site.hourly && site.hourly.length >= 8760);
-            const synthHourly = isSynthetic && window.AppStore.generateFallbackWeather ? window.AppStore.generateFallbackWeather() : null;
-            const stats = isSynthetic && synthHourly
-                ? window.AppStore.computeGlobalStats(synthHourly)
-                : (site.stats || { avgDB: 22.8, maxDB: 36.4, minDB: 8.5, avgWB: 19.5, avgDP: 17.2, avgRH: 76.5 });
+            // V12 U3 / V12.2 U-P0-6：沒有真實 8,760 h 逐時資料時，整頁 KPI、統計、圖表、表格一律共用同一份合成資料。
+            const eff = this.getEffectiveClimateData(site);
+            const isSynthetic = eff.isSynthetic;
+            const stats = eff.stats;
 
             const domThresh = window.AppStore ? window.AppStore.dominantCduThresholds() : null;
             const archName = domThresh?.archName || t('weather.dominantArch', null, '主要液冷架構');
@@ -212,7 +275,7 @@
             const mode2Max = thresholds.mech;
 
             // 計算 8,760h 自由冷卻時數與佔比
-            const hourly = isSynthetic ? (synthHourly || []) : site.hourly;
+            const hourly = eff.hourly;
             let climateFreeCount = 0, climateTrimCount = 0, climateMechCount = 0;
 
             if (hourly.length >= 8760) {
@@ -291,9 +354,12 @@
                         <!-- 測站與城市選擇 -->
                         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-6">
                             <div class="lg:col-span-2 space-y-2.5">
-                                <div class="flex items-center justify-between">
-                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">${t('weather.selectStation', null, '選擇案場氣象測站 (165 站全球氣候資料庫)')}</label>
-                                    <span id="stationCountBadge" class="text-[11px] text-slate-400 font-medium">${t('weather.stationCount', { n: totalStationsCount }, `共 ${totalStationsCount} 站`)}</span>
+                                <div class="flex items-center justify-between gap-2 flex-wrap">
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">${t('weather.selectStation', null, '選擇案場氣象測站（全球氣候資料庫）')}</label>
+                                    <div class="flex items-center gap-2">
+                                        ${((window.WeatherSource && typeof window.WeatherSource.mode === 'function' && window.WeatherSource.mode() === 'file') || this.fileProtocolError) ? `<button type="button" id="btnOfflineOnlyToggle" onclick="ViewWeather.toggleOfflineOnly()" class="px-2 py-0.5 text-[11px] font-bold rounded-lg ${this.offlineOnlyFilter ? 'bg-emerald-600 text-white border border-emerald-700' : 'bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-50'} transition">${t('weather.offlineOnly', null, '僅離線可用')}</button>` : ''}
+                                        <span id="stationCountBadge" class="text-[11px] text-slate-400 font-medium">${t('weather.stationCount', { n: totalStationsCount }, `共 ${totalStationsCount} 站`)}</span>
+                                    </div>
                                 </div>
 
                                 ${fileProtocolWarning}
@@ -590,6 +656,21 @@
             const fileInput = document.getElementById('weatherFileInput');
             if (dropZone && fileInput) {
                 dropZone.addEventListener('click', () => fileInput.click());
+                dropZone.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.add('border-brand-500', 'bg-brand-50/40');
+                });
+                dropZone.addEventListener('dragleave', () => {
+                    dropZone.classList.remove('border-brand-500', 'bg-brand-50/40');
+                });
+                dropZone.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.remove('border-brand-500', 'bg-brand-50/40');
+                    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+                    if (f) this.loadEpwFile(f);
+                });
                 fileInput.addEventListener('change', (e) => {
                     if (e.target.files && e.target.files[0]) this.loadEpwFile(e.target.files[0]);
                 });
@@ -712,8 +793,8 @@
 
         renderBinAnalysis() {
             const state = window.AppStore.state;
-            const site = state.site;
-            const bins = site.binAnalysis[selectedBinMetric] || {};
+            const eff = this.getEffectiveClimateData(state.site);
+            const bins = (eff.binAnalysis && eff.binAnalysis[selectedBinMetric]) || {};
             const keys = Object.keys(bins).map(Number).sort((a,b) => a-b);
             const total = Object.values(bins).reduce((a,b) => a+b, 0) || 8760;
 
@@ -807,7 +888,7 @@
             { let acc = 0; for (let m = 0; m < 12; m++) { MONTH_START_FC.push(acc); acc += MONTH_HOURS_FC[m]; } }
             function hourToMonthFC(h) { for (let m = 11; m >= 0; m--) { if (h >= MONTH_START_FC[m]) return m; } return 0; }
 
-            const hourly = site.hourly || [];
+            const hourly = this.getEffectiveClimateData(site).hourly || [];
             const mode1Monthly = new Array(12).fill(0);
             const mode2Monthly = new Array(12).fill(0);
             const mode3Monthly = new Array(12).fill(0);
@@ -857,7 +938,7 @@
             const state = window.AppStore.state;
             const site = state.site;
             const labels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(m => t('weather.m' + m));
-            const monthly = site.monthlyStats || [];
+            const monthly = this.getEffectiveClimateData(site).monthlyStats || [];
             const dbData = monthly.map(m => m.avgDB);
             const wbData = monthly.map(m => m.avgWB);
             const rhData = monthly.map(m => m.avgRH);
@@ -898,7 +979,7 @@
             const tb = document.getElementById('monthlyTableBody');
             if (!tb) return;
             const site = window.AppStore.state.site;
-            const monthly = site.monthlyStats || [];
+            const monthly = this.getEffectiveClimateData(site).monthlyStats || [];
             let html = '';
             monthly.forEach((m, idx) => {
                 html += `<tr class="border-b border-slate-100 hover:bg-slate-50 transition">
@@ -916,7 +997,7 @@
 
         copyTable() {
             const site = window.AppStore.state.site;
-            const monthly = site.monthlyStats || [];
+            const monthly = this.getEffectiveClimateData(site).monthlyStats || [];
             let txt = `${t('weather.thMonth')}\t${t('weather.thAvgDb')}\t${t('weather.thMaxDb')}\t${t('weather.thMinDb')}\t${t('weather.thAvgWb')}\t${t('weather.thAvgDp')}\t${t('weather.thAvgRh')}\n`;
             monthly.forEach((m, idx) => {
                 txt += `${t('weather.m' + (idx+1))}\t${m.avgDB}\t${m.maxDB}\t${m.minDB}\t${m.avgWB}\t${m.avgDP}\t${m.avgRH}\n`;
@@ -926,7 +1007,7 @@
 
         exportCsv() {
             const site = window.AppStore.state.site;
-            const monthly = site.monthlyStats || [];
+            const monthly = this.getEffectiveClimateData(site).monthlyStats || [];
             let csv = `\uFEFF${t('weather.thMonth')},${t('weather.thAvgDb')},${t('weather.thMaxDb')},${t('weather.thMinDb')},${t('weather.thAvgWb')},${t('weather.thAvgDp')},${t('weather.thAvgRh')}\n`;
             monthly.forEach((m, idx) => {
                 csv += `${t('weather.m' + (idx+1))},${m.avgDB},${m.maxDB},${m.minDB},${m.avgWB},${m.avgDP},${m.avgRH}\n`;

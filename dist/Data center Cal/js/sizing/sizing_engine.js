@@ -108,7 +108,7 @@
             const g = 9.80665;
             const etaOf = opts.etaOf || (() => [Af('pump_eta_default', 0.75), Af('motor_eta_default', 0.92)]);
             const pumps = [];
-            const add = (key, labelKey, q, cp, dt, head, operation = 'always') => {
+            const add = (key, labelKey, q, cp, dt, head, operation = 'always', constantSpeed = false) => {
                 if (!(q > 0) || !(head > 0)) return;
                 const dtE = Math.max(1, dt);
                 const massKgS = q / (cp * dtE);
@@ -116,7 +116,8 @@
                 const [ep, em] = etaOf(key);
                 pumps.push({
                     key, labelKey, q_kw: q, cp, rho: rhoW, dt_c: dtE, flow_lpm: flow, head_m: head,
-                    eta_pump: ep, eta_motor: em, power_kw: massKgS * g * head / (1000 * ep * em), operation
+                    eta_pump: ep, eta_motor: em, power_kw: massKgS * g * head / (1000 * ep * em), operation,
+                    ...(constantSpeed ? { constantSpeed: true } : {})
                 });
             };
             const outdoorArchs = ['dry_cooler_hx', 'dry_cooler_pure', 'dry_cooler_trim', 'adiabatic_tower', 'cooling_tower_hx'];
@@ -131,12 +132,13 @@
                 //   有 PHE 時 FWS 為清水，PHE 二次側才是室外迴路。原本無 PHE 一律當乙二醇（cp 3.9）。
                 const glycolOut = ((sys?.outdoorFluid ?? root.AppStore?.state?.siteCooling?.liquid?.outdoorFluid) === 'glycol');
                 const cpOut = glycolOut ? cpG : cpW;
-                const cpFws = (!hasPhe && outdoorArchs.includes(id)) ? cpOut : cpW;
+                const isOutdoor = !!flags.isOutdoor || outdoorArchs.includes(id);
+                const cpFws = (!hasPhe && isOutdoor) ? cpOut : cpW;
                 const mainHead = (sys?.pumpHeadM ?? Af('cdu_pump_head_default_m', 28))
                     + (hasPhe ? Af('phe_primary_side_drop_m', 6) : 0)
                     + ((hasChiller && !ps) ? primHead : 0);
                 add('cdu_pump', hasChiller ? (ps ? 'pump.chwSecondaryFws' : 'pump.chwVpfFws') : 'pump.fwsPrimary', qKw, cpFws, dt, mainHead);
-                if (hasPhe && outdoorArchs.includes(id)) {
+                if (hasPhe && isOutdoor) {
                     const qRej = qKw * (1 + (flags.isTrim ? (opts.trimPeakFrac || 0) / Math.max(1, opts.trimCop || 6.2) : 0));
                     add('rej_pump', glycolOut ? 'pump.heatRejGlycol' : 'pump.heatRejWater', qRej, cpOut, dt, sys?.rejPumpHeadM ?? Af('phe_secondary_loop_head_m', 16));
                 }
@@ -144,7 +146,7 @@
                     add('chw_pump', 'pump.trimChw', qKw * (opts.trimPeakFrac || 0), cpW,
                         sys?.trimChwDtC ?? Af('trim_chw_dt_default_c', 5), Af('trim_chw_pump_head_m', 15), 'mechanical');
                 }
-                if (ps) add('chw_primary_pump', 'pump.chwPrimary', qKw, cpW, dt, primHead);
+                if (ps) add('chw_primary_pump', 'pump.chwPrimary', qKw, cpW, dt, primHead, 'mechanical', true);
                 if (flags.needsCwPump || flags.isWaterChiller) {
                     add('cw_pump', 'pump.condenserWater', qKw * (opts.rejFactor || Af('tower_heat_rejection_factor', 1.2)), cpW,
                         Af('cw_loop_delta_t_c', 5.5), Af('cw_pump_head_default_m', 22));
@@ -153,9 +155,13 @@
                 const hasChiller = !!flags.hasMechanical && !flags.isDistrict;
                 const ps = hasChiller && (H.usesPrimarySecondary ? H.usesPrimarySecondary(sys) : true);
                 const dt = (sys?.chwReturnC ?? 18) - (sys?.chwSupplyC ?? 12);
-                const mainHead = (sys?.pumpHeadM ?? Af('fw_pump_head_default_m', 22)) + ((hasChiller && !ps) ? primHead : 0);
+                // V13.2：水側自然冷卻 (WSE) 的板熱壓損（原本只有液冷側計入）
+                const hasWsePhe = (archDesc?.stages || []).some(s => s.role === 'economizer' && s.hasPhe === true);
+                const mainHead = (sys?.pumpHeadM ?? Af('fw_pump_head_default_m', 22))
+                    + (hasWsePhe ? Af('phe_primary_side_drop_m', 6) : 0)
+                    + ((hasChiller && !ps) ? primHead : 0);
                 add('fw_pump', hasChiller ? (ps ? 'pump.chwSecondary' : 'pump.chwVpf') : 'pump.chwDistribution', qKw, cpW, dt, mainHead);
-                if (ps) add('chw_primary_pump', 'pump.chwPrimary', qKw, cpW, dt, primHead);
+                if (ps) add('chw_primary_pump', 'pump.chwPrimary', qKw, cpW, dt, primHead, 'mechanical', true);
                 if (flags.needsCwPump) {
                     add('cw_pump', 'pump.condenserWater', qKw * (opts.rejFactor || Af('tower_heat_rejection_factor', 1.2)), cpW,
                         Af('cw_loop_delta_t_c', 5.5), Af('cw_pump_head_default_m', 22));
@@ -326,8 +332,22 @@
             const reg = root.CoolingArchRegistry;
             const arch = reg && sys ? reg.get(sys.architecture) : null;
             const eqDef = arch && Array.isArray(arch.equipment) ? arch.equipment.find(e => e.key === s.key) : null;
-            if (!eqDef || typeof eqDef.catalogFilter !== 'function' || !Array.isArray(s.catalog)) return;
-            const filtered = s.catalog.filter(eqDef.catalogFilter);
+            if (!eqDef || !Array.isArray(s.catalog)) return;
+            if (typeof eqDef.catalogFilter !== 'function') return;
+            this.setArchCatalog(sys, s, s.catalog);
+        },
+
+        /** V13.3：依架構定義的設備類別取型錄；沒有定義的設備回傳 null */
+        archCatalogKey(sys, key) {
+            const arch = root.CoolingArchRegistry && sys ? root.CoolingArchRegistry.get(sys.architecture) : null;
+            return (arch?.equipment || []).find(e => e.key === key)?.catalog ?? null;
+        },
+
+        /** 套用架構的型錄篩選；目前選的型號不在清單內時，記下原型號並重新自動選型 */
+        setArchCatalog(sys, s, list) {
+            const arch = root.CoolingArchRegistry && sys ? root.CoolingArchRegistry.get(sys.architecture) : null;
+            const eqDef = (arch?.equipment || []).find(e => e.key === s.key);
+            const filtered = (typeof eqDef?.catalogFilter === 'function') ? list.filter(eqDef.catalogFilter) : list;
             if (!filtered.length) return;
             s.catalog = filtered;
             if (s.selectedModel && !filtered.some(c => c.model === s.selectedModel)) {
@@ -551,23 +571,31 @@
                 if (s.key === 'cooling_tower') s.requiredKw = reqCduKw * getTowerRejectionFactor(cduSys);
 
                 if (s.key === 'trim_chiller') {
-                    const peakDb = designCond?.peakDb?.value ?? designCond?.maxDb ?? ((designCond?.designDb ?? 34.0) + 3.0);
+                    const peakWeather = root.CoolingArchHelpers.trimPeakWeather(designCond);
                     const opPeak = helpers.trimOperatingPoint
-                        ? helpers.trimOperatingPoint(cduSys, peakDb)
-                        : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, peakDb) : { chiller_fraction: 0.35 });
+                        ? helpers.trimOperatingPoint(cduSys, peakWeather)
+                        : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, peakWeather) : { chiller_fraction: 0.35 });
                     s.peakRatio = opPeak.chiller_fraction ?? 0.35;
-                    s.requiredKw = Math.max(50, Math.round(reqCduKw * s.peakRatio));
+                    s.requiredKw = reqCduKw > 0 ? Math.max(50, Math.round(reqCduKw * s.peakRatio)) : 0;
                     s.maxMechanicalKw = Math.round(reqCduKw);
                 }
-                if (s.key === 'dry_cooler') {
-                    const opDesign = helpers.trimOperatingPoint
-                        ? helpers.trimOperatingPoint(cduSys, designCond.designDb)
-                        : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, designCond.designDb) : { chiller_fraction: 0.35 });
-                    const trimLoadKw = reqCduKw * opDesign.chiller_fraction;
-                    const trimItem = (cduSys.sizing || []).find(x => x.key === 'trim_chiller');
-                    const trimCop = trimItem?.catalog?.find(c => c.model === trimItem.selectedModel)?.cop || 5.8;
-                    const trimDesignPowerKw = trimLoadKw > 0 ? trimLoadKw / trimCop : 0;
-                    s.requiredKw = Math.round(reqCduKw + trimDesignPowerKw);
+                if (s.key === 'dry_cooler' || s.key === 'adiabatic_tower') {
+                    // V12.2 C3 / V13: 僅 Trim 混合架構（含冰機）才需把冰機壓縮功併入排熱需求；純乾冷器維持取整，純絕熱塔保持既有 reqCduKw（0 差異）
+                    const dcArchDesc = (typeof root.CoolingArchRegistry !== 'undefined' && cduSys?.architecture) ? root.CoolingArchRegistry.get(cduSys.architecture) : null;
+                    const hasTrim = !!(dcArchDesc?.flags?.isTrim || (cduSys.sizing || []).some(x => x.key === 'trim_chiller'));
+                    if (hasTrim) {
+                        const designWeather = { db: designCond.designDb, wb: designCond?.designWb ?? 28.0 };
+                        const opDesign = helpers.trimOperatingPoint
+                            ? helpers.trimOperatingPoint(cduSys, designWeather)
+                            : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, designWeather) : { chiller_fraction: 0.35 });
+                        const trimLoadKw = reqCduKw * opDesign.chiller_fraction;
+                        const trimItem = (cduSys.sizing || []).find(x => x.key === 'trim_chiller');
+                        const trimCop = trimItem?.catalog?.find(c => c.model === trimItem.selectedModel)?.cop || 5.8;
+                        const trimDesignPowerKw = trimLoadKw > 0 ? trimLoadKw / trimCop : 0;
+                        s.requiredKw = Math.round(reqCduKw + trimDesignPowerKw);
+                    } else if (s.key === 'dry_cooler') {
+                        s.requiredKw = Math.round(reqCduKw);
+                    }
                 }
 
                 // V9 Phase 3：降額計算包成函式，供自動選型逐一比較型號
@@ -577,33 +605,36 @@
                     const d = root.CDUEngine.deratedCapacityKW(curItem.capKw, cduSys.fwsSupplyC);
                     derateFactor = d.derate_factor;
                 } else if (s.key === 'trim_chiller' && typeof root.ChillerEngine !== 'undefined') {
-                    const peakDb = designCond?.peakDb?.value ?? designCond?.maxDb ?? ((designCond?.designDb ?? 34.0) + 3.0);
+                    const peakWeather = root.CoolingArchHelpers.trimPeakWeather(designCond);
                     const opPeak = helpers.trimOperatingPoint
-                        ? helpers.trimOperatingPoint(cduSys, peakDb)
-                        : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, peakDb) : {});
+                        ? helpers.trimOperatingPoint(cduSys, peakWeather)
+                        : (root.AppStore?.trimOperatingPoint ? root.AppStore.trimOperatingPoint(cduSys, peakWeather) : {});
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
                         chiller_type: 'water_cooled',
                         cop_curve: curItem.cop_curve || { type: 'fixed' },
                         t_chws_design: curItem.t_chws_c,
+                        t_cewt_design_c: (typeof curItem.t_cewt_design_c === 'number') ? curItem.t_cewt_design_c : undefined,   // V13.2：與逐時模擬同一額定點
                         category: curItem.category
                     };
-                    const d = root.ChillerEngine.deratedCapacityKW(spec, opPeak.tChws, opPeak.tCewt, peakDb);
+                    const d = root.ChillerEngine.deratedCapacityKW(spec, opPeak.tChws, opPeak.tCewt, peakWeather.db);
                     derateFactor = d.derate_factor;
                 } else if (s.key === 'water_cooled_chiller' && typeof root.ChillerEngine !== 'undefined') {
                     const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
-                    const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+                    const towerApp = root.CoolingArchHelpers.condenserApproachC(cduSys, 'liquid');
                     const T_cewt = Math.max(minCewt, designCond.designWb + towerApp);
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
                         chiller_type: 'water_cooled',
                         cop_curve: curItem.cop_curve || { type: 'fixed' },
                         t_chws_design: curItem.t_chws_c,
+                        t_cewt_design_c: (typeof curItem.t_cewt_design_c === 'number') ? curItem.t_cewt_design_c : undefined,   // V13.2：與逐時模擬同一額定點
                         category: curItem.category
                     };
                     const d = root.ChillerEngine.deratedCapacityKW(spec, cduSys.fwsSupplyC || 40.0, T_cewt, designCond.designDb);
                     derateFactor = d.derate_factor;
-                } else if ((s.key === 'cooling_tower' || s.key === 'closed_tower' || s.key === 'adiabatic_tower') && typeof root.CoolingTowerEngine !== 'undefined') {
+                } else if ((s.key === 'cooling_tower' || s.key === 'closed_tower' || (s.key === 'adiabatic_tower' && !root.CoolingArchHelpers.isDryCoolerModel(curItem))) && typeof root.CoolingTowerEngine !== 'undefined') {
+                    // V13.3：絕熱塔選用乾冷器型錄（乾球額定）時不套水塔的濕球降額；舊專案選的水塔型號照舊
                     const spec = { heat_rejection_kw: curItem.capKw || curItem.heat_rejection_kw, rated_wb_c: curItem.wet_bulb_design_c };
                     const d = root.CoolingTowerEngine.deratedCapacityKW(spec, designCond.designWb);
                     derateFactor = d.derate_factor;
@@ -664,19 +695,21 @@
                         chiller_type: 'air_cooled',
                         cop_curve: curItem.cop_curve || { type: 'fixed' },
                         t_chws_design: curItem.t_chws_c,
+                        t_cewt_design_c: (typeof curItem.t_cewt_design_c === 'number') ? curItem.t_cewt_design_c : undefined,   // V13.2：與逐時模擬同一額定點
                         category: curItem.category
                     };
                     const d = root.ChillerEngine.deratedCapacityKW(spec, fwSys.chwSupplyC || 12.0, undefined, designCond.designDb);
                     derateFactor = d.derate_factor;
                 } else if (s.key === 'water_cooled_chiller' && typeof root.ChillerEngine !== 'undefined') {
                     const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
-                    const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+                    const towerApp = root.CoolingArchHelpers.condenserApproachC(fwSys, 'air');
                     const T_cewt = Math.max(minCewt, designCond.designWb + towerApp);
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
                         chiller_type: 'water_cooled',
                         cop_curve: curItem.cop_curve || { type: 'fixed' },
                         t_chws_design: curItem.t_chws_c,
+                        t_cewt_design_c: (typeof curItem.t_cewt_design_c === 'number') ? curItem.t_cewt_design_c : undefined,   // V13.2：與逐時模擬同一額定點
                         category: curItem.category
                     };
                     const d = root.ChillerEngine.deratedCapacityKW(spec, fwSys.chwSupplyC || 12.0, T_cewt, designCond.designDb);
@@ -759,8 +792,7 @@
 
             // Q-1: Trim chiller CEWT envelope check at extreme/peak heat conditions
             if (trimChillerForCheck) {
-                const peakDb = dCond?.peakDb?.value ?? dCond?.maxDb ?? ((dCond?.designDb ?? 34.0) + 3.0);
-                const opPeak = (root.AppStore?.trimOperatingPoint) ? root.AppStore.trimOperatingPoint(cduSys, peakDb) : {};
+                const opPeak = (root.AppStore?.trimOperatingPoint) ? root.AppStore.trimOperatingPoint(cduSys, root.CoolingArchHelpers.trimPeakWeather(dCond)) : {};
                 if (opPeak && typeof opPeak.tCewt === 'number') {
                     const curItem = trimChillerForCheck.catalog?.find(c => c.model === trimChillerForCheck.selectedModel) || trimChillerForCheck.catalog?.[0] || {};
                     let limit = (typeof root.A === 'function') ? root.A('chiller_max_cewt_standard_c') : 45.0;
@@ -782,7 +814,7 @@
             // P4-6: R-f D5 warning for water_chiller
             const isWaterChiller = cduArchDesc?.id === 'water_chiller' || cduSys?.architecture === 'water_chiller' || !!cduArchDesc?.flags?.isWaterChiller;
             if (isWaterChiller) {
-                const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+                const towerApp = root.CoolingArchHelpers.condenserApproachC(cduSys, 'liquid');
                 const hasPhe = cduSys?.hasPhe ?? false;
                 const pheApp = cduSys?.pheApproachC ?? 2.0;
                 const fwsSupplyC = cduSys?.fwsSupplyC ?? 40.0;
@@ -839,7 +871,9 @@
                 }) : '',
                 pipeTxt
             ];
-            if (fwArchDesc?.flags?.isRdhx) {
+            if ((typeof root.CoolingArchHelpers !== 'undefined' && root.CoolingArchHelpers.isRdhxTerminal)
+                ? root.CoolingArchHelpers.isRdhxTerminal(fwArchDesc, fwSys)
+                : !!(fwArchDesc?.flags?.isRdhx || fwSys?.airTerminalType === 'rdhx')) {
                 const roomDb = fwSys?.roomDbC;
                 const roomRh = fwSys?.roomRhPct;
                 const marginK = (typeof root.A === 'function') ? root.A('rdhx_dewpoint_margin_k') : 2.0;

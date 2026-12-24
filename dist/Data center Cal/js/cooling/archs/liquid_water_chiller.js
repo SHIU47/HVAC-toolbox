@@ -18,11 +18,20 @@
         get cardLabel() { return t('arch.water_chiller.card', null, '全額水冷式冰機'); },
         get pillLabel() { return t('arch.water_chiller.pill', null, '水冷冰機'); },
         get dashboardLabel() { return t('arch.water_chiller.dashboard', null, '水冷冰機製冷 (Water-Cooled Chiller)'); },
-        flags: { hasMechanical: true, consumesWater: true, isWaterChiller: true, needsCwPump: true },
+        flags: { hasMechanical: true, consumesWater: true, isWaterChiller: true, needsCwPump: true, supportsWse: true },
         terminal: 'cdu',
         schematic: 'single_loop',
         params: [
             root.CoolingArchHelpers.chwPumpingParam('cduChwPsIn_'),
+            {
+                key: 'enableWse',
+                archSpecific: true,
+                panel: 'custom',
+                type: 'boolean',
+                get label() { return t('arch.param.enableWse', null, '啟用板熱自然冷卻旁通 (WSE)'); },
+                idPrefix: 'cduEnableWseIn_',
+                default: false
+            },
             {
                 key: 'hasPhe',
                 panel: 'custom',
@@ -64,13 +73,13 @@
                 defaultUnitCapKw: 500,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
-                    const minUnits = Math.max(1, Math.ceil(reqKw / 500));
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 500)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
                 },
                 derate: (curItem, ctx) => {
                     if (typeof root.ChillerEngine === 'undefined') return 1.0;
                     const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
-                    const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+                    const towerApp = root.CoolingArchHelpers.condenserApproachC(ctx.sys, 'liquid');
                     const T_cewt = Math.max(minCewt, ctx.designCond.designWb + towerApp);
                     const spec = {
                         cooling_capacity_kw: curItem.capKw,
@@ -87,14 +96,15 @@
                 get label() { return t('equip.cooling_tower', null, 'Cooling Tower 冰機散熱冷卻水塔'); },
                 category: 'CoolingTower',
                 catalog: 'cooling_tower',
+                catalogFilter: (c) => c && (c.tower_type ? c.tower_type !== 'closed_tower' : !/closed|FXV|CXV|LCC-S/i.test(String(c.model || ''))),
                 role: 'heat_rejection',
                 resolver: 'tower',
                 defaultModel: 'BAC Series 3000 600kW',
                 defaultUnitCapKw: 600,
                 requiredKw: (ctx) => ctx.reqKw * (ctx.getTowerRejectionFactor ? ctx.getTowerRejectionFactor() : 1.2),
                 calcQty: (reqKw, cap, ctx) => {
-                    const minChillerUnits = Math.max(1, Math.ceil(ctx.reqKw / 500));
-                    return { qty: minChillerUnits + 1, n1: minChillerUnits + 1 };
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 600)));
+                    return { qty: minUnits + 1, n1: minUnits + 1 };
                 },
                 derate: (curItem, ctx) => {
                     if (typeof root.CoolingTowerEngine === 'undefined') return 1.0;
@@ -142,7 +152,7 @@
             const pheApp = hasPhe ? (sys?.pheApproachC ?? 2.0) : 0.0;
             const tChws = tSup - pheApp;
             const tChwr = tRet - pheApp;
-            const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+            const towerApp = root.CoolingArchHelpers.condenserApproachC(sys, 'liquid');
             const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
             const tCewt = Math.max(minCewt, wb_c + towerApp);
             const condIn = Number(tCewt.toFixed(1));
@@ -152,7 +162,7 @@
             let pComp = 0;
             let isFallbackCop = true;
 
-            const chillers = equip?.water_chiller || equip?.chillers || [];
+            const chillers = equip?.water_cooled_chiller || equip?.water_chiller || equip?.chillers || [];
             const Q_kw = sys?.designBasis?.liq_load_kw || opts?.qKw || 1000;
             if (opts?.withChiller && Q_kw > 0) {
                 chillerKw = Q_kw;
@@ -163,7 +173,7 @@
                     chillerCop = pComp > 0 ? Number((Q_kw / pComp).toFixed(2)) : 5.5;
                     isFallbackCop = false;
                 } else {
-                    const chItem = (sys?.sizing || []).find(s => s.key === 'water_chiller');
+                    const chItem = (sys?.sizing || []).find(s => s.key === 'water_cooled_chiller' || s.key === 'water_chiller');
                     const chModel = chItem?.catalog?.find(c => c.model === chItem.selectedModel);
                     if (chModel?.cop) {
                         chillerCop = chModel.cop;
@@ -178,6 +188,39 @@
             }
 
             const condOut = Number((tCewt + ((typeof root.A === 'function') ? root.A('cw_loop_delta_t_c') : 10.0)).toFixed(1));   // V12 E8：原本寫死 +5
+            if (sys?.enableWse === true) {
+                const wseTowerApp = sys?.ctApproachC ?? towerApp;
+                const wsePheApp = sys?.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);
+                const tAvail = Number((wb_c + wseTowerApp + wsePheApp).toFixed(1));
+                const eco = (typeof root.FreeCoolingEngine?.calcSeriesEconomizer === 'function')
+                    ? root.FreeCoolingEngine.calcSeriesEconomizer(tAvail, tSup, tRet)
+                    : { fc_fraction: (tAvail <= tSup ? 1.0 : 0.0), chiller_fraction: (tAvail <= tSup ? 0.0 : 1.0), mode: (tAvail <= tSup ? 'FULL_FC' : 'MECH'), t_precooled_c: Math.min(tRet, Math.max(tSup, tAvail)) };
+                const wseMode = (typeof root.CoolingArchHelpers !== 'undefined')
+                    ? root.CoolingArchHelpers.modeFromEco(eco)
+                    : ((eco.fc_fraction >= 1.0) ? 'free' : ((eco.chiller_fraction >= 1.0) ? 'mechanical' : 'partial'));
+                const wseFullThresh = Number((tSup - wseTowerApp - wsePheApp).toFixed(1));
+                const wseMechThresh = Number((tRet - wseTowerApp - wsePheApp).toFixed(1));
+                return {
+                    mode: wseMode,
+                    fc_fraction: eco.fc_fraction ?? 0,
+                    chiller_fraction: eco.chiller_fraction ?? 0,
+                    enableWse: true,
+                    hasPhe: true,
+                    pheApp: wsePheApp,
+                    tAvail,
+                    tSup,
+                    tRet,
+                    tChws,
+                    tChwr,
+                    tCewt,
+                    chillerKw: Math.round(Q_kw * (eco.chiller_fraction || 0)),
+                    chillerCop,
+                    pComp,
+                    isFallbackCop,
+                    temps: { fwsRet: tRet, fwsSup: tSup, chwSup: tChws, chwRet: tChwr, condIn, condOut },
+                    thresholds: { basis: 'wb', full: wseFullThresh, mech: wseMechThresh }
+                };
+            }
             return {
                 mode: 'mechanical',
                 fc_fraction: 0.0,
@@ -208,6 +251,7 @@
         topology(sys, op, design, extra) {
             const equip = extra?.equip || design?.equip;
             if (!op) op = this.operatingPoint(sys, { db: design?.designDb ?? 35.0, wb: design?.designWb ?? 28.0 }, equip, { withChiller: true, design });
+            const enableWse = !!(op?.enableWse || sys?.enableWse === true);
             const hasPhe = op?.hasPhe !== undefined ? op.hasPhe : ((sys?.hasPhe !== undefined && sys?.hasPhe !== null) ? !!sys.hasPhe : false);
             const copLabel = op?.isFallbackCop ? t('topo.copFallback', { cop: 5.5 }, '5.5 (後備值)') : t('topo.copSimulated', { cop: op?.chillerCop ?? 5.5 }, `${op?.chillerCop ?? 5.5} (設計工況模擬)`);
 
@@ -229,6 +273,106 @@
             ];
 
             const pipes = [];
+
+            if (enableWse) {
+                const towerApp = sys?.ctApproachC ?? ((typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0);
+                const wsePheApp = sys?.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);
+                const fwsSup = op?.temps?.fwsSup ?? sys?.fwsSupplyC ?? 40.0;
+                const fwsRet = op?.temps?.fwsRet ?? sys?.fwsReturnC ?? 55.0;
+                const condIn = op?.temps?.condIn ?? 32.0;
+                const condOut = op?.temps?.condOut ?? 37.0;
+                const fullThresh = op?.thresholds?.full ?? Number((fwsSup - towerApp - wsePheApp).toFixed(1));
+                const mechThresh = op?.thresholds?.mech ?? Number((fwsRet - towerApp - wsePheApp).toFixed(1));
+                const designWb = design?.designWb ?? 28.0;
+                const modeHours = design?.cduModeHours || op?.cduModeHours || extra?.cduModeHours;
+                const h_free = modeHours?.free !== undefined ? `${modeHours.free} h` : '';
+                const h_partial = modeHours?.partial !== undefined ? `${modeHours.partial} h` : '';
+                const h_mech = modeHours?.mechanical !== undefined ? `${modeHours.mechanical} h` : '';
+                const wsePre = (op?.tAvail !== undefined) ? Number(Math.min(fwsRet, Math.max(fwsSup, op.tAvail))).toFixed(1) : `${fwsSup}`;
+
+                nodes.push(
+                    {
+                        id: 'hx',
+                        kind: 'wse',
+                        title: t('topo.wsePheTitle', null, '水側經濟器 (WSE 板式熱交換器)'),
+                        lines: [
+                            t('topo.wsePrecool', null, '板式熱交換器自然預冷'),
+                            t('topo.wseThresh', { thresh: fullThresh }, `門檻: WB ≤ ${fullThresh}°C 滿載自冷`),
+                            t('topo.wseFwsPrecoolReturn', { cw: condIn }, `冷卻水供水 ${condIn}°C 經 WSE 預冷 FWS 回水`),
+                            t('topo.wseTowerDirect', null, '冷卻塔出水直接供冷')
+                        ]
+                    },
+                    {
+                        id: 'chiller',
+                        kind: 'chiller',
+                        title: t('topo.waterChillerTitle', null, '水冷式冰水主機 (Chiller)'),
+                        lines: [
+                            t('topo.waterChillerCore', null, '全額機械壓縮製冷核心'),
+                            t('topo.waterChillerSupplySup', { tSup: op?.temps?.chwSup ?? fwsSup, cop: copLabel }, `供應設計冰水 ${op?.temps?.chwSup ?? fwsSup}°C (COP ${copLabel})`),
+                            t('topo.wseChillerTrimNote', null, '高濕球時由水冷冰機接力補足冷量'),
+                            t('topo.waterChillerCwReq', { condIn, condOut }, `冷卻水需求: ${condIn} ⇄ ${condOut}°C`)
+                        ]
+                    },
+                    { id: 'pump_sec', kind: 'pump', title: 'FWS / CHW Pump', lines: [t('topo.priChwPump', null, '一次側冰水循環泵')] },
+                    { id: 'pump_outdoor', kind: 'pump', title: 'CW Pump', lines: [t('topo.cwPumpBracket', null, '冷卻水泵 (CW Pump)')] },
+                    {
+                        id: 'heat_rejection',
+                        kind: 'tower',
+                        title: t('topo.openTowerWetTitle', null, '濕式冷卻水塔 (Cooling Tower)'),
+                        lines: [
+                            t('topo.openTowerWetLine1', null, '高效開放式冷卻水塔'),
+                            t('topo.openTowerWetLine2', { cwIn: condIn, wb: Number(designWb).toFixed(1), app: towerApp, cwOut: condOut }, `出水 ${condIn}°C (設計 WB ${Number(designWb).toFixed(1)}°C + ${towerApp}°C) ⇄ 進水 ${condOut}°C`),
+                            t('topo.openTowerWetLine3', null, '冷卻塔出水同時供給 WSE 板換與冰機冷凝器'),
+                            t('topo.openTowerWetLine4', null, '連續排污與自動補水控制')
+                        ]
+                    }
+                );
+
+                pipes.push(
+                    { from: 'cdu', to: 'hx', label: `${fwsRet}°C`, tone: 'hot' },
+                    { from: 'hx', to: 'chiller', label: `${wsePre}°C`, tone: 'warm' },
+                    { from: 'chiller', to: 'cdu', label: `${fwsSup}°C`, tone: 'cold' },
+                    { from: 'chiller', to: 'heat_rejection', label: `${condOut}°C`, tone: 'hot' },
+                    { from: 'heat_rejection', to: 'chiller', label: `${condIn}°C`, tone: 'cold' }
+                );
+
+                return {
+                    title: t('topo.facilityHeatRej', null, '設施排熱拓樸 (Facility Heat Rejection)'),
+                    referenceLabel: null,
+                    enableWse: true,
+                    banners: [
+                        {
+                            id: 'mode1',
+                            title: t('topo.waterChillerM1', null, 'Mode 1 全板換自然冷卻'),
+                            label: t('topo.waterChillerM1Label', { fullThresh, hours: h_free ? ` — 全年 ${h_free}` : '' }, `Mode 1 全板換自然冷卻 (WB ≤ ${fullThresh}°C)${h_free ? ` — 全年 ${h_free}` : ''}`),
+                            sub: t('topo.waterChillerM1Sub', { fullThresh, hours: h_free || '—' }, `WB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '—'} ｜ 100% 水側省能器 (WSE)`),
+                            detail: t('topo.waterChillerM1Sub', { fullThresh, hours: h_free || '—' }, `WB ≤ ${fullThresh}°C ｜ 全年 ${h_free || '—'} ｜ 100% 水側省能器 (WSE)`),
+                            tone: 'emerald'
+                        },
+                        {
+                            id: 'mode2',
+                            title: t('topo.waterChillerM2', null, 'Mode 2 部分板換預冷'),
+                            label: t('topo.waterChillerM2Label', { fullThresh, mechThresh, hours: h_partial ? ` — 全年 ${h_partial}` : '' }, `Mode 2 部分板換預冷 (${fullThresh} < WB < ${mechThresh}°C)${h_partial ? ` — 全年 ${h_partial}` : ''}`),
+                            sub: t('topo.waterChillerM2Sub', { fullThresh, mechThresh, hours: h_partial || '—' }, `${fullThresh} < WB < ${mechThresh}°C ｜ 全年 ${h_partial || '—'} ｜ WSE 預冷 + 冰機修整`),
+                            detail: t('topo.waterChillerM2Sub', { fullThresh, mechThresh, hours: h_partial || '—' }, `${fullThresh} < WB < ${mechThresh}°C ｜ 全年 ${h_partial || '—'} ｜ WSE 預冷 + 冰機修整`),
+                            tone: 'amber'
+                        },
+                        {
+                            id: 'mode3',
+                            title: t('topo.waterChillerM3', null, 'Mode 3 全機械製冷'),
+                            label: t('topo.waterChillerM3Label', { mechThresh, hours: h_mech ? ` — 全年 ${h_mech}` : '' }, `Mode 3 全機械製冷 (WB ≥ ${mechThresh}°C)${h_mech ? ` — 全年 ${h_mech}` : ''}`),
+                            sub: t('topo.waterChillerM3Sub', { mechThresh, hours: h_mech || '—' }, `WB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '—'} ｜ 全額冰機壓縮製冷`),
+                            detail: t('topo.waterChillerM3Sub', { mechThresh, hours: h_mech || '—' }, `WB ≥ ${mechThresh}°C ｜ 全年 ${h_mech || '—'} ｜ 全額冰機壓縮製冷`),
+                            tone: 'blue'
+                        }
+                    ],
+                    nodes,
+                    pipes,
+                    footer: [],
+                    warnings: [],
+                    op
+                };
+            }
 
             if (hasPhe) {
                 nodes.push({
@@ -316,7 +460,7 @@
                 );
             }
 
-            const towerApp = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+            const towerApp = root.CoolingArchHelpers.condenserApproachC(sys, 'liquid');
             const d5CanFreeCool = ((design?.designWb ?? 28) + towerApp + (hasPhe ? (sys?.pheApproachC ?? 2.0) : 0)) < (op?.temps?.fwsSup ?? 40.0);
             const warnings = [];
             if (d5CanFreeCool) {
@@ -357,6 +501,15 @@
             }
 
             const sys = ctx.sys || {};
+            if (sys.enableWse === true) {
+                const towerApp = sys.ctApproachC ?? ((typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0);
+                const wsePheApp = sys.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0);
+                const wseStages = [
+                    { type: 'evap_tower', role: 'economizer', hasPhe: true, equipKey: 'cooling_tower', params: { approach_c: towerApp, hx_approach_c: wsePheApp } },
+                    { type: 'chiller', role: 'mechanical', chillerType: 'water_cooled', condenserSink: 'evap_tower', equipKey: 'water_cooled_chiller' }
+                ];
+                return root.runStageChain(wseStages, { ...ctx, isClosedTower: false }, this);
+            }
             const op = this.operatingPoint(sys, ctx.w, ctx.equip);
             const chStage = CoolingStages.get('chiller');
             const chRes = chStage.simulate({
@@ -386,7 +539,7 @@
                 waterM3: towerRes.waterM3,
                 mode: op.mode,
                 deficitKw: chRes.deficitKw,
-                heatRemovedKw: Q_kw,
+                heatRemovedKw: chRes.Q_removed_kw,
                 mechLoadKw: Q_kw,
                 chillerEnvelopeExceeded: chRes?.exceedsEnvelope || false,
                 op,

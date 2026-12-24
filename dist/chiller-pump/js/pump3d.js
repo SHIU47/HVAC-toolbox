@@ -1,6 +1,6 @@
 /* =========================================================================
  * Pump3D — Three.js r128 程序化水泵模型（使用 Studio3D 展示台）
- * 類型：end_suction / split_case / inline / multistage / vertical_turbine
+ * 類型：end_suction / close_coupled / split_case / inline / multistage / vertical_turbine
  *  · 螺旋蝸殼（漸擴斷面 + 切線吐出）、閉式葉輪（彎曲葉片 + 前後蓋板）
  *  · IEC 馬達、梅花聯軸器 + 沖孔護罩、壓力錶、混凝土慣性基座 + 彈簧避震器
  *  · 剖視：剖切平面切開殼體；流動粒子依轉速流經吸入 → 葉輪 → 蝸殼 → 吐出
@@ -166,6 +166,58 @@ const Pump3D = (() => {
                     const thK = vol.ringAt(sK).th;
                     paths.push([V3(Math.cos(ps) * rr, -1.3, Math.sin(ps) * rr), V3(Math.cos(ps) * rr, -0.55, Math.sin(ps) * rr)]
                         .concat(impPath(R, w, thK, -1, -1, rr * 0.4), volPath(vol, sK + 0.05, j, 0.45)));
+                }
+                S.flow(F, paths, c.flow, 16);
+                return { cut: { n: [0, 0, -1], at: [0, 0, 0] } };
+            },
+
+            // 直結式：葉輪直接裝在馬達軸伸上，蝸殼經馬達連接座 (adapter) 以 C 型法蘭鎖在馬達端蓋，無軸承架、無聯軸器
+            close_coupled(root, c) {
+                const cm = S.clip(MAT.paint(c.color));
+                const br = MAT.paint(c.color);
+                const steel = MAT.metal(0xd6dbe1, 0.22);
+                const yb = deck(root, -1.2, 0.95, -0.4, 0.4, S.inertiaBase(root, -1.3, 1.05, -0.48, 0.48));
+                const hc = yb + 0.58, xv = -0.62;
+                const F = S.frame(root, [xv, hc, 0], 'x');
+                const R = 0.26, w = 0.1, Rb = R * 1.08;
+                const vol = volute(F, cm, { Rb, rho0: 0.025, rho1: 0.12, th0: -PI / 2, hand: -1, ay: 0.9, dLen: 0.38, dRho: 0.1 });
+                S.cyl(F, cm, Rb + 0.012, 0.19, [0, 0, 0], 'y', 64);
+                S.lathe(F, cm, [[Rb + 0.012, -0.095], [Rb * 0.92, -0.125], [0.19, -0.16], [0.12, -0.19], [0.11, -0.24], [0.11, -0.42]], [0, 0, 0], 'y', 56);
+                S.flange(F, cm, 0.11, [0, -0.43, 0], '-y', 8);
+                const e = vol.end;
+                S.flange(F, cm, 0.1, [e.c.x, 0, e.c.z], '-x', 8);
+                // 後蓋板
+                S.lathe(F, cm, [[0.14, 0.15], [0.19, 0.12], [Rb * 0.9, 0.11], [Rb + 0.012, 0.095]], [0, 0, 0], 'y', 56);
+                impeller(F, R, w, { hand: -1, blades: 6, eye: -1 });
+                // 馬達連接座：兩環 + 側肋（開窗可見機械軸封）
+                S.cyl(F, br, 0.2, 0.04, [0, 0.17, 0], 'y', 48);
+                S.cyl(F, br, 0.25, 0.045, [0, 0.43, 0], 'y', 48);
+                [0, 1, 2, 3].forEach(i => {
+                    const a = (i + 0.5) / 4 * PI * 2;
+                    S.mesh(new THREE.BoxGeometry(0.06, 0.24, 0.035), br, F, [Math.cos(a) * 0.205, 0.3, Math.sin(a) * 0.205], [0, -a, 0]);
+                });
+                S.cyl(F, steel, 0.032, 0.3, [0, 0.3, 0], 'y', 20);                                      // 馬達軸伸（葉輪直裝）
+                S.cyl(F, MAT.metal(0xb8bec6, 0.25), 0.06, 0.05, [0, 0.215, 0], 'y', 32);               // 機械軸封
+                S.cyl(F, MAT.rubber(), 0.052, 0.012, [0, 0.245, 0], 'y', 32);
+                for (let i = 0; i < 8; i++) {
+                    const a = i / 8 * PI * 2;
+                    S.cyl(F, steel, 0.012, 0.06, [Math.cos(a) * 0.225, 0.43, Math.sin(a) * 0.225], 'y', 6);
+                }
+                // 蝸殼支腳 + 馬達
+                S.mesh(new THREE.BoxGeometry(0.18, hc - 0.29 - yb, 0.36), cm, root, [xv, yb + (hc - 0.29 - yb) / 2, 0]);
+                S.mesh(new THREE.BoxGeometry(0.26, 0.03, 0.42), cm, root, [xv, yb + 0.015, 0]);
+                const mo = S.motor(root, V3(xv + 0.455, hc, 0), V3(1, 0, 0), 0.27, 0.9, { feet: true, color: c.motor });
+                const hp = hc + mo.footY - yb;
+                S.mesh(new THREE.BoxGeometry(0.7, hp, 0.56), MAT.paint(0x2b3442, { clearcoat: 0.3 }), root, [xv + 0.86, yb + hp / 2, 0]);
+                S.gauge(root, V3(xv - 0.34, hc + 0.12, 0), V3(0, 1, 0), V3(0.35, 0, 1));
+                S.gauge(root, V3(xv + 0.1, hc + 0.26, e.c.z), V3(1, 0, 0), V3(0.5, 0, 1));
+                const paths = [];
+                for (let k = 0; k < 14; k++) {
+                    const sK = 0.06 + 0.82 * k / 13, ps = rnd(0, PI * 2), rr = rnd(0.02, 0.08);
+                    const j = { x: rnd(-0.8, 0.8), y: rnd(-0.8, 0.8) };
+                    const thK = vol.ringAt(sK).th;
+                    paths.push([V3(Math.cos(ps) * rr, -1.2, Math.sin(ps) * rr), V3(Math.cos(ps) * rr, -0.5, Math.sin(ps) * rr)]
+                        .concat(impPath(R, w, thK, -1, -1, rr * 0.4), volPath(vol, sK + 0.05, j, 0.42)));
                 }
                 S.flow(F, paths, c.flow, 16);
                 return { cut: { n: [0, 0, -1], at: [0, 0, 0] } };

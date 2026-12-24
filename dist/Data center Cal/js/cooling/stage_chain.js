@@ -14,9 +14,8 @@
     if (!CoolingStages.has('fc_coil')) {
         CoolingStages.register('fc_coil', {
             availableTemp(ctx) {
-                const approach = ctx.approach_c ?? ctx.params?.approach_c ?? ((typeof root.A === 'function') ? root.A('air_chiller_fc_coil_approach_c') : 4.0);
                 const w = ctx.w || { db: 25, wb: 20 };
-                return w.db + approach;
+                return root.CoolingArchHelpers.fcCoilPoint(ctx.sys, w.db, ctx.equip).tAvail;
             },
             rejectionCost(ctx, Q_reject_kw, isFullFc) {
                 const kwPerKw = ctx.params?.kw_per_kw ?? ((typeof root.A === 'function') ? root.A('air_chiller_fc_fan_kw_per_kw') : 0.05);
@@ -42,6 +41,19 @@
                 };
             }
         });
+    }
+
+    /**
+     * V13.2：板熱 (PHE) 判斷統一規則。
+     *  - 自然冷卻＋冰機串聯且該級宣告 hasPhe（Trim／WSE）：板熱是架構必要設備，一律視為有，
+     *    不受前一個架構殘留的 sys.hasPhe=false 影響。
+     *  - 純自然冷卻：與選型、水力、畫面共用 CoolingArchHelpers.archHasPhe。
+     */
+    function resolveHasPhe(economizer, mechanical, sys, arch) {
+        if (mechanical && economizer.hasPhe === true) return true;
+        const H = root.CoolingArchHelpers;
+        if (!mechanical && arch && H && typeof H.archHasPhe === 'function') return H.archHasPhe(arch, sys);
+        return (sys.hasPhe !== undefined && sys.hasPhe !== null) ? !!sys.hasPhe : (economizer.hasPhe ?? false);
     }
 
     /**
@@ -95,6 +107,8 @@
         let waterM3 = 0;
         let deficitKw = 0;
         let mechLoadKw = 0;
+        let heatRemovedKw = 0;            // V13.2：由各設備實際帶走的熱加總，不再用「負載 − 不足量」反推
+        let chillerEnvelopeExceeded = false;
         let mode = 'free';
         let diag = {};
 
@@ -103,9 +117,9 @@
             const ecoStage = CoolingStages.get(economizer.type);
             const ecoParams = economizer.params || {};
             const approach = economizer.type === 'fc_coil'
-                ? (ecoParams.approach_c ?? ((typeof root.A === 'function') ? root.A('air_chiller_fc_coil_approach_c') : 4.0))
+                ? 0   // 盤管用效能 ε（fcCoilPoint），沒有固定 approach
                 : (ecoParams.approach_c ?? (economizer.type === 'evap_tower' || economizer.type === 'closed_tower' ? (sys.ctApproachC ?? ((typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0)) : (sys.dryCoolerApproachC || 5.0)));
-            const hasPhe = sys.hasPhe !== undefined ? !!sys.hasPhe : (economizer.hasPhe ?? false);
+            const hasPhe = resolveHasPhe(economizer, mechanical, sys, arch);
             const pheApproach = hasPhe
                 ? (ecoParams.hx_approach_c ?? sys.pheApproachC ?? ((typeof root.A === 'function') ? root.A('design_phe_approach_c') : 2.0))
                 : 0.0;
@@ -119,6 +133,7 @@
                 loadRatio,
                 fanMinSpeed,
                 approach_c: approach,
+                hasPhe,
                 hx_approach_c: pheApproach,
                 params: ecoParams,
                 devices: ctx.equip?.[economizer.equipKey || economizer.type]
@@ -180,7 +195,7 @@
                         t_cewt_c = op?.tCewt ?? (w.db + 5.0);
                         fallbackCop = mechanical.fallbackCop ?? ctx.trimCop ?? ctx.fallbackCop ?? 6.2;
                     } else {
-                        const towerApproach = (typeof root.A === 'function') ? root.A('tower_approach_c') : 4.0;
+                        const towerApproach = approach;   // V13.3：與自然冷卻同一座水塔、同一個 approach（原本固定讀假設值）
                         const minCewt = (typeof root.A === 'function') ? root.A('min_cewt_c') : 16.0;
                         t_chws_c = op?.temps?.chwSup ?? t_supply_c;
                         t_cewt_c = op?.temps?.condIn ?? Math.max(minCewt, w.wb + towerApproach);
@@ -193,6 +208,7 @@
 
                 chRes = mechStage.simulate({
                     ...ctx,
+                    w: (op?.condAirC !== undefined) ? { ...w, db: op.condAirC } : w,   // V13.3 P4：冷凝器吸到盤管加熱後的空氣
                     Q_kw: Q_mech,
                     chillerType: mechanical.chillerType,
                     t_chws_c,
@@ -205,14 +221,16 @@
                 if (chRes.deficitKw) deficitKw += chRes.deficitKw;
             }
 
-            // R6 P0-F1: 串聯冰機的冷凝熱與預冷熱同排至外部排熱設備 → Q_reject = Q_kw + 壓縮機功
+            // R6 P0-F1: 串聯冰機的冷凝熱與預冷熱同排至外部排熱設備 → Q_reject = 實際移除熱 + 壓縮機功
+            // V13.3：冰機容量不足時，沒帶走的熱不會到排熱設備（原本仍用全部負載，耗水與風扇高估）
+            const rejectKw = Q_fc + (chRes ? chRes.Q_removed_kw : 0) + compressorKw;
             if (economizer.type === 'evap_tower' && mechanical.condenserSink === 'evap_tower') {
                 // 冷卻塔同時擔任 WSE 與冰機冷凝排熱：自然冷卻時依冰水出水溫基準調速，機械模式依冷凝設計濕球調速
                 const towerCtx = { ...stageCtx, devices: ctx.equip?.[economizer.equipKey] || ctx.equip?.cooling_tower || [] };
-                if (!isFullFc) towerCtx.refWbC = (typeof root.A === 'function') ? root.A('ct_fan_ref_wb_max_c') : 28.0;
-                fanKw = ecoStage.rejectionCost(towerCtx, Q_kw + compressorKw, isFullFc).fanKw;
+                if (!isFullFc) towerCtx.isCondenserRejection = true;
+                fanKw = ecoStage.rejectionCost(towerCtx, rejectKw, isFullFc).fanKw;
             } else if (economizer.type !== 'fc_coil') {
-                const ecoCost = ecoStage.rejectionCost(stageCtx, Q_kw + compressorKw, isFullFc);
+                const ecoCost = ecoStage.rejectionCost(stageCtx, rejectKw, isFullFc);
                 fanKw = ecoCost.fanKw;
                 waterM3 = ecoCost.waterM3 || 0;
             }
@@ -221,21 +239,22 @@
             if (economizer.type === 'evap_tower' && mechanical.condenserSink === 'evap_tower') {
                 const evapFactor = ctx.evapFactor ?? ((typeof root.A === 'function') ? root.A('ct_evap_m3h_per_kw') : 0.00124);
                 const cycles = ctx.cycles ?? (sys.cyclesOfConcentration || ((typeof A === 'function') ? A('ct_cycles') : 5));
-                const fwHeatRejKw = Q_kw + compressorKw;
-                const evap = fwHeatRejKw * evapFactor;
+                const evap = rejectKw * evapFactor;
                 const bd = evap / Math.max(1, cycles - 1);
                 waterM3 = evap + bd;
             }
 
             mode = isFullFc ? 'free' : ((eco.mode === (root.FreeCoolingEngine?.MODE?.PARTIAL_FC || 'PARTIAL_FC') || eco.mode === 'partial') ? 'partial' : 'mechanical');
+            heatRemovedKw = Q_fc + (chRes ? chRes.Q_removed_kw : 0);
+            chillerEnvelopeExceeded = !!chRes?.exceedsEnvelope;
             diag = { eco, chRes, op, T_avail, isFullFc };
 
         } else if (economizer) {
             // Pure Economizer (e.g. Pure Dry Cooler, Closed Cooling Tower, Adiabatic Tower)
             const ecoStage = CoolingStages.get(economizer.type);
             const ecoParams = economizer.params || {};
-            const approach = ecoParams.approach_c ?? (economizer.type === 'closed_tower' || economizer.type === 'evap_tower' ? (sys.ctApproachC ?? 6.0) : (sys.dryCoolerApproachC || 5.0));
-            const hasPhe = sys.hasPhe !== undefined ? !!sys.hasPhe : (economizer.hasPhe ?? false);
+            const approach = ecoParams.approach_c ?? (economizer.type === 'closed_tower' || economizer.type === 'evap_tower' ? (sys.ctApproachC ?? ((typeof root.A === 'function') ? root.A('design_rej_approach_c') : 5.0)) : (sys.dryCoolerApproachC ?? 5.0));
+            const hasPhe = resolveHasPhe(economizer, mechanical, sys, arch);
             const pheApproach = hasPhe ? (ecoParams.hx_approach_c ?? sys.pheApproachC ?? 2.0) : 0.0;
 
             const stageCtx = {
@@ -247,6 +266,7 @@
                 loadRatio,
                 fanMinSpeed,
                 approach_c: approach,
+                hasPhe,
                 hx_approach_c: pheApproach,
                 params: ecoParams,
                 isPureEconomizer: true,
@@ -265,6 +285,7 @@
                 deficitKw = Math.round(Q_kw * unservedRatio);
             }
 
+            heatRemovedKw = Math.max(0, Q_kw - deficitKw);
             mode = isFc ? 'free' : 'partial';
             diag = { T_avail, isFc, cost };
 
@@ -286,12 +307,15 @@
             compressorKw = chRes.compressorKw;
             deficitKw = chRes.deficitKw || 0;
             mechLoadKw = Q_kw;
+            heatRemovedKw = chRes.Q_removed_kw;
+            chillerEnvelopeExceeded = !!chRes.exceedsEnvelope;
             mode = 'mechanical';
 
             if (mechanical.condenserSink) {
                 const sinkStage = CoolingStages.get(mechanical.condenserSink);
                 const sinkCost = sinkStage.rejectionCost({
                     ...ctx,
+                    isCondenserRejection: true,
                     heatLoadKw: Q_kw,
                     devices: ctx.equip?.[mechanical.sinkEquipKey || 'cooling_tower']
                 }, chRes.rejectToSinkKw, false);
@@ -301,8 +325,6 @@
 
             diag = { chRes };
         }
-
-        const heatRemovedKw = Math.max(0, Q_kw - deficitKw);
 
         return {
             terminalKw: ctx.terminalKw || 0,
@@ -314,6 +336,7 @@
             deficitKw,
             heatRemovedKw,
             mechLoadKw,
+            chillerEnvelopeExceeded,
             op: op || {
                 mode,
                 fc_fraction: 1.0 - (mechLoadKw / Math.max(1, Q_kw)),

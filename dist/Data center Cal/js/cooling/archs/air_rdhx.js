@@ -65,7 +65,7 @@
                 defaultUnitCapKw: 60,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
-                    const minUnits = Math.max(1, Math.ceil(reqKw / 60));
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 60)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
                 }
             },
@@ -80,7 +80,7 @@
                 defaultUnitCapKw: 300,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
-                    const minUnits = Math.max(1, Math.ceil(reqKw / 300));
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 300)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
                 },
                 derate: (curItem, ctx) => {
@@ -113,12 +113,31 @@
             root.CoolingArchHelpers.pumpEquipment('chw_primary_pump', 'Primary CHW Pump 一次冰水泵（冰機定流量）', (sys) => root.CoolingArchHelpers.usesPrimarySecondary(sys))
         ],
 
+        // V12.2 C5：與 air_air_cooled_chiller.js 一致，僅內建水側自然冷卻盤管的機型（如 XCAF）才啟用 FC 盤管
+        hasIntegratedFcCoil(sys, equip) {
+            return root.CoolingArchHelpers.hasIntegratedFcCoil(sys, equip);
+        },
+
         operatingPoint(sys, w, equip) {
             const db_c = (typeof w === 'number') ? w : (w?.db ?? 25.0);
             const chwSupplyC = sys?.chwSupplyC ?? 12.0;
             const chwReturnC = sys?.chwReturnC ?? 18.0;
-            const fcApproach = (typeof root.A === 'function') ? root.A('air_chiller_fc_coil_approach_c') : 4.0;
-            const tAvail = db_c + fcApproach;
+            const coil = root.CoolingArchHelpers.fcCoilPoint(sys, db_c, equip);
+            const tAvail = coil.tAvail;
+            if (!this.hasIntegratedFcCoil(sys, equip)) {
+                return {
+                    fc_fraction: 0.0,
+                    chiller_fraction: 1.0,
+                    mode: 'mechanical',
+                    hasFcCoil: false,
+                    tAvail,
+                    chwSupplyC,
+                    chwReturnC,
+                    chwPre: chwReturnC,
+                    temps: { chwSup: chwSupplyC, chwRet: chwReturnC, chwPre: chwReturnC, coilAvail: tAvail, tAvail },
+                    thresholds: { basis: 'db', full: null, mech: null }
+                };
+            }
             const eco = (typeof root.FreeCoolingEngine?.calcSeriesEconomizer === 'function')
                 ? root.FreeCoolingEngine.calcSeriesEconomizer(tAvail, chwSupplyC, chwReturnC)
                 : { fc_fraction: (tAvail <= chwSupplyC ? 1.0 : 0.0), chiller_fraction: (tAvail <= chwSupplyC ? 0.0 : 1.0), mode: (tAvail <= chwSupplyC ? 'FULL_FC' : 'MECH') };
@@ -127,12 +146,14 @@
                 : ((eco.mode === (root.FreeCoolingEngine?.MODE?.FULL_FC || 'FULL_FC'))
                     ? 'free'
                     : ((eco.mode === (root.FreeCoolingEngine?.MODE?.PARTIAL_FC || 'PARTIAL_FC')) ? 'partial' : 'mechanical'));
-            const fullThresh = Number((chwSupplyC - fcApproach).toFixed(1));
-            const mechThresh = Number((chwReturnC - fcApproach).toFixed(1));
+            const fullThresh = coil.full;
+            const mechThresh = coil.mech;
             const chwPre = Number((eco.t_precooled_c ?? Math.min(chwReturnC, Math.max(chwSupplyC, tAvail))).toFixed(1));
             return {
                 ...eco,
                 mode,
+                hasFcCoil: true,
+                condAirC: coil.condAirC,
                 tAvail,
                 chwSupplyC,
                 chwReturnC,
@@ -147,9 +168,9 @@
             if (!op) op = this.operatingPoint(sys, { db: design?.designDb ?? 35.0, wb: design?.designWb ?? 28.0 }, equip, { withChiller: true, design });
             const chwSup = op?.temps?.chwSup ?? sys?.chwSupplyC ?? 12.0;
             const chwRet = op?.temps?.chwRet ?? sys?.chwReturnC ?? 18.0;
-            const fcApproach = (typeof root.A === 'function') ? root.A('air_chiller_fc_coil_approach_c') : 4.0;
-            const fullThresh = op?.thresholds?.full ?? Number((chwSup - fcApproach).toFixed(1));
-            const mechThresh = op?.thresholds?.mech ?? Number((chwRet - fcApproach).toFixed(1));
+            const coil = root.CoolingArchHelpers.fcCoilPoint(sys, design?.designDb ?? 35.0, equip);
+            const fullThresh = op?.thresholds?.full ?? coil.full;
+            const mechThresh = op?.thresholds?.mech ?? coil.mech;
             const roomDb = sys?.roomDbC;
             const roomRh = sys?.roomRhPct;
             const marginK = (typeof root.A === 'function') ? root.A('rdhx_dewpoint_margin_k') : 2.0;
@@ -174,7 +195,7 @@
                 warnings.push(t('sizing.warnRdhxCondensation', { sup: chwSup.toFixed(1), limit: minChws.toFixed(1), dp: dp.toFixed(1), source }, `RDHX 供水 ${chwSup.toFixed(1)}°C 低於結露保護溫度 ${minChws.toFixed(1)}°C（機房露點 ${dp.toFixed(1)}°C，${source}），有結露風險`));
             }
 
-            return {
+            const model = {
                 title: t('topo.rdhxTopo', null, 'RDHX 背板水冷散熱拓樸'),
                 referenceLabel: null,
                 banners: [
@@ -262,6 +283,8 @@
                 warnings,
                 op
             };
+            // V13.3：與氣冷冰機一致，機型沒有自然冷卻盤管時不畫盤管與三段模式
+            return (op?.hasFcCoil === false) ? root.CoolingArchHelpers.topologyWithoutFcCoil(model, 'rdhx', h_mech, chwSup, chwRet) : model;
         },
 
         simulateHour(ctx) {
@@ -304,6 +327,7 @@
                 const chStage = CoolingStages.get('chiller');
                 chRes = chStage.simulate({
                     ...ctx,
+                    w: { ...ctx.w, db: op.condAirC ?? ctx.w?.db },
                     Q_kw: Q_mech,
                     chillerType: 'air_cooled',
                     t_chws_c: chwSupplyC,
@@ -312,7 +336,7 @@
                 });
                 compressorKw = chRes.compressorKw;
                 deficitKw = chRes.deficitKw || 0;
-                fanKw += (Q_mech / 500) * 8.0;
+                // V12.2 C5：AHRI 氣冷冰機 COP 已含冷凝風扇耗電，不再重複加收 (Q_mech / 500) * 8.0
             }
 
             return {
@@ -323,7 +347,7 @@
                 waterM3: 0,
                 mode: op.mode,
                 deficitKw,
-                heatRemovedKw: Math.max(0, Q_kw - deficitKw),
+                heatRemovedKw: Q_fc + (chRes ? chRes.Q_removed_kw : 0),
                 mechLoadKw: Q_mech,
                 chillerEnvelopeExceeded: chRes?.exceedsEnvelope || false,
                 op,

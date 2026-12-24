@@ -38,10 +38,12 @@
                 defaultUnitCapKw: 60,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
-                    const minUnits = Math.max(1, Math.ceil(reqKw / 60));
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 60)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
-                }
+                },
+                when: (sys) => (sys?.airTerminalType || 'crah') !== 'rdhx'
             },
+            root.CoolingArchHelpers.rdhxTerminalEquipment(),
             {
                 key: 'air_cooled_chiller',
                 get label() { return t('equip.air_cooled_chiller', null, 'Air-Cooled Chiller 氣冷式冰水主機'); },
@@ -53,7 +55,7 @@
                 defaultUnitCapKw: 300,
                 requiredKw: (ctx) => ctx.reqKw,
                 calcQty: (reqKw, cap) => {
-                    const minUnits = Math.max(1, Math.ceil(reqKw / 300));
+                    const minUnits = Math.max(1, Math.ceil(reqKw / (cap || 300)));
                     return { qty: minUnits + 1, n1: minUnits + 1 };
                 },
                 derate: (curItem, ctx) => {
@@ -95,21 +97,15 @@
         // 30XA / YVAA / CGAF / CoolLoop / XCAC 等純氣冷壓縮機型全年走機械製冷。
         // sys.hasFcCoil 明確設定時優先。
         hasIntegratedFcCoil(sys, equip) {
-            if (sys?.hasFcCoil === true) return true;
-            if (sys?.hasFcCoil === false) return false;
-            const item = (sys?.sizing || []).find(s => s.key === 'air_cooled_chiller');
-            const catEntry = item ? (item.catalog || []).find(c => c.model === item.selectedModel) : null;
-            const text = [item?.selectedModel, catEntry?.category, equip?.air_cooled_chiller?.[0]?.model, equip?.air_cooled_chiller?.[0]?.category]
-                .filter(Boolean).join(' ');
-            return /XCAF|Free-?Cool|Economizer|自然冷卻/i.test(text);
+            return root.CoolingArchHelpers.hasIntegratedFcCoil(sys, equip);
         },
 
         operatingPoint(sys, w, equip) {
             const db_c = (typeof w === 'number') ? w : (w?.db ?? 25.0);
             const chwSupplyC = sys?.chwSupplyC ?? 12.0;
             const chwReturnC = sys?.chwReturnC ?? 18.0;
-            const fcApproach = (typeof root.A === 'function') ? root.A('air_chiller_fc_coil_approach_c') : 4.0;
-            const tAvail = db_c + fcApproach;
+            const coil = root.CoolingArchHelpers.fcCoilPoint(sys, db_c, equip);
+            const tAvail = coil.tAvail;
             if (!this.hasIntegratedFcCoil(sys, equip)) {
                 return {
                     fc_fraction: 0.0,
@@ -132,13 +128,14 @@
                 : ((eco.mode === (root.FreeCoolingEngine?.MODE?.FULL_FC || 'FULL_FC'))
                     ? 'free'
                     : ((eco.mode === (root.FreeCoolingEngine?.MODE?.PARTIAL_FC || 'PARTIAL_FC')) ? 'partial' : 'mechanical'));
-            const fullThresh = Number((chwSupplyC - fcApproach).toFixed(1));
-            const mechThresh = Number((chwReturnC - fcApproach).toFixed(1));
+            const fullThresh = coil.full;
+            const mechThresh = coil.mech;
             const chwPre = Number((eco.t_precooled_c ?? Math.min(chwReturnC, Math.max(chwSupplyC, tAvail))).toFixed(1));
             return {
                 ...eco,
                 mode,
                 hasFcCoil: true,
+                condAirC: coil.condAirC,
                 tAvail,
                 chwSupplyC,
                 chwReturnC,
@@ -153,9 +150,9 @@
             if (!op) op = this.operatingPoint(sys, { db: design?.designDb ?? 35.0, wb: design?.designWb ?? 28.0 }, equip, { withChiller: true, design });
             const chwSup = op?.temps?.chwSup ?? sys?.chwSupplyC ?? 12.0;
             const chwRet = op?.temps?.chwRet ?? sys?.chwReturnC ?? 18.0;
-            const fcApproach = (typeof root.A === 'function') ? root.A('air_chiller_fc_coil_approach_c') : 4.0;
-            const fullThresh = op?.thresholds?.full ?? Number((chwSup - fcApproach).toFixed(1));
-            const mechThresh = op?.thresholds?.mech ?? Number((chwRet - fcApproach).toFixed(1));
+            const coil = root.CoolingArchHelpers.fcCoilPoint(sys, design?.designDb ?? 35.0, equip);
+            const fullThresh = op?.thresholds?.full ?? coil.full;
+            const mechThresh = op?.thresholds?.mech ?? coil.mech;
 
             const modeHours = design?.fwModeHours || op?.fwModeHours || extra?.fwModeHours;
             const h_free = modeHours?.free !== undefined ? `${modeHours.free} h` : '';
@@ -194,10 +191,10 @@
                 nodes: [
                     {
                         id: 'crah',
-                        kind: 'crah',
-                        title: 'Compute Data Hall (CRAH)',
+                        kind: ((typeof root.CoolingArchHelpers !== 'undefined') ? root.CoolingArchHelpers.isRdhxTerminal(this, sys) : (sys?.airTerminalType === 'rdhx')) ? 'rdhx' : 'crah',
+                        title: ((typeof root.CoolingArchHelpers !== 'undefined') ? root.CoolingArchHelpers.isRdhxTerminal(this, sys) : (sys?.airTerminalType === 'rdhx')) ? 'Compute Data Hall (RDHX)' : 'Compute Data Hall (CRAH)',
                         lines: [
-                            t('topo.crahAirUnit', null, 'CRAH 氣冷機組'),
+                            ((typeof root.CoolingArchHelpers !== 'undefined') ? root.CoolingArchHelpers.isRdhxTerminal(this, sys) : (sys?.airTerminalType === 'rdhx')) ? t('topo.rdhxRearDoor', null, 'RDHX 背板式熱交換器') : t('topo.crahAirUnit', null, 'CRAH 氣冷機組'),
                             t('topo.crahSupplyReturn', { sup: chwSup, ret: chwRet }, `供回水: ${chwSup} ⇄ ${chwRet}°C`)
                         ]
                     },
@@ -252,23 +249,7 @@
             };
 
             // R6 P0-C1: 純氣冷機型無自然冷卻盤管 → 單一全機械模式、移除 fc_coil 節點
-            if (op?.hasFcCoil === false) {
-                model.banners = [{
-                    id: 'mode3',
-                    title: t('topo.airChillerAllYearMech', null, '全年機械製冷'),
-                    label: t('topo.airChillerNoFcCoil', null, `全年機械製冷（機型無自然冷卻盤管）${h_mech ? ` — 全年 ${h_mech}` : ''}`),
-                    sub: t('topo.noFcCoilAllYearMech', { hours: h_mech || '8760 h' }, `機型無水側自然冷卻盤管 ｜ 全年 ${h_mech || '8760 h'} ｜ 氣冷壓縮製冷`),
-                    detail: t('topo.noFcCoilAllYearMech', { hours: h_mech || '8760 h' }, `機型無水側自然冷卻盤管 ｜ 全年 ${h_mech || '8760 h'} ｜ 氣冷壓縮製冷`),
-                    tone: 'indigo'
-                }];
-                model.nodes = model.nodes.filter(n => n.id !== 'fc_coil');
-                const rej = model.nodes.find(n => n.id === 'heat_rejection');
-                if (rej) rej.lines = rej.lines.filter(l => !l.includes('自然冷卻盤管') && !l.includes('FC coil'));
-                model.pipes = [
-                    { from: 'crah', to: 'evaporator', label: `${chwRet}°C`, tone: 'hot' },
-                    { from: 'evaporator', to: 'crah', label: `${chwSup}°C`, tone: 'cold' }
-                ];
-            }
+            if (op?.hasFcCoil === false) root.CoolingArchHelpers.topologyWithoutFcCoil(model, 'crah', h_mech, chwSup, chwRet);
             return model;
         },
 
@@ -320,6 +301,7 @@
                 const chStage = CoolingStages.get('chiller');
                 chRes = chStage.simulate({
                     ...ctx,
+                    w: { ...ctx.w, db: op.condAirC ?? ctx.w?.db },
                     Q_kw: Q_mech,
                     chillerType: 'air_cooled',
                     t_chws_c: chwSupplyC,

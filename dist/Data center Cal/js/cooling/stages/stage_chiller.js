@@ -93,7 +93,8 @@
             let diag = {};
 
             if (chillers.length > 0 && typeof root.ChillerEngine !== 'undefined') {
-                const staging = root.ChillerEngine.calcLeadLagStaging(Q_kw, chillers);
+                // V12.2 C6：Lead-Lag 排程傳入目前工況，依降額後容量決定開機台數
+                const staging = root.ChillerEngine.calcLeadLagStaging(Q_kw, chillers, t_chws_c, t_cewt_c, w.db);
                 const chRes = root.ChillerEngine.calcPower(Q_kw, staging.staged, t_chws_c, t_cewt_c, w.db);
                 compressorKw = chRes.power_kw;
                 if (chRes.warnings && chRes.warnings.length) {
@@ -106,14 +107,15 @@
                 diag = { fallbackCop, t_chws_c, t_cewt_c, maxCewt, exceedsEnvelope };
             }
 
+            const Q_removed_kw = Math.max(0, Q_kw - deficitKw);
             return {
-                Q_removed_kw: Q_kw,
+                Q_removed_kw,
                 t_out_c: t_chws_c,
                 fanKw: 0,
                 pumpKw: 0,
                 compressorKw,
                 waterM3: 0,
-                rejectToSinkKw: Q_kw + compressorKw,
+                rejectToSinkKw: Q_removed_kw + compressorKw,
                 mode: 'mechanical',
                 deficitKw,
                 exceedsEnvelope,

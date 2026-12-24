@@ -25,8 +25,8 @@
             const sys = ctx.sys || {};
             const w = ctx.w || { db: 25, wb: 20 };
             const t_supply_c = ctx.t_supply_c ?? sys.fwsSupplyC ?? 42.0;
-            const satEff = (sys.adiabaticSaturationEfficiencyPct || 85) / 100;
-            const approach = ctx.approach_c ?? ctx.params?.approach_c ?? (sys.dryCoolerApproachC || 5.0);
+            const satEff = (sys.adiabaticSaturationEfficiencyPct ?? 85) / 100;
+            const approach = ctx.approach_c ?? ctx.params?.approach_c ?? (sys.dryCoolerApproachC ?? 5.0);
             const drySwitchpoint = resolveDrySwitchpoint(ctx, sys, t_supply_c, approach);
             const isDry = w.db <= drySwitchpoint;
             const effectiveDb = isDry ? w.db : (w.db - (w.db - w.wb) * satEff);
@@ -34,11 +34,12 @@
         },
 
         rejectionCost(ctx, Q_reject_kw, isFullFc) {
+            if (Q_reject_kw <= 0) return { fanKw: 0, waterM3: 0, diag: { isDry: true, sprayPumpKw: 0, speedRatio: 0 } };   // V13.3：與乾冷器一致
             const sys = ctx.sys || {};
             const w = ctx.w || { db: 25, wb: 20 };
             const t_supply_c = ctx.t_supply_c ?? sys.fwsSupplyC ?? 42.0;
-            const satEff = (sys.adiabaticSaturationEfficiencyPct || 85) / 100;
-            const approach = ctx.approach_c ?? ctx.params?.approach_c ?? (sys.dryCoolerApproachC || 5.0);
+            const satEff = (sys.adiabaticSaturationEfficiencyPct ?? 85) / 100;
+            const approach = ctx.approach_c ?? ctx.params?.approach_c ?? (sys.dryCoolerApproachC ?? 5.0);
             const drySwitchpoint = resolveDrySwitchpoint(ctx, sys, t_supply_c, approach);
             const isDry = w.db <= drySwitchpoint;
             const atDevices = ctx.equip?.adiabatic_tower || ctx.devices || [];
@@ -48,8 +49,12 @@
 
             // R6 P0-F1: 有效進風溫度（乾式=DB，濕式=噴霧預冷後）低於切換點越多，風扇轉速越低
             const effectiveDb = isDry ? w.db : (w.db - (w.db - w.wb) * satEff);
-            const subcoolMarginC = Math.max(0, drySwitchpoint - effectiveDb);
-            const ambSpeed = Math.max(fanMinSpeed, 1.0 - root.A('heat_rej_vfd_slope_per_k') * subcoolMarginC);
+            // V13.2：以 ε-NTU 反推所需轉速；基準為「供水溫 − 盤管 approach − 板熱 approach」時 100% 轉速
+            const hxFan = (ctx.hasPhe === false) ? 0 : (ctx.hx_approach_c ?? 0);
+            const tOutFan = t_supply_c - hxFan;
+            const tInFan = Math.max(tOutFan + 1, (ctx.t_return_c ?? sys.fwsReturnC ?? (t_supply_c + 10)) - hxFan);
+            const ambSpeed = Math.max(fanMinSpeed, root.HeatRejectionFanEngine.drySpeed(
+                { tIn: tInFan, tOut: tOutFan, tAir: tOutFan - approach }, { tIn: tInFan, tOut: tOutFan, tAir: effectiveDb }));
             const speedRatio = Math.max(fanMinSpeed, Math.min(1.0, loadRatio * ambSpeed));
 
             const fStatic = root.A('ct_vfd_static_fraction');
@@ -59,15 +64,15 @@
             let waterM3 = 0;
             let sprayPumpKw = 0;
 
-            if (!isDry) {
+            if (!isDry && satEff > 0) {
                 const sprayRatio = (typeof root.A === 'function') ? root.A('adiabatic_spray_pump_kw_per_kw') : 0.0020;
                 sprayPumpKw = Q_reject_kw * sprayRatio;
                 fanKw += sprayPumpKw;
 
                 // Air-side sensible energy balance to calculate adiabatic evaporation
                 const T_eff = effectiveDb;
-                const dtAir = (typeof root.A === 'function') ? root.A('adiabatic_coil_air_dt_k') : 10.0;
-                const m_air = Q_reject_kw / (1.006 * Math.max(1.0, dtAir));
+                // V13.3 P2：風扇降速時通過濕簾的風量同比減少（原本固定用滿速風量，耗水高估約一倍）
+                const m_air = Q_reject_kw / (1.006 * root.A('adiabatic_tower_design_air_dt_k')) * ambSpeed;
                 const m_evap = Math.max(0, m_air * 1.006 * (w.db - T_eff) / 2450.0);
                 const evap = m_evap * 3.6;
                 const bd = evap / Math.max(1, cycles - 1);
@@ -122,7 +127,7 @@
                 compressorKw: 0,
                 waterM3: cost.waterM3,
                 rejectToSinkKw: 0,
-                mode: atExceeded ? 'partial' : 'free',
+                mode: (!cost.diag.isDry || atExceeded) ? 'partial' : 'free',
                 deficitKw,
                 diag: { ...cost.diag, atActualSupplyC, atExceeded }
             };

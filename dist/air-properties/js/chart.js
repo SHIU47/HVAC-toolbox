@@ -23,7 +23,7 @@ const PsyChart = (() => {
         function render(c) {
             cfg = c || cfg;
             if (!cfg) return;
-            const W = Math.max(320, host.clientWidth - 20);
+            const W = Math.max(240, host.clientWidth - (host.clientWidth < 480 ? 4 : 20));
             const H = Math.round(Math.min(620, Math.max(340, W * 0.56)));
             svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
             svg.setAttribute('height', H);
@@ -110,6 +110,7 @@ const PsyChart = (() => {
         // 飽和線與頂邊交點
         const tTop = ws(t1) > wMax ? solve(t => ws(t) - wMax, t0, t1) : t1;
         const out = [];
+        const slim = g.W < 560;                       // 窄螢幕：標籤減半，避免互疊
 
         // 格線
         const wStep = wMax > 60 ? 10 : wMax > 30 ? 5 : 2;
@@ -136,7 +137,7 @@ const PsyChart = (() => {
             const seg = [];
             for (let i = 0; i <= 8; i++) { const W = wEnd * i / 8; seg.push([tv(W), W]); }
             vl += `<path class="v" d="${path(seg)}"/>`;
-            if (X(tv(0)) < x1 - 20) vl += `<text class="v-l" x="${X(tv(0)) - 4}" y="${y1 - 16}">${v.toFixed(2)}</text>`;
+            if (X(tv(0)) < x1 - 20 && !(slim && Math.round(v * 100) % 4)) vl += `<text class="v-l" x="${X(tv(0)) - 4}" y="${y1 - 16}">${v.toFixed(2)}</text>`;
         }
         out.push(vl);
 
@@ -159,12 +160,12 @@ const PsyChart = (() => {
             const vis = seg.filter(p => p[0] >= t0);
             if (vis.length < 2) continue;
             hl += `<path class="h" d="${path(vis)}"/>`;
-            if (tS >= t0 && wS < wMax - 0.5) hl += `<text class="h-l" x="${X(tS) - 4}" y="${Y(wS) - 4}" text-anchor="end">${h}</text>`;
+            if (tS >= t0 && wS < wMax - 0.5 && !(slim && h % 20)) hl += `<text class="h-l" x="${X(tS) - 4}" y="${Y(wS) - 4}" text-anchor="end">${h}</text>`;
         }
         out.push(hl);
 
         // 等 RH 線
-        let rl = '';
+        let rl = '', lastTopX = Infinity;
         for (let rh = 10; rh <= 90; rh += 10) {
             const wr = t => Psy.wFromPw(rh / 100 * Psy.pws(t), P) * 1000;
             const tEnd = wr(t1) > wMax ? solve(t => wr(t) - wMax, t0, t1) : t1;
@@ -173,6 +174,8 @@ const PsyChart = (() => {
             seg.push([tEnd, Math.min(wr(tEnd), wMax)]);
             rl += `<path class="rh" d="${path(seg)}"/>`;
             const lx = X(tEnd), ly = Y(Math.min(wr(tEnd), wMax));
+            if (tEnd < t1 && lastTopX - lx < 26 && lastTopX > lx) continue;          // 頂邊標籤太擠就略過
+            if (tEnd < t1) lastTopX = lx;
             rl += tEnd < t1
                 ? `<text class="rh-l" x="${lx + 2}" y="${ly + 11}">${rh}%</text>`
                 : `<text class="rh-l" x="${lx - 3}" y="${ly - 3}" text-anchor="end">${rh}%</text>`;
@@ -182,7 +185,7 @@ const PsyChart = (() => {
 
         // 軸
         let ax = `<g class="ax"><line x1="${x0}" x2="${x1}" y1="${y1}" y2="${y1}" stroke="#94A3B8"/><line x1="${x1}" x2="${x1}" y1="${y0}" y2="${y1}" stroke="#94A3B8"/>`;
-        for (let t = Math.ceil(t0 / 5) * 5; t <= t1; t += 5) ax += `<line x1="${X(t)}" x2="${X(t)}" y1="${y1}" y2="${y1 + 4}" stroke="#94A3B8"/><text x="${X(t)}" y="${y1 + 15}" text-anchor="middle">${t}</text>`;
+        for (let t = Math.ceil(t0 / 5) * 5; t <= t1; t += 5) ax += `<line x1="${X(t)}" x2="${X(t)}" y1="${y1}" y2="${y1 + 4}" stroke="#94A3B8"/>` + (slim && t % 10 ? '' : `<text x="${X(t)}" y="${y1 + 15}" text-anchor="middle">${t}</text>`);
         for (let w = 0; w <= wMax; w += wStep) ax += `<line x1="${x1}" x2="${x1 + 4}" y1="${Y(w)}" y2="${Y(w)}" stroke="#94A3B8"/><text x="${x1 + 7}" y="${Y(w) + 3.5}">${w}</text>`;
         ax += `</g><text class="ax-t" x="${(x0 + x1) / 2}" y="${g.H - 6}" text-anchor="middle">${L.axT}</text>`;
         ax += `<text class="ax-t" transform="translate(${g.W - 8},${(y0 + y1) / 2}) rotate(90)" text-anchor="middle">${L.axW}</text>`;

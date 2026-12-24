@@ -93,21 +93,23 @@
                             + '</tr>';
                     });
 
-                    // 快速加入按鈕 Chips
+                    // 快速加入按鈕 Chips（讀自單一來源 window.IT_EQUIP_CATALOG）
+                    const catMap = window.IT_EQUIP_CATALOG || {};
+                    const pick = (cat, model) => (catMap[cat] || []).find(x => x.model === model);
                     const quickChips = [
-                        { cat: 'GPU', model: 'NVIDIA Vera Rubin VR200 NVL72', kw: 227, liq: 95, air: 5 },
-                        { cat: 'GPU', model: 'NVIDIA Blackwell GB300 NVL72', kw: 187, liq: 87, air: 13 },
-                        { cat: 'GPU', model: 'AMD Helios', kw: 246, liq: 89, air: 11 },
-                        { cat: 'GPU', model: 'NVIDIA Blackwell GB200 NVL72', kw: 120, liq: 90, air: 10 },
-                        { cat: 'IB', model: 'NDR Leaf Switch (64p)', kw: 6, liq: 0, air: 100 },
-                        { cat: 'CIN', model: '100G Leaf Switch (ToR)', kw: 8, liq: 0, air: 100 },
-                        { cat: 'STG', model: 'NVMe Flash Storage JBOF', kw: 18, liq: 0, air: 100 },
-                        { cat: 'CIN', model: 'CIN Leaf Rack (Cluster Interconnect Network)', kw: 45, liq: 100, air: 0 },
-                        { cat: 'SPARE', model: 'LC Spare Rack (Liquid Cooled Spare)', kw: 45, liq: 100, air: 0 },
-                        { cat: 'N-S', model: 'N/S TAN Rack (Tenant Access Network)', kw: 15, liq: 0, air: 100 },
-                        { cat: 'MGMT', model: 'SMN Rack (Secure Management Network / OOB)', kw: 15, liq: 0, air: 100 },
-                        { cat: 'CME', model: 'CME Rack (Context Memory Extension)', kw: 35, liq: 0, air: 100 }
-                    ];
+                        pick('GPU', 'NVIDIA Vera Rubin VR200 NVL72'),
+                        pick('GPU', 'NVIDIA Blackwell GB300 NVL72'),
+                        pick('GPU', 'AMD Helios'),
+                        pick('GPU', 'NVIDIA Blackwell GB200 NVL72'),
+                        pick('IB', 'NDR Leaf Switch (64p)'),
+                        pick('CIN', '100G Leaf Switch (ToR)'),
+                        pick('STG', 'NVMe Flash Storage JBOF'),
+                        pick('CIN', 'CIN Leaf Rack (Cluster Interconnect Network)'),
+                        pick('SPARE', 'LC Spare Rack (Liquid Cooled Spare)'),
+                        pick('N/S', 'N/S TAN Rack (Tenant Access Network)'),
+                        pick('MGMT', 'SMN Rack (Secure Management Network / OOB)'),
+                        pick('CME', 'CME Rack (Context Memory Extension)')
+                    ].filter(Boolean).map(x => ({ cat: x.category, model: x.model, kw: x.itLoadKw, liq: x.liquidPct, air: x.airPct }));
 
                     let quickChipsHtml = '';
                     quickChips.forEach(qc => {
@@ -123,9 +125,9 @@
                         + 'IT: <strong>' + suSumm.totalItKw.toFixed(1) + ' kW</strong> (' + suSumm.liquidHeatKw.toFixed(1) + ' kW &middot; ' + suSumm.dlcPct.toFixed(0) + '% DLC)'
                         + '</span>'
                         + '</div>'
-                        + '<div class="flex items-center gap-2">'
+                        + '<div class="flex items-center gap-3">'
                         + '<button onclick="ViewHallSU.promptCopySU(\'' + currentHall.id + '\', \'' + du.id + '\', \'' + su.id + '\')" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-lg border border-blue-200 transition flex items-center gap-1.5"><i data-lucide="copy" class="w-3.5 h-3.5"></i>' + t('su.copyBtn', null, '複製 SU×N') + '</button>'
-                        + (du.sus.length > 1 ? '<button onclick="ViewHallSU.deleteSU(\'' + currentHall.id + '\', \'' + du.id + '\', \'' + su.id + '\')" class="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-lg border border-red-200 transition flex items-center gap-1.5"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i>' + t('su.deleteBtn', null, '刪除 SU') + '</button>' : '')
+                        + (du.sus.length > 1 ? '<button onclick="ViewHallSU.deleteSU(\'' + currentHall.id + '\', \'' + du.id + '\', \'' + su.id + '\')" class="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-lg border border-red-200 transition flex items-center gap-1.5 ml-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i>' + t('su.deleteBtn', null, '刪除 SU') + '</button>' : '')
                         + '</div>'
                         + '</div>'
                         + '<div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">'
@@ -188,7 +190,7 @@
                     + templateActionsHtml
                     + '<button onclick="ViewHallSU.addSU(\'' + currentHall.id + '\', \'' + du.id + '\')" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5"><i data-lucide="plus" class="w-3.5 h-3.5"></i>' + t('du.addSu', null, '新增 SU 模組') + '</button>'
                     + '<button onclick="ViewHallSU.copyDU(\'' + currentHall.id + '\', \'' + du.id + '\')" class="px-3.5 py-2 bg-purple-100 hover:bg-purple-200 text-purple-950 font-bold text-xs rounded-xl transition flex items-center gap-1.5"><i data-lucide="copy" class="w-3.5 h-3.5"></i>' + t('du.copy', null, '複製 DU') + '</button>'
-                    + (currentHall.dus.length > 1 ? '<button onclick="ViewHallSU.deleteDU(\'' + currentHall.id + '\', \'' + du.id + '\')" class="px-3 py-2 bg-red-100 hover:bg-red-200 text-red-700 font-bold text-xs rounded-xl transition">✕</button>' : '')
+                    + (currentHall.dus.length > 1 ? '<button onclick="ViewHallSU.deleteDU(\'' + currentHall.id + '\', \'' + du.id + '\')" class="px-3 py-2 bg-red-100 hover:bg-red-200 text-red-700 font-bold text-xs rounded-xl transition ml-2">✕</button>' : '')
                     + '</div>'
                     + '</div>'
                     + (isExpanded ? ('<div class="space-y-4">' + (isLinked ? ('<div class="p-3 bg-indigo-50/70 rounded-2xl border border-indigo-200 text-xs text-indigo-900 font-medium flex items-center gap-2"><i data-lucide="link-2" class="w-4 h-4 text-indigo-600 shrink-0"></i><span>' + t('template.linkedNotice', null, '此 DU 已連結標準範本，設備由範本統一管理。如需個別微調，請點選上方「解除連結」。') + '</span></div>') : '') + suCardsHtml + '</div>') : '')
@@ -363,7 +365,20 @@
                 }
             }
         },
+        _ensureUnlocked(du) {
+            if (!du || !du.templateRef?.linked) return true;
+            const tpl = window.AppStore.getTemplate(du.templateRef.id);
+            const tplName = tpl ? tpl.name : t('template.linked', null, '標準範本');
+            if (typeof confirm === 'function' && confirm(t('template.unlinkToEdit', { name: tplName }, `此單元已連結範本「${tplName}」，要解除連結後再修改嗎？`))) {
+                window.AppStore.unlinkDu(du.id);
+                return true;
+            }
+            return false;
+        },
         addSU(hallId, duId) {
+            const hall = window.AppStore.state.halls.find(h => h.id === hallId);
+            const du = hall && hall.dus.find(d => d.id === duId);
+            if (!this._ensureUnlocked(du)) { this.render(document.getElementById('stepContent')); return; }
             window.AppStore.addSU(hallId, duId);
             expandedDuIds.add(duId);
             this.render(document.getElementById('stepContent'));
@@ -373,10 +388,30 @@
             this.render(document.getElementById('stepContent'));
         },
         deleteDU(hallId, duId) {
+            const hall = window.AppStore.state.halls.find(h => h.id === hallId);
+            const du = hall && hall.dus.find(d => d.id === duId);
+            if (du && typeof confirm === 'function') {
+                const kw = window.AppStore.calcDuSummary(du).totalItKw.toFixed(1);
+                if (!confirm(t('hall.deleteConfirmDu', { name: du.name, kw }, `確定要刪除 DU「${du.name}」（IT ${kw} kW）嗎？`))) return;
+            }
             window.AppStore.deleteDU(hallId, duId);
             this.render(document.getElementById('stepContent'));
         },
         promptCopySU(hallId, duId, suId) {
+            if (window.IT_MODAL) {
+                window.IT_MODAL.open({
+                    title: t('su.copyModalTitle', null, '複製 SU 模組'),
+                    fields: [{ name: 'count', type: 'number', label: t('template.modalCopyCount', null, '複製數量 (1~16)'), value: 3, min: 1, max: 16 }],
+                    onConfirm: (vals) => {
+                        const n = parseInt(vals.count, 10);
+                        if (n > 0) {
+                            window.AppStore.copySU(hallId, duId, suId, Math.min(16, n));
+                            this.render(document.getElementById('stepContent'));
+                        }
+                    }
+                });
+                return;
+            }
             const countStr = prompt(t('su.copyPrompt', null, '請輸入要複製的 SU 數量 (1~16):'), '3');
             if (countStr) {
                 const n = parseInt(countStr, 10);
@@ -387,6 +422,14 @@
             }
         },
         deleteSU(hallId, duId, suId) {
+            const hall = window.AppStore.state.halls.find(h => h.id === hallId);
+            const du = hall && hall.dus.find(d => d.id === duId);
+            if (!this._ensureUnlocked(du)) { this.render(document.getElementById('stepContent')); return; }
+            const su = du && du.sus.find(s => s.id === suId);
+            if (su && typeof confirm === 'function') {
+                const kw = window.AppStore.calcSuSummary(su).totalItKw.toFixed(1);
+                if (!confirm(t('hall.deleteConfirmSu', { name: su.name, kw }, `確定要刪除 SU「${su.name}」（IT ${kw} kW）嗎？`))) return;
+            }
             window.AppStore.deleteSU(hallId, duId, suId);
             this.render(document.getElementById('stepContent'));
         },
@@ -394,7 +437,7 @@
             const hall = window.AppStore.state.halls.find(h => h.id === hallId);
             if (!hall) return;
             const du = hall.dus.find(d => d.id === duId);
-            if (!du) return;
+            if (!du || !this._ensureUnlocked(du)) { this.scheduleRender(); return; }
             const su = du.sus.find(s => s.id === suId);
             if (su && su.equipment && su.equipment[eqIdx]) {
                 su.equipment[eqIdx].qty = qty;
@@ -406,7 +449,7 @@
             const hall = window.AppStore.state.halls.find(h => h.id === hallId);
             if (!hall) return;
             const du = hall.dus.find(d => d.id === duId);
-            if (!du) return;
+            if (!du || !this._ensureUnlocked(du)) { this.scheduleRender(); return; }
             const su = du.sus.find(s => s.id === suId);
             if (su && su.equipment && su.equipment[eqIdx]) {
                 const clamped = Math.max(0, Math.min(100, liqPct));
@@ -420,7 +463,7 @@
             const hall = window.AppStore.state.halls.find(h => h.id === hallId);
             if (!hall) return;
             const du = hall.dus.find(d => d.id === duId);
-            if (!du) return;
+            if (!du || !this._ensureUnlocked(du)) { this.scheduleRender(); return; }
             const su = du.sus.find(s => s.id === suId);
             if (su && su.equipment && su.equipment[eqIdx]) {
                 su.equipment[eqIdx].itLoadKw = Math.max(0, kw);
@@ -432,7 +475,7 @@
             const hall = window.AppStore.state.halls.find(h => h.id === hallId);
             if (!hall) return;
             const du = hall.dus.find(d => d.id === duId);
-            if (!du) return;
+            if (!du || !this._ensureUnlocked(du)) { this.scheduleRender(); return; }
             const su = du.sus.find(s => s.id === suId);
             if (su && su.equipment && su.equipment[eqIdx]) {
                 su.equipment[eqIdx].model = model;
@@ -444,7 +487,7 @@
             const hall = window.AppStore.state.halls.find(h => h.id === hallId);
             if (!hall) return;
             const du = hall.dus.find(d => d.id === duId);
-            if (!du) return;
+            if (!du || !this._ensureUnlocked(du)) { this.render(document.getElementById('stepContent')); return; }
             const su = du.sus.find(s => s.id === suId);
             if (su && su.equipment) {
                 su.equipment.splice(eqIdx, 1);
@@ -456,7 +499,7 @@
             const hall = window.AppStore.state.halls.find(h => h.id === hallId);
             if (!hall) return;
             const du = hall.dus.find(d => d.id === duId);
-            if (!du) return;
+            if (!du || !this._ensureUnlocked(du)) { this.render(document.getElementById('stepContent')); return; }
             const su = du.sus.find(s => s.id === suId);
             if (su) {
                 su.equipment = su.equipment || [];
@@ -477,7 +520,7 @@
             const hall = window.AppStore.state.halls.find(h => h.id === hallId);
             if (!hall) return;
             const du = hall.dus.find(d => d.id === duId);
-            if (!du) return;
+            if (!du || !this._ensureUnlocked(du)) { this.render(document.getElementById('stepContent')); return; }
             const su = du.sus.find(s => s.id === suId);
             if (su) {
                 su.equipment = su.equipment || [];
@@ -570,9 +613,23 @@
             }
             if (!du) return;
             const defaultName = du.name + ' ' + t('template.defaultSuffix', null, '標準範本');
+            const hasTerminal = !!(du.plantDesign?.cduSystem?.sizing?.length || du.plantDesign?.fanwallSystem?.sizing?.length);
+            if (window.IT_MODAL) {
+                const fields = [{ name: 'name', type: 'text', label: t('template.templateNamePrompt', null, '範本名稱'), value: defaultName }];
+                if (hasTerminal) fields.push({ name: 'includeTerminal', type: 'checkbox', label: t('template.modalIncludeTerminal', null, '同時納入終端設備選型 (CDU / CRAH 型號與冗餘)'), value: false });
+                window.IT_MODAL.open({
+                    title: t('template.saveAsTemplate', null, '存為範本'),
+                    fields,
+                    onConfirm: (vals) => {
+                        if (!vals.name || !vals.name.trim()) return;
+                        S.saveDuAsTemplate(duId, vals.name.trim(), !!vals.includeTerminal);
+                        this.render(document.getElementById('stepContent'));
+                    }
+                });
+                return;
+            }
             const name = prompt(t('template.templateNamePrompt', null, '請輸入範本名稱:'), defaultName);
             if (!name) return;
-            const hasTerminal = !!(du.plantDesign?.cduSystem?.sizing?.length || du.plantDesign?.fanwallSystem?.sizing?.length);
             let includeTerminal = false;
             if (hasTerminal) {
                 includeTerminal = confirm(t('template.includeTerminalPrompt', null, '是否同時將終端設備選型 (CDU / CRAH 型號與冗餘) 納入範本？'));
@@ -588,18 +645,23 @@
                 alert(t('template.empty', null, '目前無已儲存的範本。'));
                 return;
             }
-            let choiceText = t('template.applyTemplate', null, '套用範本') + ':\n';
-            duTemplates.forEach((tpl, idx) => {
-                choiceText += (idx + 1) + '. ' + tpl.name + ' (v' + (tpl.version || 1) + ')\n';
-            });
-            choiceText += '\n' + t('template.selectTemplatePrompt', { n: duTemplates.length }, '請輸入欲套用的範本編號 (1-' + duTemplates.length + '):');
-            const choice = prompt(choiceText, '1');
-            if (!choice) return;
-            const idx = parseInt(choice, 10) - 1;
-            if (isNaN(idx) || idx < 0 || idx >= duTemplates.length) {
+            if (window.IT_MODAL) {
+                window.IT_MODAL.open({
+                    title: t('template.applyTemplate', null, '套用範本'),
+                    fields: [{
+                        name: 'tplId', type: 'select', label: t('template.modalSelectTpl', null, '選擇範本'),
+                        value: duTemplates[0].id,
+                        options: duTemplates.map(tpl => ({ value: tpl.id, label: `${tpl.name} (v${tpl.version || 1})` }))
+                    }],
+                    onConfirm: (vals) => {
+                        if (!vals.tplId) return;
+                        S.applyTemplateToDu(duId, vals.tplId, true);
+                        this.render(document.getElementById('stepContent'));
+                    }
+                });
                 return;
             }
-            const selectedTpl = duTemplates[idx];
+            const selectedTpl = duTemplates[0];
             S.applyTemplateToDu(duId, selectedTpl.id, true);
             this.render(document.getElementById('stepContent'));
         },
@@ -646,25 +708,25 @@
                 alert(t('template.empty', null, '目前無已儲存的範本。'));
                 return;
             }
-            let selectedTpl = duTemplates[0];
-            if (duTemplates.length > 1) {
-                let choiceText = t('template.batchCreate', null, '從範本批次新增 DU') + ':\n';
-                duTemplates.forEach((tpl, idx) => {
-                    choiceText += (idx + 1) + '. ' + tpl.name + ' (v' + (tpl.version || 1) + ')\n';
+            if (window.IT_MODAL) {
+                window.IT_MODAL.open({
+                    title: t('template.batchCreate', null, '從範本批次新增 DU'),
+                    fields: [
+                        { name: 'tplId', type: 'select', label: t('template.modalSelectTpl', null, '選擇範本'), value: duTemplates[0].id, options: duTemplates.map(tpl => ({ value: tpl.id, label: `${tpl.name} (v${tpl.version || 1})` })) },
+                        { name: 'count', type: 'number', label: t('template.modalCount', null, '新增數量 (1~50)'), value: 4, min: 1, max: 50 },
+                        { name: 'prefix', type: 'text', label: t('template.modalPrefix', null, '名稱前綴'), value: 'DU-' }
+                    ],
+                    onConfirm: (vals) => {
+                        const count = parseInt(vals.count, 10);
+                        if (!vals.tplId || isNaN(count) || count < 1 || count > 50) return;
+                        S.batchCreateDusFromTemplate(hallId, vals.tplId, count, (vals.prefix || 'DU-').trim() || 'DU-');
+                        this.render(document.getElementById('stepContent'));
+                    }
                 });
-                choiceText += '\n' + t('template.selectTemplatePrompt', { n: duTemplates.length }, '請輸入欲套用的範本編號 (1-' + duTemplates.length + '):');
-                const choice = prompt(choiceText, '1');
-                if (!choice) return;
-                const idx = parseInt(choice, 10) - 1;
-                if (isNaN(idx) || idx < 0 || idx >= duTemplates.length) return;
-                selectedTpl = duTemplates[idx];
+                return;
             }
-            const countStr = prompt(t('template.countPrompt', null, '請輸入要新增的 DU 數量 (1 ~ 50):'), '4');
-            if (!countStr) return;
-            const count = parseInt(countStr, 10);
-            if (isNaN(count) || count < 1 || count > 50) return;
-            const prefix = prompt(t('template.namePrefixPrompt', null, '請輸入 DU 名稱前綴 (預設 DU-):'), 'DU-') || 'DU-';
-            S.batchCreateDusFromTemplate(hallId, selectedTpl.id, count, prefix);
+            let selectedTpl = duTemplates[0];
+            S.batchCreateDusFromTemplate(hallId, selectedTpl.id, 4, 'DU-');
             this.render(document.getElementById('stepContent'));
         },
 
