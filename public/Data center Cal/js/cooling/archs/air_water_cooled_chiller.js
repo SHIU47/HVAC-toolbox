@@ -219,6 +219,8 @@
 
             const isBypass = (op?.fc_fraction === 0) || (tAvail >= chwRet);
 
+            const isRdhx = (typeof root.CoolingArchHelpers !== 'undefined') ? root.CoolingArchHelpers.isRdhxTerminal(this, sys) : (sys?.airTerminalType === 'rdhx');
+
             return {
                 title: t('topo.waterCooledChillerTower', null, '水冷式冰水主機 + 濕式冷卻塔'),
                 referenceLabel: null,
@@ -251,10 +253,10 @@
                 nodes: [
                     {
                         id: 'crah',
-                        kind: 'crah',
-                        title: 'Compute Data Hall (CRAH)',
+                        kind: isRdhx ? 'rdhx' : 'crah',
+                        title: isRdhx ? 'Compute Data Hall (RDHX)' : 'Compute Data Hall (CRAH)',
                         lines: [
-                            t('topo.crahAirUnit', null, 'CRAH 氣冷機組'),
+                            isRdhx ? t('topo.rdhxRearDoor', null, 'RDHX 背板式熱交換器') : t('topo.crahAirUnit', null, 'CRAH 氣冷機組'),
                             t('topo.crahSupplyReturn', { sup: chwSup, ret: chwRet }, `供回水: ${chwSup} ⇄ ${chwRet}°C`)
                         ]
                     },

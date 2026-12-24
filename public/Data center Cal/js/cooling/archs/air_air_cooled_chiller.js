@@ -196,10 +196,10 @@
                 nodes: [
                     {
                         id: 'crah',
-                        kind: 'crah',
-                        title: 'Compute Data Hall (CRAH)',
+                        kind: ((typeof root.CoolingArchHelpers !== 'undefined') ? root.CoolingArchHelpers.isRdhxTerminal(this, sys) : (sys?.airTerminalType === 'rdhx')) ? 'rdhx' : 'crah',
+                        title: ((typeof root.CoolingArchHelpers !== 'undefined') ? root.CoolingArchHelpers.isRdhxTerminal(this, sys) : (sys?.airTerminalType === 'rdhx')) ? 'Compute Data Hall (RDHX)' : 'Compute Data Hall (CRAH)',
                         lines: [
-                            t('topo.crahAirUnit', null, 'CRAH 氣冷機組'),
+                            ((typeof root.CoolingArchHelpers !== 'undefined') ? root.CoolingArchHelpers.isRdhxTerminal(this, sys) : (sys?.airTerminalType === 'rdhx')) ? t('topo.rdhxRearDoor', null, 'RDHX 背板式熱交換器') : t('topo.crahAirUnit', null, 'CRAH 氣冷機組'),
                             t('topo.crahSupplyReturn', { sup: chwSup, ret: chwRet }, `供回水: ${chwSup} ⇄ ${chwRet}°C`)
                         ]
                     },

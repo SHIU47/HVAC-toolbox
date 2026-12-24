@@ -105,7 +105,93 @@
             const nMid = nHx || nChiller;
             let facilitySchematicSvg = '';
 
-            if (nMid) {
+            if (model?.enableWse === true && nHx && nChiller) {
+                // Three-box WSE bypass configuration: CDU ⇄ WSE PHE ⇄ Water Chiller ⇄ Cooling Tower (+ CW branch to WSE)
+                const isWseBypass = op?.fc_fraction === 0;
+                const isChillerStandby = op?.chiller_fraction === 0;
+                const pipeCduToWse = getPipe('cdu', 'hx', `${fwsReturnC}°C`);
+                const pipeWseToCh = getPipe('hx', 'chiller', `${fwsSupplyC}°C`);
+                const pipeChToCdu = getPipe('chiller', 'cdu', `${fwsSupplyC}°C`);
+                const wseStroke = isWseBypass ? '#475569' : '#10b981';
+                const wseHeaderFill = isWseBypass ? '#1e293b' : '#064e3b';
+                const wseTitleFill = isWseBypass ? '#94a3b8' : '#d1fae5';
+                const wseIconStroke = isWseBypass ? '#64748b' : '#34d399';
+                const wseTitle = (nHx.title || _t('topo.wsePheTitle', null, '水側經濟器 (WSE 板式熱交換器)')) + (isWseBypass ? _t('schematic.bypassSuffix', null, ' — 旁通') : '');
+                const wseLine1 = isWseBypass ? _t('schematic.bypassDisabled', null, '旁通停用 (Bypass)') : (nHx.lines?.[0] || '');
+                const wseLine2 = isWseBypass ? _t('schematic.directToEvap', null, '100% 冰水回水直通蒸發器') : (nHx.lines?.[1] || '');
+                const wseLine3 = nHx.lines?.[2] || '';
+                const wseLine4 = nHx.lines?.[3] || '';
+                const chStroke = isChillerStandby ? '#475569' : '#818cf8';
+                const chHeaderFill = isChillerStandby ? '#1e293b' : '#312e81';
+                const chTitle = (nChiller.title || _t('topo.waterChillerTitle', null, '水冷式冰水主機 (Chiller)')) + (isChillerStandby ? _t('schematic.standbySuffix', null, ' — 待機') : '');
+                const pipeWseColor = isWseBypass ? '#475569' : '#f59e0b';
+                const wseBadgeText = isWseBypass ? _t('schematic.bypassBadge', null, '旁通') : (pipeWseToCh || _t('schematic.precoolBadge', null, '預冷'));
+
+                facilitySchematicSvg = `
+                    <!-- 1. 廠務熱回水總管 (CDU -> WSE PHE) -->
+                    <line x1="320" y1="${rowSupplyY}" x2="420" y2="${rowSupplyY}" stroke="#ea580c" stroke-width="4.5" stroke-linecap="round" />
+                    <rect x="330" y="72" width="80" height="22" rx="5" fill="#881337" stroke="#f43f5e" stroke-width="1.5" />
+                    <text x="370" y="87" fill="#ffe4e6" font-size="9.5" font-weight="bold" text-anchor="middle" ${fitTextAttr(pipeCduToWse, 72, 9.5)}>${pipeCduToWse}</text>
+
+                    <!-- 2. WSE 板式熱交換器 -->
+                    <rect x="420" y="${boxTop}" width="175" height="${boxH}" rx="10" fill="#0f172a" stroke="${wseStroke}" stroke-width="2" />
+                    <rect x="420" y="${boxTop}" width="175" height="30" rx="10" fill="${wseHeaderFill}" />
+                    <text x="507" y="${boxTop + 20}" fill="${wseTitleFill}" font-size="10.5" font-weight="bold" text-anchor="middle" ${fitTextAttr(wseTitle, 160, 10.5)}>${wseTitle}</text>
+                    <rect x="430" y="${boxTop + 48}" width="20" height="100" rx="4" fill="#1e293b" stroke="${wseIconStroke}" stroke-width="1.2" />
+                    <path d="M 435 ${boxTop + 58} L 444 ${boxTop + 73} L 435 ${boxTop + 88} M 441 ${boxTop + 58} L 449 ${boxTop + 73} L 441 ${boxTop + 88} M 435 ${boxTop + 88} L 444 ${boxTop + 103} L 435 ${boxTop + 118}" stroke="${wseIconStroke}" stroke-width="1.4" fill="none" stroke-linecap="round" />
+                    <text x="458" y="${boxTop + 65}" fill="${wseIconStroke}" font-size="9.5" font-weight="bold" ${fitTextAttr(wseLine1, 130, 9.5)}>${wseLine1}</text>
+                    <text x="458" y="${boxTop + 92}" fill="${isWseBypass ? '#cbd5e1' : '#a7f3d0'}" font-size="9" ${fitTextAttr(wseLine2, 130, 9)}>${wseLine2}</text>
+                    <text x="458" y="${boxTop + 118}" fill="#cbd5e1" font-size="8.5" ${fitTextAttr(wseLine3, 130, 8.5)}>${wseLine3}</text>
+                    <text x="458" y="${boxTop + 142}" fill="#94a3b8" font-size="8.5" ${fitTextAttr(wseLine4, 130, 8.5)}>${wseLine4}</text>
+
+                    <!-- 串聯預冷管 (WSE -> Water Chiller) -->
+                    <line x1="595" y1="${rowSupplyY}" x2="655" y2="${rowSupplyY}" stroke="${pipeWseColor}" stroke-width="4" stroke-dasharray="4,3" stroke-linecap="round" />
+                    <rect x="600" y="76" width="50" height="20" rx="4" fill="#1e293b" stroke="${pipeWseColor}" stroke-width="1.2" />
+                    <text x="625" y="90" fill="${isWseBypass ? '#cbd5e1' : '#fef3c7'}" font-size="8.5" font-weight="bold" text-anchor="middle" ${fitTextAttr(wseBadgeText, 44, 8.5)}>${wseBadgeText}</text>
+
+                    <!-- 3. 水冷式冰水主機 -->
+                    <rect x="655" y="${boxTop}" width="175" height="${boxH}" rx="10" fill="#0f172a" stroke="${chStroke}" stroke-width="2" />
+                    <rect x="655" y="${boxTop}" width="175" height="30" rx="10" fill="${chHeaderFill}" />
+                    <text x="742" y="${boxTop + 20}" fill="#f1f5f9" font-size="10.5" font-weight="bold" text-anchor="middle" ${fitTextAttr(chTitle, 160, 10.5)}>${chTitle}</text>
+                    <rect x="665" y="${boxTop + 48}" width="20" height="100" rx="4" fill="#1e1b4b" stroke="${chStroke}" stroke-width="1.2" />
+                    <circle cx="675" cy="${boxTop + 78}" r="7.5" fill="#312e81" stroke="#a5b4fc" stroke-width="1.4" />
+                    <polygon points="672,${boxTop + 81} 679,${boxTop + 78} 672,${boxTop + 75}" fill="#ffffff" />
+                    <text x="693" y="${boxTop + 65}" fill="#f8fafc" font-size="9.5" font-weight="bold" ${fitTextAttr(nChiller.lines?.[0] || '', 130, 9.5)}>${nChiller.lines?.[0] || ''}</text>
+                    <text x="693" y="${boxTop + 92}" fill="#a5b4fc" font-size="9" ${fitTextAttr(nChiller.lines?.[1] || '', 130, 9)}>${nChiller.lines?.[1] || ''}</text>
+                    <text x="693" y="${boxTop + 118}" fill="#cbd5e1" font-size="8.5" ${fitTextAttr(nChiller.lines?.[2] || '', 130, 8.5)}>${nChiller.lines?.[2] || ''}</text>
+                    <text x="693" y="${boxTop + 142}" fill="#94a3b8" font-size="8.5" ${fitTextAttr(nChiller.lines?.[3] || '', 130, 8.5)}>${nChiller.lines?.[3] || ''}</text>
+
+                    <!-- 4. CW 循環管路與水泵 -->
+                    <line x1="830" y1="${rowSupplyY}" x2="905" y2="${rowSupplyY}" stroke="${theme.loopColor}" stroke-width="4" stroke-linecap="round" />
+                    <line x1="905" y1="${rowReturnY}" x2="830" y2="${rowReturnY}" stroke="${theme.loopColor}" stroke-width="4" stroke-linecap="round" />
+                    <circle cx="867" cy="${rowReturnY}" r="14" fill="${theme.pumpFill}" stroke="${theme.pumpStroke}" stroke-width="2" />
+                    <polygon points="872,${rowReturnY - 5} 861,${rowReturnY} 872,${rowReturnY + 5}" fill="#ffffff" />
+                    <text x="867" y="${rowReturnY + 28}" fill="${theme.pumpStroke}" font-size="9" font-weight="bold" text-anchor="middle" ${fitTextAttr(nPumpOut?.title || 'CW Pump', 70, 9)}>${nPumpOut?.title || 'CW Pump'}</text>
+
+                    <!-- 頂部 CW 供水分歧至 WSE 旁通管 -->
+                    <path d="M 867 ${rowReturnY - 14} L 867 40 L 507 40 L 507 ${boxTop}" stroke="#38bdf8" stroke-width="2.2" stroke-dasharray="4,3" fill="none" stroke-linejoin="round" />
+                    <rect x="615" y="28" width="145" height="20" rx="4" fill="#082f49" stroke="#38bdf8" stroke-width="1" />
+                    <text x="687" y="42" fill="#7dd3fc" font-size="8.5" font-weight="bold" text-anchor="middle" ${fitTextAttr(_t('schematic.cwBranchWse', null, 'CW 供水分歧 ⇄ WSE'), 135, 8.5)}>${_t('schematic.cwBranchWse', null, 'CW 供水分歧 ⇄ WSE')}</text>
+
+                    <!-- 5. 濕式冷卻水塔 -->
+                    <rect x="905" y="${boxTop}" width="275" height="${boxH}" rx="10" fill="${theme.fill}" stroke="${theme.stroke}" stroke-width="2" />
+                    <rect x="905" y="${boxTop}" width="275" height="30" rx="10" fill="#0f172a" />
+                    <text x="1042" y="${boxTop + 20}" fill="#f8fafc" font-size="12" font-weight="bold" text-anchor="middle" ${fitTextAttr(nRej.title || _t('schematic.outdoorRejEquip', null, '室外排熱設備'), 255, 12)}>${nRej.title || _t('schematic.outdoorRejEquip', null, '室外排熱設備')}</text>
+                    <text x="920" y="${boxTop + 62}" fill="#f1f5f9" font-size="11" font-weight="bold" ${fitTextAttr(nRej.lines?.[0] || '', 245, 11)}>${nRej.lines?.[0] || ''}</text>
+                    <text x="920" y="${boxTop + 88}" fill="#a7f3d0" font-size="10" ${fitTextAttr(nRej.lines?.[1] || '', 245, 10)}>${nRej.lines?.[1] || ''}</text>
+                    <text x="920" y="${boxTop + 115}" fill="#cbd5e1" font-size="9.5" ${fitTextAttr(nRej.lines?.[2] || '', 245, 9.5)}>${nRej.lines?.[2] || ''}</text>
+                    <text x="920" y="${boxTop + 140}" fill="#94a3b8" font-size="9" ${fitTextAttr(nRej.lines?.[3] || '', 245, 9)}>${nRej.lines?.[3] || ''}</text>
+
+                    <!-- 6. 廠務冷供水總管 (Water Chiller -> Secondary Pump -> CDU) -->
+                    <line x1="655" y1="${rowReturnY}" x2="445" y2="${rowReturnY}" stroke="#059669" stroke-width="4.5" stroke-linecap="round" />
+                    <circle cx="430" cy="${rowReturnY}" r="14" fill="#065f46" stroke="#34d399" stroke-width="2" />
+                    <polygon points="436,${rowReturnY - 5} 424,${rowReturnY} 436,${rowReturnY + 5}" fill="#ffffff" />
+                    <text x="430" y="${rowReturnY + 28}" fill="#34d399" font-size="9" font-weight="bold" text-anchor="middle" ${fitTextAttr(nPumpSec.title || 'FWS / CHW Pump', 98, 9)}>${nPumpSec.title || 'FWS / CHW Pump'}</text>
+                    <line x1="416" y1="${rowReturnY}" x2="320" y2="${rowReturnY}" stroke="#059669" stroke-width="4.5" stroke-linecap="round" />
+                    <rect x="465" y="${rowReturnY + 42}" width="150" height="22" rx="5" fill="#064e3b" stroke="#10b981" stroke-width="1.5" />
+                    <text x="540" y="${rowReturnY + 57}" fill="#d1fae5" font-size="9.5" font-weight="bold" text-anchor="middle" ${fitTextAttr(_t('schematic.fwsSupply', { pipe: pipeChToCdu }, `冷供水: ${pipeChToCdu} (FWS Supply)`), 140, 9.5)}>${_t('schematic.fwsSupply', { pipe: pipeChToCdu }, `冷供水: ${pipeChToCdu} (FWS Supply)`)}</text>
+                `;
+            } else if (nMid) {
                 // Two-box configuration: CDU ⇄ Intermediate Unit (PHE or Chiller) ⇄ Outdoor Rejection Unit
                 const isChiller = !nHx && !!nChiller;
                 const midTheme = isChiller

@@ -194,10 +194,25 @@
             const Areg = (typeof window !== 'undefined' && typeof window.A === 'function') ? window.A : (typeof A === 'function' ? A : null);
             const Aval = (key, fb) => { try { return Areg ? Areg(key, state) : fb; } catch (_) { return fb; } };
             const archReg = (typeof window !== 'undefined' && window.CoolingArchRegistry) ? window.CoolingArchRegistry : (typeof CoolingArchRegistry !== 'undefined' ? CoolingArchRegistry : null);
-            const archLabel = (id) => {
+            const archLabel = (id, sys) => {
                 const a = archReg ? archReg.get(id) : null;
-                return enText((a && (a.cardLabel || a.dashboardLabel)) || id || '—');
+                let base = (a && (a.cardLabel || a.dashboardLabel)) || id || '—';
+                if (a?.flags?.supportsWse && sys?.enableWse === true) {
+                    base += ' ' + L('＋ WSE 旁通', '+ WSE Bypass');
+                }
+                if (sys?.airTerminalType === 'rdhx' && !a?.flags?.isRdhx) {
+                    base += ' ' + L('（RDHX 背板）', '(RDHX)');
+                }
+                return enText(base);
             };
+            const unitSysMap = new Map();
+            const resolveEffSys = (sys) => {
+                const pSys = sys?.plantId ? plants.find(p => p.id === sys.plantId)?.system : null;
+                if (!pSys) return sys || {};
+                return { ...(sys || {}), enableWse: !!(sys?.enableWse || pSys?.enableWse), airTerminalType: sys?.airTerminalType || pSys?.airTerminalType };
+            };
+            halls.forEach(h => (h.dus || []).forEach(d => unitSysMap.set(d.id, d.plantDesign || {})));
+            pods.forEach(p => unitSysMap.set(p.id, p.plantDesign || {}));
 
             const byUnits = [...(res.byDu || []), ...(res.byCorePod || [])];
             const hasLiquid = byUnits.some(u => (u.liquidHeatKw || 0) > 0);
@@ -957,8 +972,14 @@
                     else put(ws, r, c, NA_TXT, 'muted', undefined, { align: 'center' });
                 });
                 r++;
-                const liqArchs = [...new Set(byUnits.filter(u => (u.liquidHeatKw || 0) > 0).map(u => archLabel(u.cduArchitecture)))];
-                const airArchs = [...new Set(byUnits.filter(u => ((u.airHeatKw || 0) + (u.lossKw || 0)) > 0).map(u => archLabel(u.fwArchitecture)))];
+                const liqArchs = [...new Set(byUnits.filter(u => (u.liquidHeatKw || 0) > 0).map(u => {
+                    const pd = unitSysMap.get(u.duId || u.podId) || {};
+                    return archLabel(u.cduArchitecture, resolveEffSys(pd.cduSystem));
+                }))];
+                const airArchs = [...new Set(byUnits.filter(u => ((u.airHeatKw || 0) + (u.lossKw || 0)) > 0).map(u => {
+                    const pd = unitSysMap.get(u.duId || u.podId) || {};
+                    return archLabel(u.fwArchitecture, resolveEffSys(pd.fanwallSystem));
+                }))];
                 r = note(ws, r + 1, 11, L(
                     `運轉模式取自逐時模擬結果（多個單元時取最不利者）。液冷架構：${liqArchs.join('、') || '無'}；氣冷架構：${airArchs.join('、') || '無'}。「自然冷卻」= 冰機停機；「部分自然冷卻」= 預冷後由冰機補足；「機械製冷」= 冰機全載承擔。`,
                     `Operating modes come from the hourly simulation (worst case across units). Liquid architectures: ${liqArchs.join(', ') || 'none'}; air architectures: ${airArchs.join(', ') || 'none'}. "Free cooling" = chillers off; "Partial" = pre-cooling with chiller trim; "Mechanical" = chillers carry the full load.`));
@@ -1013,7 +1034,11 @@
                     systems.push({ loc: u.loc, name: u.name, loop: 'liquid', sys: c, isPlant: false, plantName: plantOf(c.plantId)?.name || '' });
                     systems.push({ loc: u.loc, name: u.name, loop: 'air', sys: f, isPlant: false, plantName: plantOf(f.plantId)?.name || '' });
                 });
-                const loopTxt = (loop) => loop === 'liquid' ? L('液冷 (CDU)', 'Liquid (CDU)') : L('氣冷 (CRAH)', 'Air (CRAH)');
+                const loopTxt = (loop, sys) => {
+                    if (loop === 'liquid') return L('液冷 (CDU)', 'Liquid (CDU)');
+                    const isRdhx = !!(sys?.airTerminalType === 'rdhx' || archReg?.get(sys?.architecture)?.flags?.isRdhx);
+                    return isRdhx ? L('氣冷 (RDHX)', 'Air (RDHX)') : L('氣冷 (CRAH)', 'Air (CRAH)');
+                };
                 const sysTemps = (s) => s.loop === 'liquid'
                     ? [Number(s.sys.fwsSupplyC ?? 40), Number(s.sys.fwsReturnC ?? 55)]
                     : [Number(s.sys.chwSupplyC ?? 12), Number(s.sys.chwReturnC ?? 18)];
@@ -1028,8 +1053,8 @@
                     const load = sysLoad(s);
                     put(ws, r, 1, s.loc, 'muted');
                     put(ws, r, 2, s.name, 'bold');
-                    put(ws, r, 3, loopTxt(s.loop), 'text');
-                    put(ws, r, 4, archLabel(s.sys.architecture), 'text', undefined, { wrap: true });
+                    put(ws, r, 3, loopTxt(s.loop, s.sys), 'text');
+                    put(ws, r, 4, archLabel(s.sys.architecture, s.sys), 'text', undefined, { wrap: true });
                     put(ws, r, 5, s.plantName || (s.isPlant ? L('（本機房）', '(this plant)') : L('獨立', 'Dedicated')), 'muted');
                     put(ws, r, 6, sup, 'input', FMT.temp);
                     put(ws, r, 7, ret, 'input', FMT.temp);
@@ -1517,9 +1542,9 @@
                     };
                     put(ws, r, 2, u.name, 'bold', undefined, { wrap: true });
                     put(ws, r, 3, Number(u.res?.totalItKw || 0), 'input', FMT.int);
-                    span(ws, r, 4, 5, hasL ? withPlant(archLabel(c.architecture), c.plantId) : NA_TXT, 'text', { wrap: true });
+                    span(ws, r, 4, 5, hasL ? withPlant(archLabel(c.architecture, resolveEffSys(c)), c.plantId) : NA_TXT, 'text', { wrap: true });
                     put(ws, r, 6, hasL ? `${c.fwsSupplyC ?? '-'} / ${c.fwsReturnC ?? '-'}` : NA_TXT, 'text', undefined, { align: 'center' });
-                    span(ws, r, 7, 8, hasA ? withPlant(archLabel(f.architecture), f.plantId) : NA_TXT, 'text', { wrap: true });
+                    span(ws, r, 7, 8, hasA ? withPlant(archLabel(f.architecture, resolveEffSys(f)), f.plantId) : NA_TXT, 'text', { wrap: true });
                     put(ws, r, 9, hasA ? `${f.chwSupplyC ?? '-'} / ${f.chwReturnC ?? '-'}` : NA_TXT, 'text', undefined, { align: 'center' });
                     if (idx % 2 === 1) fillRow(ws, r, 2, 9, C.zebra);
                     ws.getRow(r).height = (c.plantId || f.plantId) ? 40 : 30;

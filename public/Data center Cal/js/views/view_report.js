@@ -46,9 +46,29 @@
         },
 
         // ───────────────────────── 資料整理 ─────────────────────────
-        archLabel(id) {
+        archLabel(id, sys) {
             const a = root.CoolingArchRegistry ? root.CoolingArchRegistry.get(id) : null;
-            return (a && (a.optionLabel || a.cardLabel || a.dashboardLabel)) || id || '—';
+            let base = (a && (a.optionLabel || a.cardLabel || a.dashboardLabel)) || id || '—';
+            if (a?.flags?.supportsWse && sys?.enableWse === true) {
+                const sfx = root.I18N ? root.I18N.t('arch.suffix.wse', null, L('＋ WSE 板熱自然冷卻旁通', '+ WSE Free-Cooling Bypass')) : L('＋ WSE 板熱自然冷卻旁通', '+ WSE Free-Cooling Bypass');
+                base += ' ' + sfx;
+            }
+            if (sys?.airTerminalType === 'rdhx' && !a?.flags?.isRdhx) {
+                const sfx = root.I18N ? root.I18N.t('arch.suffix.rdhx', null, L('（RDHX 背板終端）', '(RDHX Rear-Door Terminal)')) : L('（RDHX 背板終端）', '(RDHX Rear-Door Terminal)');
+                base += ' ' + sfx;
+            }
+            return base;
+        },
+
+        equipLabel(item, archDesc) {
+            const key = String(item?.key || '');
+            const raw = String(item?.label || key);
+            if (!isEn()) return raw;
+            const i18nKey = (key === 'cooling_tower' && archDesc?.flags?.isOpenTower) ? 'equip.open_tower' : `equip.${key}`;
+            const tVal = root.I18N && root.I18N.t ? root.I18N.t(i18nKey, null, '') : '';
+            if (tVal && tVal !== i18nKey && !/[\u4e00-\u9fff]/.test(tVal)) return tVal;
+            const stripped = raw.replace(/[\u4e00-\u9fff（）・／、]/g, ' ').replace(/\s{2,}/g, ' ').trim();
+            return stripped || key;
         },
 
         pumpLabel(p) {
@@ -168,7 +188,7 @@
             const pwrMark = (r) => r.unitPowerBasis === 'cap/cop' ? ' *' : (r.unitPowerBasis === 'motor' ? ' †' : (r.unitPowerBasis === 'catalog+spray' ? ' ‡' : ''));
             const locTxt = (r) => r.locations.map(l => esc(l.name) + ' ×' + l.qty).join('<br>');
             const mainRows = (cat) => eq.rows.filter(r => r.category === cat).map(r => [
-                esc(r.label), esc(r.model) + (r.vendor ? `<br><span style="color:#666">${esc(r.vendor)}</span>` : ''), num(r.unitCapKw, 0),
+                esc(this.equipLabel(r)), esc(r.model) + (r.vendor ? `<br><span style="color:#666">${esc(r.vendor)}</span>` : ''), num(r.unitCapKw, 0),
                 r.unitPowerKw != null ? num(r.unitPowerKw, 1) + pwrMark(r) : '—',
                 `${r.qtyTotal} (${r.qtyRunning}+${r.qtyStandby})`, num(r.installedCapKw, 0), locTxt(r), srcTxt(r)
             ]);
@@ -345,6 +365,7 @@
             const SE = root.SizingEngine;
             const sizingBlocks = systems.map((sy, i) => {
                 const sys = sy.sys;
+                const archDesc = root.CoolingArchRegistry ? root.CoolingArchRegistry.get(sys.architecture) : null;
                 const rows = (sys.sizing || []).filter(s => !sy.terminalOnly || s.role === 'terminal').map(s => {
                     const red = s.redundancy || 'N+1';
                     const standby = SE ? SE.standbyUnits(s.selectedQty, red) : 1;
@@ -352,7 +373,7 @@
                     const isPump = SE && SE.isPumpItem(s);
                     const margin = s.requiredKw > 0 ? ((s.effectiveCapKw / s.requiredKw) - 1) * 100 : 0;
                     return { _cls: s.passed === false && s.requiredKw > 0 ? 'ng' : '', cells: [
-                        esc(String(s.label || s.key)), esc(s.selectedModel || '—'), num(s.unitCapKw, 1) + (isPump ? ' kW<sub>m</sub>' : ''),
+                        esc(this.equipLabel(s, archDesc)), esc(s.selectedModel || '—'), num(s.unitCapKw, 1) + (isPump ? ' kW<sub>m</sub>' : ''),
                         isPump ? '—' : num(s.derateFactor ?? 1, 3), esc(red), num(s.requiredKw, 1), String(s.requiredUnits ?? '—'),
                         `${s.selectedQty} (${run}+${standby})`, num(s.effectiveCapKw, 0), (s.requiredKw > 0 ? num(margin, 1) + '%' : '—'),
                         s.requiredKw > 0 ? (s.passed ? '✓' : '✗') : '—'
@@ -362,7 +383,7 @@
                     ? `FWS ${num(sys.fwsSupplyC, 1)} / ${num(sys.fwsReturnC, 1)} °C`
                     : `CHW ${num(sys.chwSupplyC, 1)} / ${num(sys.chwReturnC, 1)} °C`;
                 return `<h3 class="rpt-h3">4.${i + 1}　${esc(sy.title)}（${sy.loop === 'liquid' ? L('液冷', 'Liquid') : L('氣冷', 'Air')}${sy.shared ? '・' + L('共用機房', 'shared plant') : ''}）</h3>
-                    <p class="rpt-note">${L('架構', 'Architecture')}：${esc(this.archLabel(sys.architecture))}　·　${temps}${sy.members ? '　·　' + L('成員', 'Members') + '：' + esc(sy.members.join('、')) : ''}${sy.terminalOnly ? '　·　' + L('主機房設備見', 'Central plant: see') + ' ' + esc(sy.plantName) : ''}</p>
+                    <p class="rpt-note">${L('架構', 'Architecture')}：${esc(this.archLabel(sys.architecture, sys))}　·　${temps}${sy.members ? '　·　' + L('成員', 'Members') + '：' + esc(sy.members.join('、')) : ''}${sy.terminalOnly ? '　·　' + L('主機房設備見', 'Central plant: see') + ' ' + esc(sy.plantName) : ''}</p>
                     ${this.table([L('設備', 'Equipment'), L('型號', 'Model'), L('單機容量', 'Unit cap.'), L('降額', 'Derate'), L('冗餘', 'Redund.'), L('需求 kW', 'Req. kW'), L('需求台數', 'Req. qty'), L('選定（運轉+備用）', 'Selected (run+stby)'), L('有效容量 kW', 'Eff. cap kW'), L('餘裕', 'Margin'), L('判定', 'OK')], rows, { alignRight: [2, 3, 5, 6, 8, 9] })}`;
             }).join('');
             const s4 = this.sec('sizing', '4', L('冷卻系統選型核算', 'Cooling equipment sizing check'), `

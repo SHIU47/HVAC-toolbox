@@ -6910,6 +6910,140 @@ test('V13-P1-1~4 adiabatic_trim, open_tower_phe, water_chiller WSE, and airTermi
   assert(ctxC.CoolingArchRegistry.get('rdhx')?.flags?.isRdhx === true, 'legacy rdhx architecture preserved');
 });
 
+test('V13-P3 schematics, ViewReport, and ExcelExporter support new V13 architectures (ZH & EN 0-CJK)', () => {
+  const { buildWindow } = require('./dom_harness.js');
+  const win = buildWindow();
+  const S = win.AppStore;
+  const du = S.state.halls[0].dus[0];
+  const stripComments = (h) => String(h || '').replace(/<!--[\s\S]*?-->/g, '');
+  const visibleText = (html) => {
+    const div = win.document.createElement('div');
+    div.innerHTML = stripComments(html);
+    return div.textContent || '';
+  };
+  const scrubUserNames = (s) => {
+    let out = String(s || '');
+    const hallNames = (S.state.halls || []).map(h => h.name);
+    const duNames = (S.state.halls || []).flatMap(h => (h.dus || []).map(d => d.name));
+    const suTokens = ['SU-01 (運算單元 1)', 'SU-02 (運算單元 2)', 'SU-03 (運算單元 3)', 'SU-04 (運算單元 4)'];
+    for (const tok of [S.state.site?.stationName, S.state.site?.selectedCity, '桃園 (Taoyuan Pilot)', ...hallNames, ...duNames, ...suTokens, ...(S.state.corePods || []).map(p => p.name), ...(S.state.coolingPlants || []).map(p => p.name), '標準']) {
+      if (tok) out = out.split(tok).join('');
+    }
+    return out;
+  };
+  const assertNoCjk = (label, txt) => {
+    const cleaned = scrubUserNames(txt);
+    const m = cleaned.match(/[\u4e00-\u9fff]+/g);
+    assert(!m, `${label} must have 0 CJK in EN mode, found: ${(m || []).slice(0, 8).join(', ')}`);
+  };
+  const recalc = () => {
+    du.plantDesign.cduSystem.sizing = [];
+    du.plantDesign.cduSystem.sizingArch = null;
+    du.plantDesign.fanwallSystem.sizing = [];
+    du.plantDesign.fanwallSystem.sizingArch = null;
+    S.calculate();
+  };
+
+  // 1. adiabatic_trim schematic
+  du.plantDesign.cduSystem.architecture = 'adiabatic_trim';
+  du.plantDesign.cduSystem.fwsSupplyC = 35;
+  du.plantDesign.cduSystem.fwsReturnC = 45;
+  recalc();
+  win.I18N.setLang('zh-TW');
+  const atZh = win.CoolingSchematics.render('series_trim', { arch: 'adiabatic_trim', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(atZh.includes('絕熱冷卻塔') && atZh.includes('設計乾/濕球') && atZh.includes('乾式 DB ≤'), 'adiabatic_trim ZH schematic labels');
+  win.I18N.setLang('en');
+  const atEn = win.CoolingSchematics.render('series_trim', { arch: 'adiabatic_trim', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(atEn.includes('Adiabatic Towers') && atEn.includes('Design DB/WB'), 'adiabatic_trim EN schematic labels');
+  assertNoCjk('adiabatic_trim schematic EN', visibleText(atEn));
+
+  // 2. open_tower_phe schematic (no i18n key collision with water_chiller)
+  du.plantDesign.cduSystem.architecture = 'open_tower_phe';
+  recalc();
+  win.I18N.setLang('zh-TW');
+  const opZh = win.CoolingSchematics.render('single_loop', { arch: 'open_tower_phe', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(opZh.includes('填料蒸發散熱') && !opZh.includes('冷凝熱蒸發散熱'), 'open_tower_phe ZH uses dedicated non-colliding key');
+  win.I18N.setLang('en');
+  const opEn = win.CoolingSchematics.render('single_loop', { arch: 'open_tower_phe', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(opEn.includes('Evaporative fill rejection'), 'open_tower_phe EN schematic label');
+  assertNoCjk('open_tower_phe schematic EN', visibleText(opEn));
+
+  // 3. water_chiller enableWse=true vs false
+  du.plantDesign.cduSystem.architecture = 'water_chiller';
+  du.plantDesign.cduSystem.enableWse = true;
+  du.plantDesign.cduSystem.fwsSupplyC = 40;
+  du.plantDesign.cduSystem.fwsReturnC = 50;
+  recalc();
+  win.I18N.setLang('zh-TW');
+  const wcWseZh = win.CoolingSchematics.render('single_loop', { arch: 'water_chiller', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(wcWseZh.includes('CW 供水分歧') && wcWseZh.includes('WSE') && !wcWseZh.includes('建議改用閉式塔或加裝水側經濟器'), 'water_chiller WSE on ZH renders branch & suppresses warning');
+  win.I18N.setLang('en');
+  const wcWseEn = win.CoolingSchematics.render('single_loop', { arch: 'water_chiller', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(wcWseEn.includes('CW Supply Branch') && wcWseEn.includes('WSE'), 'water_chiller WSE on EN renders branch');
+  assertNoCjk('water_chiller WSE schematic EN', visibleText(wcWseEn));
+
+  du.plantDesign.cduSystem.enableWse = false;
+  recalc();
+  win.I18N.setLang('zh-TW');
+  const wcOffZh = win.CoolingSchematics.render('single_loop', { arch: 'water_chiller', cduSys: du.plantDesign.cduSystem, t: { obj: du } });
+  assert(!wcOffZh.includes('CW 供水分歧'), 'water_chiller WSE off omits bypass branch');
+
+  // 4. airTerminalType='rdhx' across all 3 air sources
+  for (const fwArch of ['water_cooled_chiller', 'air_cooled_chiller', 'chilled_water_plant']) {
+    du.plantDesign.fanwallSystem.architecture = fwArch;
+    du.plantDesign.fanwallSystem.airTerminalType = 'rdhx';
+    du.plantDesign.fanwallSystem.chwSupplyC = 17;
+    du.plantDesign.fanwallSystem.chwReturnC = 23;
+    recalc();
+    win.I18N.setLang('zh-TW');
+    const airZh = win.CoolingSchematics.render('air_plant', { fwArch, fwSys: du.plantDesign.fanwallSystem, t: { obj: du } });
+    assert(airZh.includes('RDHX 背板換熱器'), `${fwArch}+rdhx ZH schematic shows RDHX`);
+    win.I18N.setLang('en');
+    const airEn = win.CoolingSchematics.render('air_plant', { fwArch, fwSys: du.plantDesign.fanwallSystem, t: { obj: du } });
+    assert(airEn.includes('RDHX Rear Door Heat Exchanger'), `${fwArch}+rdhx EN schematic shows RDHX`);
+    assertNoCjk(`${fwArch}+rdhx schematic EN`, visibleText(airEn));
+  }
+
+  // 5. ViewReport (Step 6) with WSE + RDHX
+  du.plantDesign.cduSystem.architecture = 'water_chiller';
+  du.plantDesign.cduSystem.enableWse = true;
+  du.plantDesign.fanwallSystem.architecture = 'water_cooled_chiller';
+  du.plantDesign.fanwallSystem.airTerminalType = 'rdhx';
+  recalc();
+  const c = win.document.getElementById('stepContent');
+  win.I18N.setLang('zh-TW');
+  win.ViewReport.render(c);
+  assert(c.innerHTML.includes('WSE') && c.innerHTML.includes('RDHX 背板終端'), 'ViewReport ZH shows WSE and RDHX suffixes');
+  win.I18N.setLang('en');
+  win.ViewReport.render(c);
+  assert(c.innerHTML.includes('WSE') && c.innerHTML.includes('RDHX Rear-Door Terminal'), 'ViewReport EN shows WSE and RDHX Rear-Door Terminal suffixes');
+  const sec4Match = c.innerHTML.match(/<section[^>]*id="rpt-sizing"[\s\S]*?<\/section>/);
+  assert(sec4Match, 'ViewReport §4 sizing section found');
+  assertNoCjk('ViewReport EN §4 sizing', visibleText(sec4Match[0]));
+
+  // 6. ExcelExport ZH & EN
+  const wbZh = win.ExcelExport.buildWorkbook('zh-TW');
+  let zhAll = '';
+  wbZh.eachSheet(ws => ws.eachRow(row => row.eachCell(cell => {
+    const v = cell.value;
+    if (typeof v === 'string') zhAll += v + '\n';
+    else if (v && typeof v === 'object' && v.result != null) zhAll += String(v.result) + '\n';
+  })));
+  assert(zhAll.includes('WSE 旁通') && zhAll.includes('RDHX 背板') && zhAll.includes('氣冷 (RDHX)'), 'Excel ZH contains WSE & RDHX labels');
+
+  const wbEn = win.ExcelExport.buildWorkbook('en');
+  let enAll = '';
+  wbEn.eachSheet(ws => ws.eachRow(row => row.eachCell(cell => {
+    const v = cell.value;
+    if (typeof v === 'string') enAll += v + '\n';
+    else if (v && typeof v === 'object' && v.result != null) enAll += String(v.result) + '\n';
+  })));
+  assert(enAll.includes('WSE Bypass') && enAll.includes('Air (RDHX)'), 'Excel EN contains WSE & RDHX labels');
+  assertNoCjk('Excel EN workbook', enAll);
+
+  win.I18N.setLang('zh-TW');
+});
+
 console.log(`\n${passCount} passed, ${failCount} failed, ${skipCount} skipped`);
 process.exit(failCount > 0 ? 1 : 0);
 

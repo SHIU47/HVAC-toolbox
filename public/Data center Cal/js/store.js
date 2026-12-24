@@ -2493,7 +2493,8 @@
         },
 
         designConditions() {
-            if (this.state.site.design) return this.state.site.design;
+            const _curLang = (typeof I18N !== 'undefined' && I18N?.lang) ? I18N.lang : 'zh-TW';
+            if (this.state.site.design && this.state.site.design._lang === _curLang) return this.state.site.design;
             const site = this.state.site;
             const hourly = site.hourly;
             let tmy;
@@ -2551,7 +2552,8 @@
                 extremes,
                 peakDb,
                 freezeDb,
-                dataQualityWarning
+                dataQualityWarning,
+                _lang: _curLang
             };
             return this.state.site.design;
         },

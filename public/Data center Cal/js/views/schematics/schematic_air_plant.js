@@ -56,7 +56,9 @@
             const hotAisleC = roomAir.hotAisleC ?? 36;
             const deltaAirC = Math.max(1, hotAisleC - coldAisleC);
 
-            const isRdhx = nCrah.kind === 'rdhx' || !!fwArchDesc?.flags?.isRdhx;
+            const isRdhx = nCrah.kind === 'rdhx'
+                || !!fwArchDesc?.flags?.isRdhx
+                || (typeof root.CoolingArchHelpers !== 'undefined' && root.CoolingArchHelpers.isRdhxTerminal(fwArchDesc, fwSys));
             const fwUnitItem = (fwSys.sizing || []).find(s => s.key === (isRdhx ? 'rdhx_unit' : 'crah_unit'));
             const fwUnitQty = fwUnitItem ? fwUnitItem.selectedQty : 4;
 

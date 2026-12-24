@@ -236,7 +236,7 @@
                 chillerCop,
                 pComp,
                 temps: { fwsRet: tRet, fwsPre: tPre, fwsSup: tSup, dcOut: tDc, condIn: tCewt, condOut, chwSup: tChws, chwRet },
-                thresholds: { basis: 'db_eff', full: fullThresh, mech: mechThresh }
+                thresholds: { basis: 'db_eff', switchpoint: Number(drySwitchpoint.toFixed(1)), full: fullThresh, mech: mechThresh }
             };
         },
 
@@ -258,6 +258,7 @@
             const tChws = op?.temps?.chwSup ?? 30.0;
             const chwRet = op?.temps?.chwRet ?? (tChws + 5.0);
             const fullThresh = op?.thresholds?.full ?? 33.0;
+            const drySp = op?.thresholds?.switchpoint ?? fullThresh;
             const mechThresh = op?.thresholds?.mech ?? 48.0;
             const modeHours = design?.cduModeHours || op?.cduModeHours || extra?.cduModeHours;
             const h1 = modeHours?.free !== undefined ? `${modeHours.free} h` : '';
@@ -268,17 +269,27 @@
                 title: t('arch.adiabatic_trim.dashboard', null, '絕熱乾冷器 + 修整冰機'),
                 referenceLabel: null,
                 banners: [
-                    { id: 'mode1', title: t('topo.m1FullFc', null, 'Mode 1 全自然冷卻'), label: `Mode 1 (DB ≤ ${fullThresh}°C)${h1 ? ' — ' + h1 : ''}`, sub: `DB ≤ ${fullThresh}°C`, detail: h1 || '—', tone: 'emerald' },
-                    { id: 'mode2', title: t('topo.m2Trim', null, 'Mode 2 絕熱預冷 + Trim 修整'), label: `Mode 2 (${fullThresh} < DB < ${mechThresh}°C)${h2 ? ' — ' + h2 : ''}`, sub: `${fullThresh} < DB < ${mechThresh}°C`, detail: h2 || '—', tone: 'amber' },
-                    { id: 'mode3', title: t('topo.m3Condenser', null, 'Mode 3 僅排冷凝熱'), label: `Mode 3 (DB ≥ ${mechThresh}°C)${h3 ? ' — ' + h3 : ''}`, sub: `DB ≥ ${mechThresh}°C`, detail: h3 || '—', tone: 'red' }
+                    { id: 'mode1', title: t('topo.adiabaticTrimM1', null, 'Mode 1 全乾式自然冷卻'), label: `${t('topo.adiabaticTrimM1', null, 'Mode 1 全乾式自然冷卻')} (DB ≤ ${drySp}°C)${h1 ? ' — ' + h1 : ''}`, sub: `DB ≤ ${drySp}°C`, detail: h1 || '—', tone: 'emerald' },
+                    { id: 'mode2', title: t('topo.adiabaticTrimM2', null, 'Mode 2 噴霧預冷 / Trim 修整'), label: `${t('topo.adiabaticTrimM2', null, 'Mode 2 噴霧預冷 / Trim 修整')} (${drySp} < DB / eff ≤ ${mechThresh}°C)${h2 ? ' — ' + h2 : ''}`, sub: `${drySp} < DB / eff ≤ ${mechThresh}°C`, detail: h2 || '—', tone: 'amber' },
+                    { id: 'mode3', title: t('topo.adiabaticTrimM3', null, 'Mode 3 全機械修整 + 冷凝排熱'), label: `${t('topo.adiabaticTrimM3', null, 'Mode 3 全機械修整 + 冷凝排熱')} (eff ≥ ${mechThresh}°C)${h3 ? ' — ' + h3 : ''}`, sub: `eff ≥ ${mechThresh}°C`, detail: h3 || '—', tone: 'red' }
                 ],
                 nodes: [
-                    { id: 'it', kind: 'it', title: 'Compute Data Hall', lines: [t('topo.coldPlateLiq', null, 'Cold Plate 晶片液冷')] },
+                    { id: 'it', kind: 'it', title: 'Compute Data Hall', lines: [t('topo.coldPlateLiq', null, 'Cold Plate 晶片液冷'), t('topo.chipWaterTemp', { sup: sys?.secSupplyC ?? ((typeof root.A === 'function') ? root.A('design_tcs_supply_c') : 45), ret: sys?.secReturnC ?? ((typeof root.A === 'function') ? root.A('design_tcs_return_c') : 55) }, `晶片水溫: ${sys?.secSupplyC ?? 45} ⇄ ${sys?.secReturnC ?? 55}°C`)] },
                     { id: 'cdu', kind: 'cdu', title: 'CDU Distribution' },
-                    { id: 'hx_primary', kind: 'hx', title: 'Liquid-to-Liquid HX (Primary)', lines: [t('topo.priFreePreCool', null, '自然預冷 (Free Pre-Cool)'), t('topo.retPrecooled', { tPre }, `回水預冷至 ${tPre}°C`)] },
-                    { id: 'hx_secondary', kind: 'hx', title: 'Liquid-to-Liquid HX (Secondary)', lines: [t('topo.secTrimCooling', null, '接力修整 (Trim Cooling)'), t('topo.trimToSup', { tSup }, `精確修整至 ${tSup}°C`)] },
-                    { id: 'chiller', kind: 'chiller', title: 'Water Cooled Chillers', lines: ['Trim'] },
-                    { id: 'dry_cooler', kind: 'tower', title: 'Adiabatic Towers', lines: [t('topo.dcApproachThresh', { app: dcApp, thresh: fullThresh }, `Approach: ${dcApp}°C ｜ 門檻: ≤${fullThresh}°C`)] },
+                    { id: 'hx_primary', kind: 'hx', title: 'Liquid-to-Liquid HX (Primary)', lines: [t('topo.priFreePreCool', null, '自然預冷 (Free Pre-Cool)'), t('topo.retPrecooled', { tPre }, `回水預冷至 ${tPre}°C`), t('topo.adiabaticAsColdSource', null, '以絕熱塔出水為冷源')] },
+                    { id: 'hx_secondary', kind: 'hx', title: 'Liquid-to-Liquid HX (Secondary)', lines: [t('topo.secTrimCooling', null, '接力修整 (Trim Cooling)'), t('topo.trimToSup', { tSup }, `精確修整至 ${tSup}°C`), t('topo.chilledByTrim', { tChws }, `由 Trim Chiller ${tChws}°C 冰水冷卻`)] },
+                    { id: 'chiller', kind: 'chiller', title: 'Water Cooled Chillers', lines: ['Trim', t('topo.condenserSeriesAdiabatic', null, '冷凝熱串聯排放至絕熱冷卻塔'), t('schematic.autoStartPeakEff', null, '高效離心/螺桿式機械壓縮製冷')] },
+                    {
+                        id: 'dry_cooler',
+                        kind: 'adiabatic',
+                        title: t('topo.adiabaticTowersTitle', null, '絕熱冷卻塔 (Adiabatic Towers)'),
+                        lines: [
+                            t('topo.adiabaticTrimLine0', null, '乾式/噴霧絕熱預冷 (節水無缺口)'),
+                            t('topo.adiabaticApproachThresh', { app: dcApp, sp: drySp, full: fullThresh }, `Approach: ${dcApp}°C ｜ 乾式≤${drySp}°C ／ 有效≤${fullThresh}°C`),
+                            t('topo.adiabaticTrimLine2', null, 'Mode 1/2: 乾式風冷 → 噴霧預冷 → Trim 修整'),
+                            t('topo.adiabaticTrimLine3', null, 'Mode 3: 絕熱塔串聯預冷與冷凝排熱')
+                        ]
+                    },
                     { id: 'pump_fws', kind: 'pump', title: 'FWS Pump', lines: [t('topo.secFwsPump', null, '二次側設施供水泵')] }
                 ],
                 pipes: [

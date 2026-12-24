@@ -156,10 +156,12 @@
                     {
                         id: 'heat_rejection',
                         kind: 'tower',
-                        title: t('topo.openTowerTitle', null, '開式冷卻水塔 (Open Cooling Tower)'),
+                        title: t('topo.openTowerPheRejectTitle', null, '開式冷卻水塔 (Open Cooling Tower)'),
                         lines: [
-                            t('topo.openTowerLine1', null, '填料蒸發散熱・無閉式盤管噴淋泵'),
-                            t('topo.dcApproachThresh', { app: ctApp, thresh: fullThresh }, `Approach: ${ctApp}°C ｜ 門檻: ≤${fullThresh}°C WB`)
+                            t('topo.openTowerPheRejectLine1', null, '填料蒸發散熱・無閉式盤管噴淋泵'),
+                            t('topo.dcApproachThresh', { app: ctApp, thresh: fullThresh }, `Approach: ${ctApp}°C ｜ 門檻: ≤${fullThresh}°C WB`),
+                            t('topo.openTowerPheRejectLine2', null, '開式塔循環水經 PHE 與 CDU 隔離'),
+                            t('topo.openTowerPheRejectLine3', null, '連續排污與自動補水・全年零冰機')
                         ]
                     }
                 ],
