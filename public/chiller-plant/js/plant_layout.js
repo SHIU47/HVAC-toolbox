@@ -236,7 +236,7 @@ const PlantLayout = (() => {
       });
       // 管架：槽間門型架，上層承托溫水集管、下層承托冷水集管
       const rw = kit.rad(300, 'CHWR'), bar = (x, y, z, sx, sy, sz) => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), kit.mats.support); m.position.set(x, y, z); kit.add(m);
+        const m = new THREE.Mesh(PlantParts.rboxG(sx, sy, sz, 0.004), kit.mats.support); m.position.set(x, y, z); kit.add(m);
       };
       [(zS + TES.z[1]) / 2, (TES.z[1] + zN) / 2, zN - 0.65].forEach((z, i) => {
         const top = yW - rw;

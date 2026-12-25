@@ -22,16 +22,20 @@ const APP = {
   init() {
     const host = document.getElementById('canvas-container');
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x080c14);
-    this.scene.fog = new THREE.FogExp2(0x080c14, 0.0065);
+    this.scene.background = new THREE.Color(0x0a101c);           // 清除色不經輸出編碼，直接用 sRGB
+    this.scene.fog = new THREE.FogExp2(0x0a101c, 0.0065); this.scene.fog.color.convertSRGBToLinear();
     this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 400);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;      // 只有風扇葉片會動且不投影，陰影算一次即可
+    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.outputEncoding = THREE.sRGBEncoding;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 1.05;
+    this.scene.environment = PlantParts.makeEnv(this.renderer);
     host.appendChild(this.renderer.domElement);
     this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -47,6 +51,7 @@ const APP = {
     this.interactables = this.plant.interactables;
     if (this.plant.clashes.length) console.warn('[Plant] 干涉 ' + this.plant.clashes.length + ' 處\n' + this.plant.clashes.join('\n'));
     this.buildFcSprite();
+    this.linearize();
     this.applySpecToHud();
 
     window.addEventListener('resize', () => this.resize());
@@ -59,6 +64,18 @@ const APP = {
   },
 
   // ── 場景 ──────────────────────────────────────────────
+  // 色票為 sRGB，轉線性後再打光；非金屬少吃環境光，避免地坪與烤漆泛白
+  linearize() {
+    const seen = new Set();
+    this.scene.traverse(o => [].concat(o.material || []).forEach(m => {
+      if (seen.has(m)) return; seen.add(m);
+      if (m.isMeshStandardMaterial) m.envMapIntensity = 0.3 + 0.7 * m.metalness;
+      if (m.color) m.color.convertSRGBToLinear();
+      if (m.map) { m.map.encoding = THREE.sRGBEncoding; m.map.anisotropy = 8; m.map.needsUpdate = true; }
+      if (m.isMeshBasicMaterial || m.isSpriteMaterial) m.toneMapped = false;
+      m.needsUpdate = true;
+    }));
+  },
   createScreenTexture() {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 256;
@@ -66,16 +83,16 @@ const APP = {
     this.updateChillerScreen();
   },
   setupLighting() {
-    this.scene.add(new THREE.HemisphereLight(0x9fb4d0, 0x1a2230, 1.1));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.15);
+    this.scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x2a3648, 0.55));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(12, 26, 14);
     sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
     Object.assign(sun.shadow.camera, { left: -34, right: 24, top: 26, bottom: -40, far: 90 });
     sun.target.position.set(-8, 0, -8);
-    sun.shadow.bias = -0.0008;
+    sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
     this.scene.add(sun, sun.target);
-    const fill = new THREE.DirectionalLight(0xbfd2ff, 0.5);
+    const fill = new THREE.DirectionalLight(0x9ec5ff, 0.7);
     fill.position.set(-20, 14, 18);
     this.scene.add(fill);
     [[-10, 0], [-3, -3], [-3, 6], [-12, 8]].forEach(([x, z]) => {
@@ -322,12 +339,13 @@ const APP = {
     tex.needsUpdate = true;
   },
   updateChillerLeds() {
+    const set = (l, hex) => l.material.color.setHex(hex).convertSRGBToLinear();
     (this.plant.chillerLeds || []).forEach(g => {
       const on = !this.freeCoolingActive;
-      g[0].material.color.setHex(on ? 0x22c55e : 0x1e293b);
-      g[1].material.color.setHex(on ? 0x22c55e : 0x1e293b);
-      g[2].material.color.setHex(on ? 0xfbbf24 : 0xf97316);
-      g[3].material.color.setHex(on ? 0x22c55e : 0x1e293b);
+      set(g[0], on ? 0x22c55e : 0x1e293b);
+      set(g[1], on ? 0x22c55e : 0x1e293b);
+      set(g[2], on ? 0xfbbf24 : 0xf97316);
+      set(g[3], on ? 0x22c55e : 0x1e293b);
     });
   },
   updateFcSprite() {

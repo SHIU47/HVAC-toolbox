@@ -296,7 +296,7 @@ DTC.buildFanWalls = function() {
             ));
         }
         pts.push(new THREE.Vector2(coneThroatR, -0.065));
-        return new THREE.LatheGeometry(pts, 40).rotateZ(-Math.PI / 2); // lathe 軸 (Y) → +X
+        return new THREE.LatheGeometry(pts, 64).rotateZ(-Math.PI / 2); // lathe 軸 (Y) → +X
     };
 
     // ---- 馬達四臂支架 (扁鋼)：由馬達背蓋放射至 cell 四角隔板 ----
@@ -367,7 +367,7 @@ DTC.buildFanWalls = function() {
         const r = eyeR + (fanRadius - eyeR) * (i / 10);
         shroudPts.push(new THREE.Vector2(r, shroudX(r)));
     }
-    const shroudGeo = new THREE.LatheGeometry(shroudPts, 40).rotateZ(-Math.PI / 2);
+    const shroudGeo = new THREE.LatheGeometry(shroudPts, 64).rotateZ(-Math.PI / 2);
     const rotorBellGeo = new THREE.CylinderGeometry(fanRadius * 0.30, fanRadius * 0.36, 0.07, 24).rotateZ(-Math.PI / 2);
     const noseGeo = new THREE.SphereGeometry(fanRadius * 0.30, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2);
 
@@ -381,9 +381,9 @@ DTC.buildFanWalls = function() {
 
     // 同心護網：每個半徑一組 torus (避免縮放造成線徑消失)，加 8 根徑向輻條與中心板
     const guardRingRadii = [0.18, 0.34, 0.50, 0.66, 0.82, 1.0].map(k => guardR * k);
-    const guardRingGeos = guardRingRadii.map(r => new THREE.TorusGeometry(r, 0.0022, 4, 48).rotateY(Math.PI / 2));
+    const guardRingGeos = guardRingRadii.map(r => new THREE.TorusGeometry(r, 0.0022, 6, 64).rotateY(Math.PI / 2));
     const guardSpokeGeo = new THREE.CylinderGeometry(0.0028, 0.0028, 1, 6);  // 沿 Y，實例化時繞 X 旋轉成徑向
-    const guardHubGeo = new THREE.CylinderGeometry(guardR * 0.18, guardR * 0.18, 0.004, 20).rotateZ(-Math.PI / 2);
+    const guardHubGeo = new THREE.CylinderGeometry(guardR * 0.18, guardR * 0.18, 0.004, 36).rotateZ(-Math.PI / 2);
 
     // 緊固件 / 吊耳 / LED
     const washerGeo = new THREE.CylinderGeometry(0.0075, 0.0075, 0.0018, 12);
@@ -396,8 +396,8 @@ DTC.buildFanWalls = function() {
     const headerStubGeo = new THREE.CylinderGeometry(0.007, 0.007, 1, 8).rotateX(Math.PI / 2);
 
     // 冰水管路 / 閥件
-    const pipeGeoVert = new THREE.CylinderGeometry(hdrR, hdrR, 1.0, 16);
-    const insulGeo = new THREE.CylinderGeometry(insulR, insulR, 1.0, 20);
+    const pipeGeoVert = new THREE.CylinderGeometry(hdrR, hdrR, 1.0, 28);
+    const insulGeo = new THREE.CylinderGeometry(insulR, insulR, 1.0, 32);
     const flangeGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.014, 16);
     const ballValveGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.07, 12);
     const valveActuatorGeo = new THREE.BoxGeometry(0.07, 0.06, 0.06);
@@ -742,13 +742,12 @@ DTC.buildFanWalls = function() {
 
             addLocalInstancedMesh(highDetailGroup, pipeGeoVert, this.materials.pipeStainless, riserBareMatrices);
             addLocalInstancedMesh(highDetailGroup, insulGeo, this.materials.pipeInsulation, insulMatrices);
-            addLocalInstancedMesh(highDetailGroup, flangeGeo, this.materials.pipeStainless, flangeMatrices);
-            addLocalInstancedMesh(highDetailGroup, ballValveGeo, this.materials.brassMat, ballValveMatrices);
-            addLocalInstancedMesh(highDetailGroup, box1, this.materials.valveLever, valveLeverMatrices);
-            addLocalInstancedMesh(highDetailGroup, strainerGeo, this.materials.pipeStainless, strainerMatrices);
-            addLocalInstancedMesh(highDetailGroup, PICVBodyGeo, this.materials.fanwallMotor, picvMatrices);
-            addLocalInstancedMesh(highDetailGroup, valveActuatorGeo, this.materials.belimoOrange, actuatorMatrices);
-            addLocalInstancedMesh(highDetailGroup, transmitterBoxGeo, this.materials.fanwallCasing, transmitterMatrices);
+            // 球閥/過濾器/PICV/感測器：由 js/ws_fine.js 的 fanwallFine() 以共用管件建模（座標相同）
+            this.fanwallFine({
+                body: highDetailGroup, top: topShell, sideP: sidePosShell, sideN: sideNegShell, cells: cellShell, guard: guardShell,
+                name: unitGroup.userData.name, FW, xFace, xGuard, guardR, cellYs, cellZs, cellW, cellH, arrY0, arrY1, arrZ0, arrZ1,
+                hdrZ, hdrR, insulR, hdrXs: [hdrSupplyX, hdrReturnX], bareTop, ceilLocalY
+            });
 
             // B6. 側面液晶控制螢幕 (Bezel & Glass)
             const screenBezel = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.31, 0.01), this.materials.fanwallTrim);

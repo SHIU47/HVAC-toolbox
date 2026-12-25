@@ -14,8 +14,8 @@ const I18N = {
         kGross: '備料總重', kNet: '成品重量', kArea: '備料面積', kIns: '保溫面積', kSheet: '4′×8′ 約當張數', kPcs: '總件數',
         kGrossS: '含損耗', kNetS: '不含損耗，含角鐵', kInsS: n => `${n} 件，含損耗`, kSheetS: n => `或 3′×7′ ${n} 張`, kPcsS: n => `${n} 筆管段`, cai: '才',
         list: '管段清單', thKind: '類型', thSize: '尺寸 mm', thLen: '長度 / 角度', thQty: '數量', thIns: '保溫', thG: '號數', thArea: '備料 m²', thKg: '備料 kg', thSt: '檢核', auto: '自動', clear: '清空', del: '刪除', drag: '拖曳排序', copyRow: '複製',
-        empty: '清單是空的。輸入尺寸後按「加入清單」，或從 Excel 批次貼上。',
-        w: { over: '長邊超過表列 2700，需另行設計', overR: '直徑超過表列 1600，需另行設計', reinf: '節中央加一道補強', thin: v => v ? `板厚不足，至少 ${v}#` : '板厚不足', vane: 'R/W < 1.5，裝導風片', taper: v => `單邊 ${v}°${v > 30 ? ' 過陡' : '，漸擴限 15°'}` }, ok: 'OK',
+        empty: '清單是空的。輸入尺寸後按「加入清單」，或直接匯入 Excel 清單。',
+        w: { low: v => `號數不足，依據表為 ${v}#`, over: '長邊超過表列 2700，需另行設計', overR: '直徑超過表列 1600，需另行設計', reinf: '節中央加一道補強', thin: v => v ? `板厚不足，至少 ${v}#` : '板厚不足', vane: 'R/W < 1.5，裝導風片', taper: v => `單邊 ${v}°${v > 30 ? ' 過陡' : '，漸擴限 15°'}` }, ok: 'OK',
         bom: '鐵皮用量', bomG: '號數', bomT: '板厚', bomA: '備料面積', bomS: '張', bomKg: '重量', sum: '合計', sheetNote: '約當張數以面積換算，未計排版',
         acc: '法蘭與附件', accI: '項目', accQ: '數量',
         a: { angle: '角鐵法蘭', corner: '法蘭角碼', bolt: '法蘭螺栓 M8', gasket: '法蘭墊料', reinf: '中間補強', hang: '吊架', coup: '圓管內接頭', ins: '保溫材', sec: '矩形管節數' }, u: { m: 'm', set: '組', pc: '只', way: '道', sec: '節' }, accNone: '尚無附件',
@@ -32,7 +32,20 @@ const I18N = {
             '保溫以外周計算：矩形 <code>2(W + H + 4t)·L</code>，圓管 <code>π(D + 2t)·L</code>，不含法蘭折邊。',
             '損耗係數、折縫 35 mm、共板折邊 50 mm、螺旋咬縫 14% 為估算預設值，請依加工廠實績調整。'
         ],
-        csvH: ['項次', '類型', 'W/D (mm)', 'H (mm)', 'L (m)', 'W2/D2 (mm)', 'H2 (mm)', '角度', 'R/W', '數量', '保溫', '號數', '板厚 (mm)', '展開面積 (m²)', '備料面積 (m²)', '備料重量 (kg)', '保溫面積 (m²)', '檢核'], yes: '是', no: '否', date: '日期', file: '風管備料'
+        im: {
+            btn: '匯入 Excel', title: '匯入 Excel 判斷', drop: '把 Excel 檔拖到這裡，或點一下選擇檔案', types: '支援 .xlsx、.xls、.xlsm、.csv。檔案只在瀏覽器內讀取，不會上傳', tpl: '下載範本', other: '換檔案', reading: '讀取中…',
+            errLib: '讀檔元件載入失敗，請重新整理後再試', errFile: '無法讀取這個檔案。請確認不是加密檔，且格式為 Excel 或 CSV', errEmpty: '這個檔案沒有資料', errBig: '檔案超過 30 MB，請只保留清單所在的工作表',
+            sheets: '工作表', headRow: '表頭在第幾列', noHead: '找不到表頭，請指定表頭列或各欄位對應', none: '—', mapT: '欄位對應', uD: '尺寸單位', uL: '長度單位', guess: '依數值推測，請確認',
+            f: { type: '類型 / 品名', size: '尺寸（W×H）', size2: '另一端尺寸', w: '寬 W', h: '高 H', d: '直徑', w2: '寬 W₂ / D₂', h2: '高 H₂', l: '長度', qty: '數量', ins: '保溫', gauge: '號數 / 板厚', ang: '角度', rr: '彎頭半徑', mat: '材質', note: '編號 / 系統' },
+            totalLen: '長度欄為總長，數量以 1 計', gMode: 'Excel 已填號數時', keep: '沿用並檢查', re: '改用自動判斷', basis: '判斷條件',
+            sOk: '可匯入', sBad: '有問題', sLow: '號數不足', sHeavy: '號數偏厚', sSkip: '略過合計、標題列', only: '只看需要處理的列',
+            thRow: '列', thSrc: 'Excel 內容', thRead: '判讀結果', thLen: '長度 / 角度', thQty: '數量', thX: 'Excel 號數', thG: '應用號數', thSt: '判斷',
+            low: g => `不足，應為 ${g}#`, heavy: '偏厚', same: '相符', miss: f => `缺少或超出範圍：${f}`, unsup: '不支援的項目，未匯入',
+            notes: { infer: '類型依尺寸推定', ang90: '角度以 90° 計', rr15: '半徑以 1.5 倍計', gx: '號數無法辨識，改自動', mat: '材質與目前設定不同', hid: 'Excel 隱藏列' },
+            more: n => `另有 ${n} 列未顯示`, over: n => `超過 5000 列，後面 ${n} 列未讀取`, replace: '取代目前清單', go: n => `匯入 ${n} 筆`, done: (n, b) => `已匯入 ${n} 筆${b ? `，${b} 筆檢核未過` : ''}`,
+            tplH: ['編號', '類型', '寬 W (mm)', '高 H (mm)', '長度 (m)', '數量', '保溫', '寬 W2 / D2 (mm)', '高 H2 (mm)', '角度', 'R/W', '號數'], tplF: '風管匯入範本'
+        },
+        csvH: ['項次', '類型', 'W/D (mm)', 'H (mm)', 'L (m)', 'W2/D2 (mm)', 'H2 (mm)', '角度', 'R/W', '數量', '保溫', '號數', '板厚 (mm)', '展開面積 (m²)', '備料面積 (m²)', '備料重量 (kg)', '保溫面積 (m²)', '檢核', '編號 / 系統'], yes: '是', no: '否', date: '日期', file: '風管備料'
     },
     en: {
         appTitle: 'Duct Material Estimator', appSub: 'Straight duct & fittings · gauge · reinforcement check · take-off', print: 'Print', csv: 'Export CSV', dark: 'Dark', light: 'Light',
@@ -48,8 +61,8 @@ const I18N = {
         kGross: 'Material weight', kNet: 'Installed weight', kArea: 'Material area', kIns: 'Insulation area', kSheet: '4′×8′ sheets (equiv.)', kPcs: 'Pieces',
         kGrossS: 'incl. waste', kNetS: 'excl. waste, incl. angle', kInsS: n => `${n} pcs, incl. waste`, kSheetS: n => `or ${n} sheets 3′×7′`, kPcsS: n => `${n} rows`, cai: 'ft²',
         list: 'Duct list', thKind: 'Type', thSize: 'Size mm', thLen: 'Length / angle', thQty: 'Qty', thIns: 'Insul.', thG: 'Gauge', thArea: 'Mat. m²', thKg: 'Mat. kg', thSt: 'Check', auto: 'Auto', clear: 'Clear', del: 'Delete', drag: 'Drag to reorder', copyRow: 'Duplicate',
-        empty: 'The list is empty. Enter a size and add it, or paste rows from Excel.',
-        w: { over: 'Side over 2700, special design', overR: 'Dia. over 1600, special design', reinf: 'Reinforce at mid-section', thin: v => v ? `Too thin, min. ${v} ga` : 'Too thin', vane: 'R/W < 1.5, add vanes', taper: v => `${v}° per side${v > 30 ? ', too steep' : ', max 15° diverging'}` }, ok: 'OK',
+        empty: 'The list is empty. Enter a size and add it, or import an Excel list.',
+        w: { low: v => `Below table, needs ${v} ga`, over: 'Side over 2700, special design', overR: 'Dia. over 1600, special design', reinf: 'Reinforce at mid-section', thin: v => v ? `Too thin, min. ${v} ga` : 'Too thin', vane: 'R/W < 1.5, add vanes', taper: v => `${v}° per side${v > 30 ? ', too steep' : ', max 15° diverging'}` }, ok: 'OK',
         bom: 'Sheet metal', bomG: 'Gauge', bomT: 'Thk.', bomA: 'Area', bomS: 'shts', bomKg: 'Weight', sum: 'Total', sheetNote: 'Equivalent sheets by area, no nesting',
         acc: 'Flanges & accessories', accI: 'Item', accQ: 'Qty',
         a: { angle: 'Angle flange', corner: 'Flange corners', bolt: 'Flange bolts M8', gasket: 'Flange gasket', reinf: 'Mid reinforcement', hang: 'Hangers', coup: 'Round couplings', ins: 'Insulation', sec: 'Rect. sections' }, u: { m: 'm', set: 'sets', pc: 'pcs', way: 'pcs', sec: 'pcs' }, accNone: 'No accessories yet',
@@ -66,6 +79,19 @@ const I18N = {
             'Insulation uses the outer perimeter: rectangular <code>2(W + H + 4t)·L</code>, round <code>π(D + 2t)·L</code>, without flange turn-ups.',
             'Waste factors, 35 mm seam, 50 mm TDC turn-up and 14% spiral seam are estimating defaults. Adjust them to your shop’s records.'
         ],
-        csvH: ['No.', 'Type', 'W/D (mm)', 'H (mm)', 'L (m)', 'W2/D2 (mm)', 'H2 (mm)', 'Angle', 'R/W', 'Qty', 'Insulated', 'Gauge', 'Thk. (mm)', 'Developed (m²)', 'Material (m²)', 'Material (kg)', 'Insulation (m²)', 'Check'], yes: 'Y', no: 'N', date: 'Date', file: 'Duct_Takeoff'
+        im: {
+            btn: 'Import Excel', title: 'Import and check Excel', drop: 'Drop an Excel file here, or click to choose', types: '.xlsx, .xls, .xlsm and .csv. The file is read in your browser and is not uploaded', tpl: 'Get template', other: 'Other file', reading: 'Reading…',
+            errLib: 'The file reader did not load. Refresh and try again', errFile: 'Cannot read this file. Check that it is Excel or CSV and not password protected', errEmpty: 'This file has no data', errBig: 'The file is over 30 MB. Keep only the sheet with the list',
+            sheets: 'Sheets', headRow: 'Header row', noHead: 'No header found. Set the header row or map the columns', none: '—', mapT: 'Column mapping', uD: 'Size unit', uL: 'Length unit', guess: 'Guessed from the values, please check',
+            f: { type: 'Type / item', size: 'Size (W×H)', size2: 'Other end size', w: 'Width W', h: 'Height H', d: 'Diameter', w2: 'Width W₂ / D₂', h2: 'Height H₂', l: 'Length', qty: 'Qty', ins: 'Insulated', gauge: 'Gauge / thk.', ang: 'Angle', rr: 'Elbow radius', mat: 'Material', note: 'Tag / system' },
+            totalLen: 'Length is a total, so quantity counts as 1', gMode: 'If Excel states a gauge', keep: 'Keep and check', re: 'Use automatic', basis: 'Checked against',
+            sOk: 'ready', sBad: 'with problems', sLow: 'gauge too thin', sHeavy: 'gauge heavier', sSkip: 'totals and titles skipped', only: 'Only rows that need attention',
+            thRow: 'Row', thSrc: 'In Excel', thRead: 'Read as', thLen: 'Length / angle', thQty: 'Qty', thX: 'Excel ga', thG: 'Required', thSt: 'Result',
+            low: g => `Too thin, needs ${g} ga`, heavy: 'Heavier', same: 'Match', miss: f => `Missing or out of range: ${f}`, unsup: 'Item not supported, not imported',
+            notes: { infer: 'Type inferred from size', ang90: 'Angle taken as 90°', rr15: 'Radius taken as 1.5', gx: 'Gauge not recognised, automatic', mat: 'Material differs from settings', hid: 'Hidden row in Excel' },
+            more: n => `${n} more rows not shown`, over: n => `Over 5000 rows, the last ${n} were not read`, replace: 'Replace current list', go: n => `Import ${n} rows`, done: (n, b) => `Imported ${n} rows${b ? `, ${b} failed the check` : ''}`,
+            tplH: ['Tag', 'Type', 'Width W (mm)', 'Height H (mm)', 'Length (m)', 'Qty', 'Insulated', 'Width W2 / D2 (mm)', 'Height H2 (mm)', 'Angle', 'R/W', 'Gauge'], tplF: 'duct_import_template'
+        },
+        csvH: ['No.', 'Type', 'W/D (mm)', 'H (mm)', 'L (m)', 'W2/D2 (mm)', 'H2 (mm)', 'Angle', 'R/W', 'Qty', 'Insulated', 'Gauge', 'Thk. (mm)', 'Developed (m²)', 'Material (m²)', 'Material (kg)', 'Insulation (m²)', 'Check', 'Tag'], yes: 'Y', no: 'N', date: 'Date', file: 'Duct_Takeoff'
     }
 };

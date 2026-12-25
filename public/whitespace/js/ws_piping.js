@@ -28,8 +28,8 @@ Object.assign(DTC, {
       B.pipe('wsBlue', [[xsup, C.h + 0.02, zo], [xsup, hy, zo], [xsup, hy, zS], [xe, hy, zS]], r, { bend, flow: true });
       B.pipe('wsRed', [[xe, hy, zR], [xret, hy, zR], [xret, hy, zo], [xret, C.h + 0.02, zo]], r, { bend, flow: true });
       [[xsup, zS, 'wsBlue'], [xret, zR, 'wsRed']].forEach(([x, z], i) => {
-        K.put(B, 'flange', [x, C.h + 0.03, zo], Y, r); K.put(B, 'butterfly', [x, C.h + 0.36, zo], Y, r, f);
-        K.put(B, 'gauge', [x, C.h + 0.58, zo], Y, r, [i ? -0.7 : 0.7, 0, s]); K.put(B, 'sensor', [x, C.h + 0.66, zo], Y, r, [i ? -0.6 : 0.6, 0, s]);
+        K.put(B, 'flange', [x, C.h + 0.03, zo], Y, r); K.put(B, 'butterfly', [x, C.h + 0.20, zo], Y, r, f);
+        K.put(B, 'gauge', [x, C.h + 0.36, zo], Y, r, [i ? -0.7 : 0.7, 0, s]); K.put(B, 'sensor', [x, C.h + 0.45, zo], Y, r, [i ? -0.6 : 0.6, 0, s]);
         // 主管：溝槽接頭（避開分支）、管托、末端盲法蘭 + 排氣/洩水
         [-3.45, -2.17, 2.17].forEach(cx => K.put(B, 'coupling', [cx, hy, z], X, r));
         K.put(B, 'flange', [xe, hy, z], X, r); B.cyl('wsSteel', r * 1.72, 0.02, xe + 0.021, hy, z, 'x', 28);
@@ -64,7 +64,7 @@ Object.assign(DTC, {
         const z = row.cz + s * pz, pts = [[xp, C.h + 0.02, z], [xp, ye, z], [xw, ye, z]];
         D.pipe(mk, ret ? pts : pts.slice().reverse(), rr, { bend, flow: true });
         K.put(D, 'flange', [xp, C.h + 0.03, z], Y, rr); K.put(D, 'butterfly', [xp, C.h + 0.36, z], Y, rr, [-1, 0, 0]);
-        K.put(D, 'gauge', [xp, C.h + 0.62, z], Y, rr, [-1, 0, 0]); K.put(D, 'sensor', [xp, C.h + 0.74, z], Y, rr, [-1, 0, 0]); K.put(D, 'coupling', [xp, 3.75, z], Y, rr); K.put(D, 'coupling', [-6.1, ye, z], X, rr);
+        K.put(D, 'gauge', [xp, C.h + 0.62, z], Y, rr, [-1, 0, 0]); K.put(D, 'sensor', [xp, C.h + 0.74, z], Y, rr, [-1, 0, 0]); K.put(D, 'coupling', [xp, C.h + 1.0, z], Y, rr); K.put(D, 'coupling', [-6.1, ye, z], X, rr);
         K.put(D, 'aav', [xp - 0.34, ye, z], X, rr, [0, 1, 0]);
         [-6.45, -7.35].forEach(x => { D.tor('wsZinc', rr + 0.008, 0.006, x, ye, z, 'x').cyl('wsZinc', 0.006, RM.ceilingY - ye - rr, x, (RM.ceilingY + ye + rr) / 2, z, 'y', 8).box('wsZinc', 0.1, 0.01, 0.06, x, RM.ceilingY - 0.006, z); });
         D.cyl('wsZinc', rr * 1.5, 0.05, -RM.ceilW / 2 + 0.02, ye, z, 'x', 24);

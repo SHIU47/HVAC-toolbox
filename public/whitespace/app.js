@@ -85,14 +85,15 @@ setInterval(() => {
 
             // Vera Rubin NVL72 (Oberon 機櫃) 佈局常數 —— 唯一真值，所有新幾何一律引用，禁止硬編碼魔術數字
             VR_LAYOUT: {
-                room:   { ceilingY: 5.40, floorY: 0, ceilW: 16, ceilD: 12, colXs: [-7.5, 7.5], colZ: 5.5 },
+                // 高程依實際機房收斂：天花板 5.40→4.40、上空線架整組下降約 0.6 m、TCS 主管 3.20→2.90
+                room:   { ceilingY: 4.40, floorY: 0, ceilW: 16, ceilD: 12, colXs: [-7.5, 7.5], colZ: 5.5 },
                 // Rev D：通道加寬 1.2→1.8，兩列機櫃外移到 z=±1.5；GPU 液冷櫃僅中間 6 櫃(索引3~8)
                 rack:   { w: 0.6, h: 2.2, d: 1.2, pitch: 0.62, count: 12,
                           rowA_z: -1.5, rowB_z: 1.5, gpuIndices: [3,4,5,6,7,8],
                           xs: [-3.41,-2.79,-2.17,-1.55,-0.93,-0.31,0.31,0.93,1.55,2.17,2.79,3.41] },
                 // Rev D：門架/主管只覆蓋 GPU 櫃區段、抬高至艙內上部（3.05/3.20）。
                 // Phase D2：垂降改為球閥短垂降 + Hose Kit，connectY 邏輯已隨之移除（不再需要）。
-                tcs:    { frameTopY: 3.05, headerY: 3.20,
+                tcs:    { frameTopY: 2.75, headerY: 2.90,
                           postXs: [-2.48, 0, 2.48],                    // 落在櫃與櫃接縫，不擋機櫃背面
                           postZ: 0.70,                                 // 立柱 z=±0.70，隨新艙牆 wallZ=0.90 內縮
                           beamSpanZ: 1.00,
@@ -105,20 +106,20 @@ setInterval(() => {
                 // Rev D：全高煙囪，無頂板/無 grommet/無百葉，故刪除 roofY/louverBandY 的「艙頂」語意。
                 // roofY 曾在 D1~D3 暫留為橋接欄位（供 whip 的 grommet 穿頂點沿用），Phase D4
                 // 重寫電力/whip 系統後已無任何引用，一併移除。
-                containment: { wallZ: 0.90, halfW: 3.73, topY: 5.40 },
+                containment: { wallZ: 0.90, halfW: 3.73, topY: 4.40 },
                 // Rev D：fiber 環長邊 z=±ringZHalf(機櫃列正上方)、短邊 x=±ringXHalf。橋接欄位 trayZ
                 // 已隨 Phase D5 光纖區段重寫而移除（不再有任何引用）。
                 // 使用者回報：光纖槽道往外移一點讓整體更整齊平均。原 1.50 距 E3 外側支撐柱
                 // z=0.95 只有 0.55、距銅纜 2.30 卻有 0.80，間距不均；改為柱(0.95)與銅纜(2.30)的
                 // 中點 1.625（四捨五入取 1.63），兩側淨距各 0.675，較平均。
                 // 短邊 x 4.30→4.62：原短邊正好落在最外支撐站立柱 x=±4.27 上（光纖/銅纜皆穿柱），外移至銅纜內緣 4.395 > 柱外緣 4.30
-                fiber:  { trayY: 3.75, ringXHalf: 4.62, ringZHalf: 1.63, trayW: 0.30, trayH: 0.10 },
-                copper: { trayY: 4.00, trayZ: 2.30, trayW: 0.45, trayH: 0.10 },   // 外圈長邊 z（使用者回報原 2.60 太出去，收進 0.30）；短邊 x 沿用 fiber.ringXHalf
+                fiber:  { trayY: 3.15, ringXHalf: 4.62, ringZHalf: 1.63, trayW: 0.30, trayH: 0.10 },
+                copper: { trayY: 3.42, trayZ: 2.30, trayW: 0.45, trayH: 0.10 },   // 外圈長邊 z（使用者回報原 2.60 太出去，收進 0.30）；短邊 x 沿用 fiber.ringXHalf
                 // Rev D：power 改為艙內梯架(aisleZ) + 艙外主幹(outerZ)。trayZ 橋接欄位已隨 Phase D4
                 // 電力/whip 區段重寫而移除（不再有任何引用）。
                 // aisleZ 0.75→0.50：原梯架 z∈[0.525,0.975] 被型式 B 柱(0.85)與型式 A 柱(0.95)貫穿；0.50 → [0.275,0.725] 淨空
                 // outerZ 2.60→2.50：原外側軌道 z=2.825 與型式 A 柱(2.77~2.83)重疊；2.50 → 外緣 2.735 淨空
-                power:  { trayY: 4.30, aisleZ: 0.50, outerZ: 2.50, trayW: 0.45, trayH: 0.12 },
+                power:  { trayY: 3.70, aisleZ: 0.50, outerZ: 2.50, trayW: 0.45, trayH: 0.12 },
                 // Rev E Phase E3：舊 hanger 常數塊（細螺桿系統專用：rodR/topY/gridPitchX/gridXMin/
                 // gridXMax/gridZHalf）已隨門架式 common support 取代整套細桿系統而移除（零引用）。
                 // 新支撐站站距/站位改用 buildOverheadTrays() 內自訂的 stationXs 常數。
@@ -129,10 +130,12 @@ setInterval(() => {
                 // portDx 由規格值 -0.30 調整為 -0.40（詳見 Phase D3 回報）：字面值 -0.30 會讓一次側管
                 // (x=-5.30, r=pipeR 0.075) 與 D2 已建置的二次側回水管(x=-5.25, r=headerR 0.055)只相距
                 // 0.05m，小於兩管半徑和 0.13m，會實際穿模；-0.40 可與二次側兩條管都保持 ≥0.15m 淨距。
-                riser:  { elbowY: 4.85, exitX: -7.20, pipeR: 0.070, portDx: -0.40, portDz: 0.20 },
+                riser:  { elbowY: 3.70, exitX: -7.20, pipeR: 0.070, portDx: -0.40, portDz: 0.20 },
                 // Rev D 新增：機櫃背面垂直 manifold（僅 GPU 櫃，Phase D2 建置）
                 manifold: { xOffset: 0.21, z: 0.90, portY: 1.96, yTop: 2.05, yBot: 0.40, r: 0.030 }, // z/portY：機櫃背面軟管接口
-                busway:   { y: 4.35, h: 0.12, outerZ: 1.35, innerZ: 1.10 },   // 與 buildAisleBusways() 一致
+                // 上空支撐站（吊架、busway 托架、插接箱避讓共用）：站距 1.71 m，落在線架常用跨距 1.5~2.4 m 內
+                support:  { xs: [-4.28, -2.57, -0.86, 0.85, 2.56, 4.27] },
+                busway:   { y: 3.75, h: 0.12, outerZ: 1.35, innerZ: 1.10 },   // 與 buildAisleBusways() 一致
                 // Rev D 新增、Rev E Phase E2 改為單支置中：機櫃背面 PDU busbar 統一常數
                 // （xOffset 0.15→0，每櫃一支置中；w 為 Phase E2 新增，單支加寬到 0.12）
                 pdu:      { xOffset: 0, z: 0.87, yTop: 1.95, yBot: 0.30, w: 0.12 },
@@ -190,6 +193,7 @@ setInterval(() => {
                 this.buildOverheadTrays();
                 this.trimOverheadTrays();       // 移除舊斜拉軟管
                 this.buildCopperTrayV2();       // 銅纜網籃改為連續圓角環
+                this.buildFiberDuctV2();        // 光纖槽道改為圓弧彎連續環 + 每櫃下線
                 this.buildPowerWhips();         // 800 VDC 櫃頂引下線
                 // this.buildRackRearPDU();     // 母排/歧管已併入 js/ws_rack.js 機櫃背面
                 // this.buildRackManifolds(); // Rev D Phase D2 新增：機櫃背面垂直 manifold
@@ -755,7 +759,7 @@ setInterval(() => {
                 //    不用個別 Mesh，避免相對 Phase C1 的舊 11 個 draw call 不減反增）
                 const wallPostXs = [-halfW, -halfW / 2, 0, halfW / 2, halfW];
                 const sidePostMatrices = [];
-                const glassSplitY = 3.80;
+                const glassSplitY = (rackTopY + upperTopY) / 2;
                 const glassSegH = glassSplitY - rackTopY;   // 1.60，上下兩段等高
                 const glassLowerMidY = (rackTopY + glassSplitY) / 2;
                 const glassUpperMidY = (glassSplitY + upperTopY) / 2;
@@ -782,7 +786,7 @@ setInterval(() => {
                     this.pushInstMatrix(endPanelMatrices, x, upperMidY, aisleCenterZ);
                     this.pushInstMatrix(lintelMatrices, x, rackTopY, aisleCenterZ);
                     [-0.55, -0.28, 0.28, 0.55].forEach(z => {
-                        this.pushInstMatrix(wallPlateMatrices2, x, 3.20, z);
+                        this.pushInstMatrix(wallPlateMatrices2, x, this.VR_LAYOUT.tcs.headerY, z);
                     });
                 });
                 addInstMesh(containGroup, new THREE.BoxGeometry(0.03, upperH, wallZ * 2), panelMat, endPanelMatrices);
@@ -790,8 +794,8 @@ setInterval(() => {
                 addInstMesh(containGroup, new THREE.BoxGeometry(0.02, 0.22, 0.22), this.materials.hotAisleBlind, wallPlateMatrices2);
 
                 // C. 頂部側牆飾框（y=5.10~5.30，沿兩側牆全長，視覺收邊，全高煙囪頂部回風處）
-                const trimMidY = (5.10 + 5.30) / 2;
-                const trimH = 5.30 - 5.10;
+                const trimMidY = upperTopY - 0.20;
+                const trimH = 0.20;
                 const trimMatrices = [];
                 [-wallZ, wallZ].forEach(z => {
                     this.pushInstMatrix(trimMatrices, 0, trimMidY, z);
@@ -3016,8 +3020,7 @@ setInterval(() => {
                 if (!this.materials.steelFrame) {
                     this.materials.steelFrame = new THREE.MeshStandardMaterial({ color: 0xcbd3da, metalness: 0.7, roughness: 0.35 });
                 }
-                const stationXs = [];
-                for (let x = -4.28; x <= 4.27 + 1e-6; x += 0.95) stationXs.push(x);
+                const stationXs = this.VR_LAYOUT.support.xs;
 
                 const pushRotXMatrix2 = (arr, x, y, z, rotX) => {
                     const d = new THREE.Object3D(); d.position.set(x, y, z); d.rotation.x = rotX; d.updateMatrix();
@@ -3025,16 +3028,16 @@ setInterval(() => {
                 };
 
                 // 型式 A：外側 common support（左右各一列，鏡像）
-                const outerColBotY = 3.55, outerColTopY = ROOM.ceilingY;
+                const outerColBotY = F.trayY - 0.20, outerColTopY = ROOM.ceilingY;
                 const supportColZs = [0.95, 2.80]; // 型式 A 立柱 z（與 Section B 的 power.outerZ 無關，改名避免撞名）
-                const beamYs = [3.65, 3.95, 4.25]; // 光纖 3.75 / 銅纜 4.00 / 電力外圈 4.30 各坐其上
+                const beamYs = [F.trayY - 0.10, C.trayY - C.trayH - 0.03, P.trayY - 0.05]; // 光纖 / 銅纜網籃底 / 電力外圈 各坐其上
                 const beamSpanLo = supportColZs[0] - 0.08, beamSpanHi = supportColZs[1] + 0.08;
                 const beamMidZ = (beamSpanLo + beamSpanHi) / 2, beamLen = beamSpanHi - beamSpanLo;
 
                 // 型式 B：艙內 common support
-                const innerColBotY = 4.15, innerColTopY = ROOM.ceilingY;
+                const innerColBotY = P.trayY - 0.15, innerColTopY = ROOM.ceilingY;
                 const innerZ = 0.85;
-                const innerBeamY = 4.25; // 托兩條艙內電力梯架（busway 已於 Phase E4 後移至艙外，改掛型式 A 橫擔）
+                const innerBeamY = P.trayY - 0.05; // 托兩條艙內電力梯架（busway 已於 Phase E4 後移至艙外，改掛型式 A 橫擔）
 
                 // 立柱斷面統一 0.06×0.06，但型式 A（長 1.85，柱頂貼頂板）與型式 B（長 1.25，無頂板）
                 // 柱長不同，分開建兩個 InstancedMesh；橫擔同理（型式 A 長 beamLen，型式 B 長 innerZ*2）。
@@ -3074,9 +3077,9 @@ setInterval(() => {
 
                 // 型式 C：光纖/銅纜環短邊 (x=±ringXHalf) 專用 trapeze —— 短邊跨越 |z|<0.87 段原本無任何支撐。
                 // 雙吊桿位於短邊兩側 (x=ring±0.28，銅纜半寬 0.225 外)，橫擔頂面分別貼光纖底 3.70 / 銅纜網籃底 3.90。
-                const trapezeZs = [-2.0, -1.0, 0, 1.0, 2.0];
+                const trapezeZs = [-1.8, -0.9, 0, 0.9, 1.8]; // 避開網籃轉角內緣
                 const trapRodBotY = F.trayY - F.trayH / 2 - 0.06;
-                const fiberStrutY = F.trayY - F.trayH / 2 - 0.02, copperStrutY = C.trayY - C.trayH - 0.02;
+                const fiberStrutY = F.trayY - F.trayH / 2 - 0.02, copperStrutY = C.trayY - C.trayH - 0.025;
                 const trapRodMatrices = [], trapFiberStrutMatrices = [], trapCopperStrutMatrices = [], trapPlateMatrices = [];
                 [-F.ringXHalf, F.ringXHalf].forEach(x => {
                     trapezeZs.forEach(z => {
@@ -3453,7 +3456,7 @@ setInterval(() => {
             // 0.025 + 淨距 0.015）。buildOverheadTrays() 的電源線垂降起點與 buildAisleBusways() 共用此規則。
             _busPlugX(rackX) {
                 let px = rackX;
-                for (let st = -4.28; st <= 4.27 + 1e-6; st += 0.95) {
+                for (const st of this.VR_LAYOUT.support.xs) {
                     const d = rackX - st;
                     if (Math.abs(d) < 0.14) px = st + (d >= 0 ? 0.14 : -0.14);
                 }
@@ -3484,7 +3487,7 @@ setInterval(() => {
                 const buswayGroup = new THREE.Group();
                 // 使用者回報：busway 應放在 common support 最上層——移到型式 A 橫擔（4.25）之上，
                 // 4.35 貼齊橫擔頂（4.275）加 0.015 淨距，成為整個吊架系統最高的一層（原電力外圈 4.30 之上）。
-                const buswayY = 4.35, buswayW = 0.12, buswayH = 0.12;
+                const buswayY = this.VR_LAYOUT.busway.y, buswayW = 0.12, buswayH = 0.12;
                 const xLo = -3.60, xHi = 3.60, buswayLen = xHi - xLo;
                 const BUS_OUTER_Z = 1.35, BUS_INNER_Z = 1.10;
 
@@ -3497,11 +3500,8 @@ setInterval(() => {
 
                 // 支撐站：與 common support 同一組 x，但只取 busway 長度範圍內的站
                 // （原本 10 站全取，x=-4.28/4.27 兩站在 busway 範圍外，短柱浮空）
-                const stationXs = [];
-                for (let x = -4.28; x <= 4.27 + 1e-6; x += 0.95) {
-                    if (x > xLo + 0.05 && x < xHi - 0.05) stationXs.push(x);
-                }
-                const hangBeamY = 4.25; // 對照型式 A 橫擔
+                const stationXs = this.VR_LAYOUT.support.xs.filter(x => x > xLo + 0.05 && x < xHi - 0.05);
+                const hangBeamY = this.VR_LAYOUT.power.trayY - 0.05; // 對照型式 A 橫擔
                 const hangBeamTopY = hangBeamY + 0.025; // 橫擔頂面（橫擔斷面 0.05，半高 0.025）
                 const ROOM_CEIL_Y = this.VR_LAYOUT.room.ceilingY;
 

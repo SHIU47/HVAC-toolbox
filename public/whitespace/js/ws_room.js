@@ -56,11 +56,12 @@ Object.assign(DTC, {
     B.box('wsDark', W, 0.1, 0.015, 0, 0.05, -D / 2 + 0.008); B.box('wsDark', 0.015, 0.1, D, -W / 2 + 0.008, 0.05, 0).box('wsDark', 0.015, 0.1, D, W / 2 - 0.008, 0.05, 0);
     // 熱通道地面：黃黑警示框（不再整片塗紅）
     [-1, 1].forEach(s => B.box('wsYellow', ct.halfW * 2 - 0.1, 0.003, 0.05, 0, 0.003, s * 0.62));
-    B.build(S, { shadow: false });
+    B.build(S, { shadow: false, uber: false });      // 拆解邏輯以 wsDark 材質辨識踢腳
   },
 
   // 全部建完後：顏色轉線性、貼圖標 sRGB、關掉會多跑一次場景的 transmission
   finalizeLook() {
+    this.refineLegacy();      // js/ws_fine.js
     const seen = new Set(), tx = new Set();
     this.scene.traverse(o => {
       if (o.isLight || !o.material) return;
@@ -85,6 +86,7 @@ Object.assign(DTC, {
   // animate() 每格呼叫：流向箭頭依實際流速方向捲動
   tick() {
     const n = performance.now(), dt = Math.min(0.1, (n - (this._tk || n)) / 1000); this._tk = n;
+    this.refreshShadows();
     if (this.textures.wsFlow) this.textures.wsFlow.offset.y -= dt * 0.7;
   },
 });

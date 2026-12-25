@@ -1,390 +1,121 @@
 /**
- * HVAC & Semiconductor 3D Digital Twin - Centrifugal Pump Model Generator
- * Extracted & refined from: C:\Users\user\OneDrive\桌面\HVAC-Pro\public\chiller-plant\app.js
- *
- * Generates an ultra-detailed End-Suction Centrifugal Pump (CHWP / CWP):
- * - Continuous centerline at Y = 0.40 with zero air gaps
- * - Heavy structural skid base with I-beam rails & anchor bolts (Y = 0.00..0.16)
- * - Ribbed TEFC motor with solid mounting feet bolted to rails & flush fan shroud
- * - Continuous steel shaft, OSHA yellow coupling guard & bearing frame pedestal
- * - Volute casing with flush cover plates, face-aligned bolts & support foot
- * - Flush axial suction assembly with elastomeric flex joint & bolted ANSI flange (Z = 0.67)
- * - Flush vertical discharge assembly with flex joint, check/butterfly valve & ANSI flange (Y = 0.96)
- * - Dual analog dial pressure gauges mounted directly onto suction & discharge spools
- * - Exposes exact local connection coordinates via group.userData.ports
+ * 端吸式離心水泵（數位孿生用，CHWP / CWP）
+ * 馬達在 -Z、吸入口朝 +Z、吐出口朝上，軸心高 0.40
+ * 零件用 digital-twin/fab_detail.js 的 Kit 依材質合併，接管座標見 group.userData.ports
  */
-
-(function (root, factory) {
-    if (typeof define === 'function' && define.amd) {
-        define(['three'], factory);
-    } else if (typeof exports === 'object') {
-        module.exports = factory(require('three'));
-    } else {
-        root.createCentrifugalPump = factory(root.THREE);
-    }
-}(typeof self !== 'undefined' ? self : this, function (THREE) {
+(function () {
     'use strict';
-
-    if (!THREE) {
-        throw new Error('Three.js is required for createCentrifugalPump');
+    const THREE = window.THREE;
+    let MAT = null;
+    function mats(std) {
+        return MAT || (MAT = {
+            chw: std(0x1d5fd6, 0.4, 0.36), cw: std(0x0b7a55, 0.4, 0.36), cast: std(0x4b5866, 0.5, 0.42), frame: std(0x2c3848, 0.5, 0.48),
+            conc: std(0x828d99, 0.02, 0.9), brass: std(0xc9a24a, 0.85, 0.3)
+        });
     }
 
-    /**
-     * Helper to build an ANSI bolted flange with InstancedMesh bolts
-     */
-    let sharedUnitBoltGeo = null;
-    function createBoltFlange(radius, thickness, flangeMat, boltMat, axis = 'z') {
-        if (!sharedUnitBoltGeo) {
-            sharedUnitBoltGeo = new THREE.CylinderGeometry(0.008, 0.008, 1, 6);
+    // 壓力表錶面
+    function dial(ratio) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 128;
+        const g = c.getContext('2d'), at = v => Math.PI * (0.75 + v * 1.5);
+        g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128);
+        g.lineWidth = 9; g.strokeStyle = '#22c55e'; g.beginPath(); g.arc(64, 64, 50, at(0.2), at(0.8)); g.stroke();
+        g.strokeStyle = '#dc2626'; g.beginPath(); g.arc(64, 64, 50, at(0.85), at(1)); g.stroke();
+        g.strokeStyle = '#0f172a';
+        for (let i = 0; i <= 20; i++) {
+            const a = at(i / 20), r = i % 5 ? 47 : 40;
+            g.lineWidth = i % 5 ? 1.5 : 3; g.beginPath(); g.moveTo(64 + Math.cos(a) * 56, 64 + Math.sin(a) * 56); g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); g.stroke();
         }
-        const fg = new THREE.Group();
-        const disk = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, thickness, 16), flangeMat);
-        if (axis === 'z') disk.rotation.x = Math.PI / 2;
-        else if (axis === 'x') disk.rotation.z = Math.PI / 2;
-        fg.add(disk);
-
-        const bolts = 8;
-        const boltMesh = new THREE.InstancedMesh(sharedUnitBoltGeo, boltMat, bolts);
-        const dummy = new THREE.Object3D();
-        for (let i = 0; i < bolts; i++) {
-            const ang = (i / bolts) * Math.PI * 2;
-            const br = radius * 0.78;
-            dummy.scale.set(1, thickness + 0.014, 1);
-            if (axis === 'z') {
-                dummy.rotation.set(Math.PI / 2, 0, 0);
-                dummy.position.set(Math.cos(ang) * br, Math.sin(ang) * br, 0);
-            } else if (axis === 'x') {
-                dummy.rotation.set(0, 0, Math.PI / 2);
-                dummy.position.set(0, Math.cos(ang) * br, Math.sin(ang) * br);
-            } else {
-                dummy.rotation.set(0, 0, 0);
-                dummy.position.set(Math.cos(ang) * br, 0, Math.sin(ang) * br);
-            }
-            dummy.updateMatrix();
-            boltMesh.setMatrixAt(i, dummy.matrix);
-        }
-        boltMesh.instanceMatrix.needsUpdate = true;
-        fg.add(boltMesh);
-        return fg;
+        const a = at(ratio);
+        g.lineWidth = 4; g.beginPath(); g.moveTo(64 - Math.cos(a) * 10, 64 - Math.sin(a) * 10); g.lineTo(64 + Math.cos(a) * 44, 64 + Math.sin(a) * 44); g.stroke();
+        g.fillStyle = '#0f172a'; g.beginPath(); g.arc(64, 64, 6, 0, 7); g.fill();
+        g.font = '700 13px Arial'; g.textAlign = 'center'; g.fillText('bar', 64, 100);
+        const t = new THREE.CanvasTexture(c);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return new THREE.MeshBasicMaterial({ map: t });
     }
 
-    /**
-     * Helper to create dynamic canvas analog dial pressure gauges with continuous stem
-     */
-    function createPressureGauge(tapX, tapY, tapZ, offsetX, offsetY, rotY, valRatio, metalMat) {
-        const g = new THREE.Group();
-        g.position.set(tapX, tapY, tapZ);
-
-        // Continuous vertical + horizontal stem connecting tap point to dial body
-        const vLen = Math.max(0.04, offsetY);
-        const vStem = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, vLen, 8), metalMat);
-        vStem.position.set(0, vLen / 2, 0);
-        g.add(vStem);
-
-        if (Math.abs(offsetX) > 0.005) {
-            const hStem = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, Math.abs(offsetX), 8), metalMat);
-            hStem.rotation.z = Math.PI / 2;
-            hStem.position.set(offsetX / 2, vLen, 0);
-            g.add(hStem);
-        }
-
-        const dialHolder = new THREE.Group();
-        dialHolder.position.set(offsetX, vLen + 0.036, 0);
-        dialHolder.rotation.y = rotY;
-
-        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.036, 8), metalMat);
-        neck.position.set(0, -0.02, 0);
-        dialHolder.add(neck);
-
-        const gc = document.createElement('canvas');
-        gc.width = 64; gc.height = 64;
-        const gCtx = gc.getContext('2d');
-        gCtx.fillStyle = '#fff'; gCtx.fillRect(0, 0, 64, 64);
-        gCtx.strokeStyle = '#0f172a'; gCtx.lineWidth = 3;
-        gCtx.beginPath(); gCtx.arc(32, 32, 28, 0, Math.PI * 2); gCtx.stroke();
-
-        for (let a = 0; a < 8; a++) {
-            const angle = Math.PI * 0.75 + (a / 7) * Math.PI * 1.5;
-            gCtx.beginPath();
-            gCtx.moveTo(32 + Math.cos(angle) * 22, 32 + Math.sin(angle) * 22);
-            gCtx.lineTo(32 + Math.cos(angle) * 26, 32 + Math.sin(angle) * 26);
-            gCtx.stroke();
-        }
-
-        const needleAngle = Math.PI * 0.75 + valRatio * Math.PI * 1.5;
-        gCtx.strokeStyle = '#ef4444'; gCtx.lineWidth = 3;
-        gCtx.beginPath(); gCtx.moveTo(32, 32);
-        gCtx.lineTo(32 + Math.cos(needleAngle) * 20, 32 + Math.sin(needleAngle) * 20);
-        gCtx.stroke();
-
-        const gCase = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.038, 0.038, 0.024, 16),
-            new THREE.MeshStandardMaterial({ color: 0xcab08a, metalness: 0.65, roughness: 0.3 })
-        );
-        gCase.rotation.x = Math.PI / 2;
-        dialHolder.add(gCase);
-
-        const gFace = new THREE.Mesh(
-            new THREE.CircleGeometry(0.035, 16),
-            new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(gc) })
-        );
-        gFace.position.set(0, 0, 0.013);
-        dialHolder.add(gFace);
-
-        g.add(dialHolder);
-        return g;
-    }
-
-    /**
-     * Creates an ultra-detailed 3D Centrifugal Pump.
-     * @param {Object} options Configuration parameters
-     * @returns {THREE.Group} Pump group
-     */
     function createCentrifugalPump(options = {}) {
-        const {
-            x = 0,
-            y = 0,
-            z = 0,
-            rotY = 0,
-            name = 'CHWP-01',
-            type = 'chwp',
-            suctionPressureRatio = 0.35,
-            dischargePressureRatio = 0.72
-        } = options;
-
-        const isCHWP = type.toLowerCase().includes('chw');
+        const { x = 0, y = 0, z = 0, rotY = 0, name = 'CHWP-01', type = 'chwp', suctionPressureRatio = 0.35, dischargePressureRatio = 0.72 } = options;
+        const { Kit, std } = window.FabDetail, C = mats(std), paint = type.toLowerCase().includes('chw') ? C.chw : C.cw;
         const group = new THREE.Group();
         group.position.set(x, y, z);
         group.rotation.y = rotY;
-        group.userData = { type: 'Pump', name: name, pumpType: type };
+        group.userData = { type: 'Pump', name, pumpType: type };
+        const k = new Kit(group), H = 0.4;
 
-        const axisY = 0.40;
+        // 1. 混凝土慣性基座、彈簧避震器、槽鋼底架
+        k.cbox(C.conc, 0.76, 0.085, 1.72, 0, 0.0675, -0.09, 0.012).box(C.frame, 0.78, 0.03, 1.74, 0, 0.045, -0.09);
+        [-0.72, 0.54].forEach(sz => [-1, 1].forEach(s => {
+            const sx = s * 0.46;
+            k.box(C.frame, 0.12, 0.014, 0.16, sx, 0.007, sz).box(C.frame, 0.13, 0.014, 0.1, sx - s * 0.02, 0.128, sz).box(C.frame, 0.014, 0.09, 0.1, s * 0.392, 0.085, sz);
+            for (let i = 0; i < 6; i++) k.ring('yellow', 0.034, 0.007, sx, 0.024 + i * 0.018, sz);
+            k.cyl('bolt', 0.01, 0.01, 0.07, sx, 0.15, sz).cyl('bolt', 0.018, 0.018, 0.014, sx, 0.142, sz, 'y', 6);
+            [-0.06, 0.06].forEach(d => k.cyl('bolt', 0.009, 0.009, 0.02, sx, 0.02, sz + d, 'y', 6));
+        }));
+        [-0.22, 0.22].forEach(bx => k.box('grey', 0.012, 0.05, 1.5, bx, 0.135, -0.1).box('grey', 0.08, 0.01, 1.5, bx, 0.155, -0.1));
+        [-0.82, -0.2, 0.42, 0.62].forEach(bz => k.box('grey', 0.44, 0.04, 0.05, 0, 0.13, bz));
+        [-0.8, -0.15, 0.6].forEach(bz => [-0.29, 0.29].forEach(bx => k.box('grey', 0.07, 0.01, 0.06, bx, 0.115, bz).cyl('bolt', 0.012, 0.012, 0.035, bx + Math.sign(bx) * 0.008, 0.13, bz, 'y', 6)));
 
-        // Materials
-        const alumMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.22 });
-        const ironPump = new THREE.MeshStandardMaterial({ color: 0x374151, metalness: 0.78, roughness: 0.38 });
-        const baseMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.15, roughness: 0.88 });
-        const rubberMat = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.08, roughness: 0.92 });
-        const couplingMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.4, roughness: 0.3 });
-        const valveRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.5, roughness: 0.35 });
-        const motorBodyMat = new THREE.MeshStandardMaterial({
-            color: isCHWP ? 0x1d4ed8 : 0x065f46,
-            metalness: 0.6,
-            roughness: 0.35
+        // 2. 全閉外扇馬達：縱向鰭片、端蓋、風罩、接線盒
+        k.cyl(paint, 0.135, 0.135, 0.46, 0, H, -0.505, 'z', 36).fins(paint, 30, 0.135, 0.03, 0.42, 0, H, -0.505, 'z');
+        k.lathe(paint, [[0.14, 0], [0.168, 0.005], [0.168, 0.035], [0.13, 0.045], [0.075, 0.07], [0.05, 0.075], [0.028, 0.075]], 0, H, -0.295, 'z', 36);
+        k.boltRing(0.153, 8, 0.02, 0, H, -0.258, 'z', 0.008);
+        k.lathe('dark', [[0.17, 0], [0.17, 0.1], [0.155, 0.125], [0.13, 0.13], [0, 0.13]], 0, H, -0.725, '-z', 36);
+        [0.03, 0.055, 0.08, 0.105, 0.128].forEach(R => k.ring('grey', R, 0.0035, 0, H, -0.858, 'z'));
+        for (let i = 0; i < 4; i++) k.box('grey', 0.26, 0.006, 0.006, 0, H, -0.858, 0, 0, i * Math.PI / 4);
+        [-0.66, -0.36].forEach(fz => [-1, 1].forEach(s => {
+            k.strut(paint, [s * 0.09, 0.31, fz], [s * 0.15, 0.17, fz], 0.05, 0.08).box(paint, 0.11, 0.02, 0.1, s * 0.18, 0.172, fz).cyl('bolt', 0.012, 0.012, 0.03, s * 0.21, 0.19, fz, 'y', 6);
+        }));
+        k.cbox(paint, 0.17, 0.09, 0.18, 0, 0.6, -0.54, 0.012).box('grey', 0.18, 0.012, 0.19, 0, 0.65, -0.54);
+        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => k.cyl('bolt', 0.007, 0.007, 0.016, a * 0.075, 0.658, -0.54 + b * 0.08, 'y', 6));
+        k.cyl('steel', 0.02, 0.02, 0.03, 0.1, 0.595, -0.54, 'x').pipe('black', 0.013, [[0.1, 0.595, -0.54], [0.31, 0.595, -0.54], [0.31, 0.115, -0.54]], 0.07, 10);
+        k.ring('steel', 0.024, 0.007, 0, 0.6, -0.36, 'x').cyl('steel', 0.01, 0.01, 0.02, 0, 0.572, -0.36);
+        k.box('steel', 0.004, 0.06, 0.1, 0.168, H, -0.48).box('steel', 0.004, 0.06, 0.1, -0.168, H, -0.48);
+
+        // 3. 軸、聯軸器與網狀護罩
+        k.cyl('steel', 0.022, 0.022, 0.22, 0, H, -0.15, 'z').cyl('dark', 0.048, 0.048, 0.045, 0, H, -0.182, 'z', 24).cyl('dark', 0.048, 0.048, 0.045, 0, H, -0.126, 'z', 24).cyl('red', 0.044, 0.044, 0.012, 0, H, -0.154, 'z', 24);
+        [-0.222, -0.188, -0.154, -0.12, -0.086].forEach(gz => k.ring('yellow', 0.078, 0.0045, 0, H, gz, 'z'));
+        for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; k.cyl('yellow', 0.0035, 0.0035, 0.14, Math.cos(a) * 0.078, H + Math.sin(a) * 0.078, -0.154, 'z', 5); }
+        [-1, 1].forEach(s => k.box('yellow', 0.012, 0.18, 0.1, s * 0.07, 0.25, -0.154).box('yellow', 0.05, 0.01, 0.1, s * 0.09, 0.166, -0.154));
+
+        // 4. 軸承座：加強肋、油位鏡、加油蓋
+        k.lathe(C.cast, [[0.024, 0], [0.066, 0], [0.076, 0.012], [0.076, 0.15], [0.09, 0.18], [0.165, 0.225], [0.165, 0.255]], 0, H, -0.075, 'z', 36);
+        for (let i = 0; i < 6; i++) { const a = (i + 0.5) / 6 * Math.PI * 2; k.box(C.cast, 0.012, 0.05, 0.16, -Math.sin(a) * 0.095, H + Math.cos(a) * 0.095, 0.05, 0, 0, a); }
+        k.boltRing(0.054, 6, 0.014, 0, H, -0.077, 'z', 0.006).cyl('steel', 0.02, 0.02, 0.016, 0.078, H - 0.012, 0.0, 'x').cyl('amber', 0.014, 0.014, 0.01, 0.087, H - 0.012, 0.0, 'x').cyl(C.brass, 0.013, 0.013, 0.03, 0, H + 0.085, 0.0);
+        k.box(C.cast, 0.07, 0.17, 0.05, 0, 0.245, -0.03).box(C.cast, 0.2, 0.016, 0.08, 0, 0.168, -0.03);
+
+        // 5. 蝸殼：截面漸擴、前後蓋、支腳、排水塞；出口彎回中心線
+        k.scroll(C.cast, 0.09, 0.042, 0.07, 0, 5.9, 0, H, 0.27, 'z').cyl(C.cast, 0.15, 0.15, 0.13, 0, H, 0.27, 'z', 40);
+        k.cyl(C.cast, 0.175, 0.175, 0.022, 0, H, 0.192, 'z', 40).boltRing(0.16, 12, 0.03, 0, H, 0.186, 'z', 0.008);
+        k.cyl(C.cast, 0.155, 0.155, 0.022, 0, H, 0.342, 'z', 40).boltRing(0.138, 12, 0.03, 0, H, 0.35, 'z', 0.008);
+        k.lathe(C.cast, [[0.12, 0], [0.105, 0.02], [0.086, 0.06], [0.084, 0.17]], 0, H, 0.352, 'z', 32);
+        const neck = new THREE.CatmullRomCurve3([[0.16, 0.38], [0.16, 0.44], [0.115, 0.54], [0.03, 0.625], [0, 0.67], [0, 0.71]].map(p => new THREE.Vector3(p[0], p[1], 0.27)));
+        k.add(C.cast, new THREE.TubeGeometry(neck, 26, 0.071, 22, false), 0, 0, 0);
+        [-1, 1].forEach(s => k.strut(C.cast, [s * 0.09, 0.27, 0.27], [s * 0.15, 0.17, 0.27], 0.05, 0.1).box(C.cast, 0.11, 0.02, 0.13, s * 0.18, 0.172, 0.27).cyl('bolt', 0.012, 0.012, 0.03, s * 0.21, 0.19, 0.27, 'y', 6));
+        k.cyl(C.brass, 0.013, 0.013, 0.04, 0, 0.17, 0.3).cyl(C.brass, 0.011, 0.011, 0.03, -0.1, 0.59, 0.27);
+
+        // 6. 吸入 / 吐出漸擴短管與法蘭
+        k.flange('grey', 0.125, 0.022, 0, H, 0.519, 'z', 8, 0.01).flange('grey', 0.128, 0.022, 0, H, 0.542, 'z', 8, 0.01).lathe(C.cast, [[0.084, 0], [0.102, 0.08]], 0, H, 0.55, 'z', 32).flange('grey', 0.14, 0.036, 0, H, 0.652, 'z', 8, 0.012);
+        k.flange('grey', 0.115, 0.022, 0, 0.712, 0.27, 'y', 8, 0.01).flange('grey', 0.118, 0.022, 0, 0.735, 0.27, 'y', 8, 0.01).lathe(C.cast, [[0.073, 0], [0.073, 0.05], [0.098, 0.18]], 0, 0.745, 0.27, 'y', 32).flange('grey', 0.135, 0.036, 0, 0.942, 0.27, 'y', 8, 0.012);
+
+        // 7. 壓力表：考克閥、虹吸環、錶頭（朝走道側）
+        [[-0.1, H, 0.6, -1, suctionPressureRatio], [-0.085, 0.84, 0.27, -1, dischargePressureRatio]].forEach(([gx, gy, gz, s, ratio]) => {
+            k.cyl(C.brass, 0.008, 0.008, 0.08, gx + s * 0.03, gy, gz, 'x', 10).cyl(C.brass, 0.008, 0.008, 0.09, gx + s * 0.07, gy + 0.04, gz, 'y', 10).cyl(C.brass, 0.014, 0.014, 0.024, gx + s * 0.07, gy + 0.025, gz).box('red', 0.008, 0.008, 0.045, gx + s * 0.07, gy + 0.03, gz - 0.02);
+            k.cyl('steel', 0.048, 0.048, 0.026, gx + s * 0.07, gy + 0.125, gz, 'z', 28).ring('steel', 0.046, 0.005, gx + s * 0.07, gy + 0.125, gz - 0.014, 'z');
+            const face = new THREE.Mesh(new THREE.CircleGeometry(0.043, 28), dial(ratio));
+            face.position.set(gx + s * 0.07, gy + 0.125, gz - 0.0145);
+            face.rotation.y = Math.PI;
+            group.add(face);
         });
 
-        // 1. Skid Base & I-Beam Mounting Rails (Y = 0.00..0.16, Z = -0.78..+0.78)
-        const skid = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.11, 1.56), baseMat);
-        skid.position.set(0, 0.055, 0);
-        skid.castShadow = skid.receiveShadow = true;
-        group.add(skid);
+        // 8. 設備編號牌
+        [-1, 1].forEach(s => k.at(s * 0.393, 0.075, -0.1, s * Math.PI / 2).plate(name, 0.34, 0.06, 0, 0, 0));
+        k.at().done();
 
-        [-0.22, 0.22].forEach(bx => {
-            const web = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.035, 1.50), alumMat);
-            web.position.set(bx, 0.1275, 0);
-            group.add(web);
-
-            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.015, 1.50), alumMat);
-            rail.position.set(bx, 0.1525, 0);
-            group.add(rail);
-        });
-
-        [[-0.26, -0.64], [-0.26, 0.64], [0.26, -0.64], [0.26, 0.64]].forEach(([fx, fz]) => {
-            const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.04, 12), alumMat);
-            pad.position.set(fx, 0.13, fz);
-            group.add(pad);
-
-            const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.06, 8), alumMat);
-            bolt.position.set(fx, 0.16, fz);
-            group.add(bolt);
-        });
-
-        // 2. Electric Motor Barrel (Z = -0.75..-0.25) with solid mounting feet & flush shroud
-        const motorBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.50, 20), motorBodyMat);
-        motorBarrel.rotation.x = Math.PI / 2;
-        motorBarrel.position.set(0, axisY, -0.50);
-        motorBarrel.castShadow = true;
-        group.add(motorBarrel);
-
-        // Motor cooling fins (10 fins -> 1 InstancedMesh)
-        const finInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.16, 0.012, 18), motorBodyMat, 10);
-        const pDummy = new THREE.Object3D();
-        for (let r = 0; r < 10; r++) {
-            pDummy.position.set(0, axisY, -0.28 - r * 0.048);
-            pDummy.rotation.set(Math.PI / 2, 0, 0);
-            pDummy.updateMatrix();
-            finInst.setMatrixAt(r, pDummy.matrix);
-        }
-        finInst.instanceMatrix.needsUpdate = true;
-        group.add(finInst);
-
-        // Solid motor mounting feet bolted down to I-beam rails (Y = 0.16..0.32)
-        [-0.62, -0.38].forEach(fz => {
-            [-0.17, 0.17].forEach(fx => {
-                const footBlock = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.16, 0.09), motorBodyMat);
-                footBlock.position.set(fx, 0.24, fz);
-                group.add(footBlock);
-
-                const footPad = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.025, 0.11), alumMat);
-                footPad.position.set(fx, 0.172, fz);
-                group.add(footPad);
-            });
-        });
-
-        // Flush rear fan shroud (Z = -0.84..-0.72)
-        const fanShroudEnd = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.162, 0.162, 0.12, 20),
-            new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.5, roughness: 0.55 })
-        );
-        fanShroudEnd.rotation.x = Math.PI / 2;
-        fanShroudEnd.position.set(0, axisY, -0.78);
-        group.add(fanShroudEnd);
-
-        const shroudCap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.162, 0.03, 20), baseMat);
-        shroudCap.rotation.x = Math.PI / 2;
-        shroudCap.position.set(0, axisY, -0.855);
-        group.add(shroudCap);
-
-        // Terminal Junction Box on top of motor
-        const jBox = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.09, 0.16), alumMat);
-        jBox.position.set(0, axisY + 0.17, -0.50);
-        group.add(jBox);
-
-        const jBoxLid = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.018, 0.17), ironPump);
-        jBoxLid.position.set(0, axisY + 0.22, -0.50);
-        group.add(jBoxLid);
-
-        // VFD colored indicator band
-        const indicator = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.154, 0.154, 0.032, 20),
-            new THREE.MeshStandardMaterial({ color: isCHWP ? 0x3b82f6 : 0x22c55e, metalness: 0.3, roughness: 0.6 })
-        );
-        indicator.rotation.x = Math.PI / 2;
-        indicator.position.set(0, axisY, -0.45);
-        group.add(indicator);
-
-        // 3. Continuous Shaft, OSHA Yellow Coupling Guard & Bearing Frame (Z = -0.25..+0.15)
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.42, 12), alumMat);
-        shaft.rotation.x = Math.PI / 2;
-        shaft.position.set(0, axisY, -0.05);
-        group.add(shaft);
-
-        // OSHA safety yellow coupling guard (Z = -0.25..-0.09)
-        const couplingGuard = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.16, 16), couplingMat);
-        couplingGuard.rotation.x = Math.PI / 2;
-        couplingGuard.position.set(0, axisY, -0.17);
-        group.add(couplingGuard);
-
-        // Bearing frame housing (Z = -0.09..+0.15)
-        const bearingHsg = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.092, 0.24, 18), ironPump);
-        bearingHsg.rotation.x = Math.PI / 2;
-        bearingHsg.position.set(0, axisY, 0.03);
-        group.add(bearingHsg);
-
-        // Bearing pedestal bolted down to skid (Y = 0.16..0.34)
-        const bearingFoot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.14), ironPump);
-        bearingFoot.position.set(0, 0.25, 0.03);
-        const bearingFootPlate = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.025, 0.14), alumMat);
-        bearingFootPlate.position.set(0, 0.172, 0.03);
-        group.add(bearingFoot, bearingFootPlate);
-
-        // 4. Pump Volute Casing (Z = +0.15..+0.39, center Z = 0.27, radius 0.23)
-        const volute = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.22, 28), ironPump);
-        volute.rotation.x = Math.PI / 2;
-        volute.position.set(0, axisY, 0.27);
-        volute.castShadow = true;
-        group.add(volute);
-
-        const frontPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.23, 0.02, 28), ironPump);
-        frontPlate.rotation.x = Math.PI / 2;
-        frontPlate.position.set(0, axisY, 0.38);
-        group.add(frontPlate);
-
-        const backPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.23, 0.02, 28), ironPump);
-        backPlate.rotation.x = Math.PI / 2;
-        backPlate.position.set(0, axisY, 0.16);
-        group.add(backPlate);
-
-        // Volute support foot bolted down to rails (Y = 0.16..0.24)
-        const voluteFoot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.10, 0.18), ironPump);
-        voluteFoot.position.set(0, 0.21, 0.27);
-        const volutePlate = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.025, 0.18), alumMat);
-        volutePlate.position.set(0, 0.172, 0.27);
-        group.add(voluteFoot, volutePlate);
-
-        // 8 Impeller casing bolts flush on front cover plate (1 InstancedMesh)
-        const coverBolts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.011, 0.011, 0.024, 6), alumMat, 8);
-        for (let i = 0; i < 8; i++) {
-            const angle = (i / 8) * Math.PI * 2;
-            pDummy.position.set(Math.cos(angle) * 0.195, axisY + Math.sin(angle) * 0.195, 0.392);
-            pDummy.rotation.set(Math.PI / 2, 0, 0);
-            pDummy.updateMatrix();
-            coverBolts.setMatrixAt(i, pDummy.matrix);
-        }
-        coverBolts.instanceMatrix.needsUpdate = true;
-        group.add(coverBolts);
-
-        // 5. Continuous Axial Suction Assembly (Z = 0.39..0.67 along Y = 0.40)
-        const suctionNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.13, 16), ironPump);
-        suctionNeck.rotation.x = Math.PI / 2;
-        suctionNeck.position.set(0, axisY, 0.455);
-        group.add(suctionNeck);
-
-        const suctionMidFlange = createBoltFlange(0.125, 0.024, alumMat, ironPump, 'z');
-        suctionMidFlange.position.set(0, axisY, 0.53);
-        group.add(suctionMidFlange);
-
-        const suctionFlex = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.098, 0.09, 16), rubberMat);
-        suctionFlex.rotation.x = Math.PI / 2;
-        suctionFlex.position.set(0, axisY, 0.585);
-        group.add(suctionFlex);
-
-        const suctionEndFlange = createBoltFlange(0.135, 0.04, alumMat, ironPump, 'z');
-        suctionEndFlange.position.set(0, axisY, 0.65);
-        group.add(suctionEndFlange);
-
-        // 6. Continuous Vertical Discharge Assembly (Y = 0.56..0.96 along Z = 0.27)
-        const dischNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.14, 16), ironPump);
-        dischNeck.position.set(0, 0.63, 0.27);
-        group.add(dischNeck);
-
-        const dischMidFlange = createBoltFlange(0.115, 0.024, alumMat, ironPump, 'y');
-        dischMidFlange.position.set(0, 0.71, 0.27);
-        group.add(dischMidFlange);
-
-        const dischFlex = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.08, 16), rubberMat);
-        dischFlex.position.set(0, 0.76, 0.27);
-        group.add(dischFlex);
-
-        // Isolation / check valve body & bright red handwheel
-        const valveBody = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.12, 16), ironPump);
-        valveBody.position.set(0, 0.86, 0.27);
-        group.add(valveBody);
-
-        const valveStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.11, 8), alumMat);
-        valveStem.rotation.z = Math.PI / 2;
-        valveStem.position.set(0.11, 0.86, 0.27);
-        const handwheel = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.012, 8, 16), valveRedMat);
-        handwheel.rotation.y = Math.PI / 2;
-        handwheel.position.set(0.165, 0.86, 0.27);
-        group.add(valveStem, handwheel);
-
-        const dischEndFlange = createBoltFlange(0.13, 0.04, alumMat, ironPump, 'y');
-        dischEndFlange.position.set(0, 0.94, 0.27);
-        group.add(dischEndFlange);
-
-        // 7. Analog Dial Pressure Gauges mounted directly onto Suction & Discharge spools
-        group.add(createPressureGauge(-0.07, axisY + 0.03, 0.455, -0.06, 0.09, -Math.PI / 3, suctionPressureRatio, alumMat));
-        group.add(createPressureGauge(0.065, 0.63, 0.27, 0.06, 0.08, Math.PI / 2, dischargePressureRatio, alumMat));
-
-        // Expose exact local connection port coordinates (face centers of outer ANSI flanges)
-        group.userData.ports = {
-            suction:   new THREE.Vector3(0, axisY, 0.67),
-            discharge: new THREE.Vector3(0, 0.96, 0.27)
-        };
-
+        group.userData.ports = { suction: new THREE.Vector3(0, H, 0.67), discharge: new THREE.Vector3(0, 0.96, 0.27) };
         return group;
     }
-
-    return createCentrifugalPump;
-}));
+    window.createCentrifugalPump = createCentrifugalPump;
+})();

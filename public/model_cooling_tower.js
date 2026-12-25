@@ -1,463 +1,155 @@
 /**
- * HVAC & Semiconductor 3D Digital Twin - Cooling Tower Model Generator
- * Extracted & refined from: C:\Users\user\OneDrive\桌面\HVAC-Pro\public\chiller-plant\app.js
- *
- * Generates an ultra-detailed 900 RT Induced Draft Cooling Tower:
- * - Cleanly separated vertical zones with zero overlap:
- *   1. Rubber pads & cold water collection basin (Y = 0.00..0.55)
- *   2. 4-sided angled air intake louvers exposing internal PVC fill pack (Y = 0.55..1.40)
- *   3. Crisp upper FRP casing enclosure panels & vertical battens (Y = 1.42..2.48)
- *   4. Top maintenance fan deck with 4-sided safety handrails (Y = 2.48..3.45)
- *   5. Flared Venturi fan shroud, 6-blade orange aerofoil fan rotor & safety wire grille
- * - Exterior caged access ladder with horizontal wrap-around safety cage hoops
- * - Hot water inlet (37°C) & Cold water outlet (32°C) flanged nozzles facing -X (toward plant)
- * - Exposes exact local connection coordinates via group.userData.ports & userData.fanRotator
+ * 誘導抽風逆流式冷卻水塔（數位孿生用）
+ * 由下而上：避震墊與集水盤、進風百葉與散熱材、FRP 外牆、風機平台、文氏風筒
+ * 接管朝 -X；風扇轉子見 group.userData.fanRotator，接管座標見 group.userData.ports
  */
-
-(function (root, factory) {
-    if (typeof define === 'function' && define.amd) {
-        define(['three'], factory);
-    } else if (typeof exports === 'object') {
-        module.exports = factory(require('three'));
-    } else {
-        root.createCoolingTower = factory(root.THREE);
-    }
-}(typeof self !== 'undefined' ? self : this, function (THREE) {
+(function () {
     'use strict';
-
-    if (!THREE) {
-        throw new Error('Three.js is required for createCoolingTower');
+    const THREE = window.THREE;
+    let MAT = null;
+    function mats(std) {
+        return MAT || (MAT = {
+            basin: std(0x64748b, 0.2, 0.55), wall: std(0xe4eaf0, 0.08, 0.5), rib: std(0xcfd8e1, 0.08, 0.5), frame: std(0x475569, 0.6, 0.42), louver: std(0x718092, 0.25, 0.5),
+            fill: std(0x6d8ea6, 0.05, 0.8), core: std(0x24303d, 0.05, 0.95), deck: std(0x8a97a5, 0.5, 0.55), shroud: std(0xd5dde5, 0.1, 0.48, { side: THREE.DoubleSide }),
+            blade: std(0xea6a1a, 0.25, 0.4), motor: std(0x1d5fd6, 0.4, 0.36), gear: std(0x56636f, 0.5, 0.42), hot: std(0x22c55e, 0.6, 0.3), cold: std(0x15803d, 0.6, 0.3),
+            water: std(0x2ba6dc, 0.1, 0.12, { transparent: true, opacity: 0.8 })
+        });
     }
 
-    /**
-     * Helper to build an ANSI bolted flange facing along X axis.
-     */
-    let ctBoltGeo = null;
-    function createXFlange(radius, thickness, flangeMat, boltMat) {
-        if (!ctBoltGeo) ctBoltGeo = new THREE.CylinderGeometry(0.01, 0.01, 1, 6);
-        const fg = new THREE.Group();
-        const disk = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, thickness, 16), flangeMat);
-        disk.rotation.z = Math.PI / 2;
-        fg.add(disk);
-
-        const bolts = new THREE.InstancedMesh(ctBoltGeo, boltMat, 8);
-        const dummy = new THREE.Object3D();
-        for (let i = 0; i < 8; i++) {
-            const ang = (i / 8) * Math.PI * 2;
-            const br = radius * 0.78;
-            dummy.scale.set(1, thickness + 0.016, 1);
-            dummy.rotation.set(0, 0, Math.PI / 2);
-            dummy.position.set(0, Math.cos(ang) * br, Math.sin(ang) * br);
-            dummy.updateMatrix();
-            bolts.setMatrixAt(i, dummy.matrix);
-        }
-        bolts.instanceMatrix.needsUpdate = true;
-        fg.add(bolts);
-        return fg;
+    // 風扇葉片：沿 +z 展長，弦長與扭角漸變的翼形截面
+    function bladeGeo() {
+        const st = [[0.2, 0.13, 0.62], [0.36, 0.25, 0.52], [0.6, 0.28, 0.4], [0.9, 0.25, 0.3], [1.2, 0.2, 0.22]], K = 14, pos = [], idx = [];
+        st.forEach(([z, chord, tw], i) => {
+            for (let j = 0; j < K; j++) {
+                const a = j / K * Math.PI * 2, u = Math.cos(a) * chord / 2, v = Math.sin(a) * chord * 0.055 * (1 + 0.6 * Math.cos(a)) + chord * 0.05 * (1 - (2 * u / chord) ** 2);
+                pos.push(u * Math.cos(tw) - v * Math.sin(tw), u * Math.sin(tw) + v * Math.cos(tw), z);
+                if (i < st.length - 1) { const o = i * K + j, n = i * K + (j + 1) % K; idx.push(o, n, o + K, n, n + K, o + K); }
+            }
+        });
+        const e = (st.length - 1) * K;
+        for (let j = 1; j < K - 1; j++) idx.push(e, e + j, e + j + 1);
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+        g.setIndex(idx);
+        g.computeVertexNormals();
+        return g;
     }
 
-    /**
-     * Creates an ultra-detailed 3D Induced Draft Cooling Tower.
-     * @param {Object} options Configuration parameters
-     * @returns {THREE.Group} Cooling Tower group (exposes userData.fanRotator & userData.ports)
-     */
     function createCoolingTower(options = {}) {
-        const {
-            x = 0,
-            y = 0,
-            z = 0,
-            rotY = 0,
-            name = 'CT-01',
-            capacity = '900 RT',
-            ladderSide = 'right' // 'left' (-X) or 'right' (+X)
-        } = options;
-
+        const { x = 0, y = 0, z = 0, rotY = 0, name = 'CT-01', capacity = '900 RT' } = options;
+        const { Kit, std } = window.FabDetail, C = mats(std), Q = Math.PI / 2;
         const group = new THREE.Group();
         group.position.set(x, y, z);
         group.rotation.y = rotY;
         group.userData = { type: 'CoolingTower', name: `Cooling Tower ${name} (${capacity})` };
+        const k = new Kit(group);
 
-        // Materials
-        const casingMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.35, roughness: 0.55 });
-        const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.82, roughness: 0.35 });
-        const alumMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.22 });
-        const fanMat = new THREE.MeshStandardMaterial({ color: 0xea580c, metalness: 0.55, roughness: 0.3 });
-        const gridMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.4 });
-        const motorMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.7, roughness: 0.35 });
-        const fillMat = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.05, roughness: 0.95 });
-        const deckMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, metalness: 0.58, roughness: 0.52 });
-        const upperPanelMat = new THREE.MeshStandardMaterial({ color: 0xdbe3ec, metalness: 0.18, roughness: 0.45 });
-        const railYellowMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7, roughness: 0.3 });
-        const cwHotMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, metalness: 0.75, roughness: 0.28 });
-        const cwColdMat = new THREE.MeshStandardMaterial({ color: 0x15803d, metalness: 0.75, roughness: 0.28 });
-
-        // 1. Rubber Isolation Pads (Y = 0.00..0.06) & Cold Water Collection Basin (Y = 0.06..0.55)
-        [[-1.65, -1.65], [1.65, -1.65], [-1.65, 1.65], [1.65, 1.65]].forEach(([px, pz]) => {
-            const pad = new THREE.Mesh(
-                new THREE.BoxGeometry(0.22, 0.06, 0.22),
-                new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.15, roughness: 0.88 })
-            );
-            pad.position.set(px, 0.03, pz);
-            group.add(pad);
-        });
-
-        const basinBase = new THREE.Mesh(new THREE.BoxGeometry(3.72, 0.49, 3.72), casingMat);
-        basinBase.position.set(0, 0.305, 0);
-        basinBase.castShadow = basinBase.receiveShadow = true;
-        group.add(basinBase);
-
-        const basinWater = new THREE.Mesh(
-            new THREE.BoxGeometry(3.58, 0.03, 3.58),
-            new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.1, transparent: true, opacity: 0.82 })
-        );
-        basinWater.position.set(0, 0.54, 0);
-        group.add(basinWater);
-
-        // 4 Heavy Corner Steel Support Pillars (Y = 0.55..2.50)
-        [[-1.72, -1.72], [1.72, -1.72], [-1.72, 1.72], [1.72, 1.72]].forEach(([px, pz]) => {
-            const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.96, 0.11), frameMat);
-            pillar.position.set(px, 1.53, pz);
-            pillar.castShadow = true;
-            group.add(pillar);
-        });
-
-        // Horizontal Belt Frame dividing Louver Bay & Upper FRP Casing (Y = 1.41)
-        [
-            [3.52, 0.06, 0.08, 0, 1.41, 1.73],
-            [3.52, 0.06, 0.08, 0, 1.41, -1.73],
-            [0.08, 0.06, 3.52, 1.73, 1.41, 0],
-            [0.08, 0.06, 3.52, -1.73, 1.41, 0]
-        ].forEach(([w, h, d, px, py, pz]) => {
-            const belt = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), frameMat);
-            belt.position.set(px, py, pz);
-            group.add(belt);
-        });
-
-        // 2. Air Intake Louvers (20 blades -> 1 InstancedMesh)
-        const louverInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.32, 0.052, 0.11), frameMat, 20);
-        const ctDummy = new THREE.Object3D();
-        let lIdx = 0;
-        for (let i = 0; i < 5; i++) {
-            const ly = 0.64 + i * 0.17;
-            ctDummy.position.set(0, ly, 1.72); ctDummy.rotation.set(0.26, 0, 0); ctDummy.updateMatrix();
-            louverInst.setMatrixAt(lIdx++, ctDummy.matrix);
-
-            ctDummy.position.set(0, ly, -1.72); ctDummy.rotation.set(-0.26, 0, 0); ctDummy.updateMatrix();
-            louverInst.setMatrixAt(lIdx++, ctDummy.matrix);
-
-            ctDummy.position.set(1.72, ly, 0); ctDummy.rotation.set(0, Math.PI / 2, -0.26); ctDummy.updateMatrix();
-            louverInst.setMatrixAt(lIdx++, ctDummy.matrix);
-
-            ctDummy.position.set(-1.72, ly, 0); ctDummy.rotation.set(0, Math.PI / 2, 0.26); ctDummy.updateMatrix();
-            louverInst.setMatrixAt(lIdx++, ctDummy.matrix);
+        // 1. 鋼樑、避震墊、集水盤（盤面水位略低於盤緣）
+        [-1.55, 0, 1.55].forEach(bx => { k.box(C.frame, 0.02, 0.1, 3.8, bx, 0.09, 0).box(C.frame, 0.12, 0.016, 3.8, bx, 0.142, 0).box(C.frame, 0.12, 0.016, 3.8, bx, 0.04, 0); [-1.6, 0, 1.6].forEach(bz => k.box('black', 0.2, 0.032, 0.2, bx, 0.016, bz)); });
+        k.box(C.basin, 3.72, 0.34, 3.72, 0, 0.32, 0);
+        k.box(C.water, 3.56, 0.02, 3.56, 0, 0.51, 0);
+        // 四面共用：集水盤肋、百葉、散熱材、外牆浪板
+        for (let f = 0; f < 4; f++) {
+            k.at(0, 0, 0, f * Q);
+            k.box(C.basin, 3.72, 0.1, 0.06, 0, 0.53, 1.83).box(C.basin, 3.8, 0.03, 0.1, 0, 0.585, 1.85);
+            for (let i = 0; i < 9; i++) k.box(C.basin, 0.04, 0.38, 0.035, -1.68 + i * 0.42, 0.36, 1.87);
+            k.box(C.core, 3.3, 0.74, 0.02, 0, 1.0, 1.52);
+            for (let i = 0; i < 44; i++) k.box(C.fill, 0.026, 0.74, 0.05, -1.612 + i * 0.075, 1.0, 1.54, 0, 0, i % 2 ? 0.05 : -0.05);
+            for (let i = 0; i < 9; i++) k.box(C.louver, 3.34, 0.014, 0.15, 0, 0.67 + i * 0.086, 1.72, 0.62);
+            [-1.12, -0.56, 0, 0.56, 1.12].forEach(mx => k.box(C.frame, 0.035, 0.8, 0.17, mx, 1.0, 1.715));
+            k.box(C.frame, 3.5, 0.07, 0.1, 0, 1.42, 1.735);
+            k.box(C.wall, 3.4, 1.04, 0.05, 0, 1.965, 1.715);
+            for (let i = 0; i < 20; i++) k.box(C.rib, 0.075, 1.0, 0.022, -1.615 + i * 0.17, 1.965, 1.748);
+            k.box(C.wall, 3.3, 0.07, 0.05, 0, 1.49, 1.755).box(C.wall, 3.3, 0.07, 0.05, 0, 2.44, 1.755);
+            for (let i = 0; i < 14; i++) k.cyl('bolt', 0.011, 0.011, 0.014, -1.56 + i * 0.24, 1.49, 1.785, 'z', 6).cyl('bolt', 0.011, 0.011, 0.014, -1.56 + i * 0.24, 2.44, 1.785, 'z', 6);
+            k.box(C.frame, 0.14, 1.96, 0.14, 1.72, 1.53, 1.72);
+            // 平台踢腳板、欄杆（爬梯那面中間留開口）
+            k.box('yellow', 3.76, 0.1, 0.012, 0, 2.6, 1.88);
+            const gate = f === 1;
+            [2.98, 3.42].forEach(ry => gate
+                ? [-1, 1].forEach(s => k.cyl('yellow', 0.018, 0.018, 1.56, s * 1.08, ry, 1.86, 'x', 10))
+                : k.cyl('yellow', 0.018, 0.018, 3.72, 0, ry, 1.86, 'x', 10));
+            (gate ? [-1.86, -1.08, -0.3, 0.3, 1.08] : [-1.86, -0.93, 0, 0.93]).forEach(px => k.cyl('yellow', 0.02, 0.02, 0.9, px, 2.98, 1.86, 'y', 10).box('yellow', 0.09, 0.012, 0.07, px, 2.55, 1.86));
+            if (gate) k.tube('steel', 0.006, [-0.3, 3.3, 1.86], [0, 3.2, 1.86], [0.3, 3.3, 1.86]);
         }
-        louverInst.instanceMatrix.needsUpdate = true;
-        group.add(louverInst);
+        k.at();
 
-        // 3. Upper FRP Casing Panels (Y = 1.42..2.48, height 1.06, center 1.95)
-        const panelS = new THREE.Mesh(new THREE.BoxGeometry(3.40, 1.06, 0.06), upperPanelMat);
-        panelS.position.set(0, 1.95, 1.725); group.add(panelS);
+        // 2. 風機平台：圓孔對齊風筒，不留空隙
+        const sq = new THREE.Shape([[-1.92, -1.92], [1.92, -1.92], [1.92, 1.92], [-1.92, 1.92]].map(p => new THREE.Vector2(...p)));
+        sq.holes.push(new THREE.Path().absarc(0, 0, 1.4, 0, Math.PI * 2, true));
+        k.add(C.deck, new THREE.ExtrudeGeometry(sq, { depth: 0.05, bevelEnabled: false, curveSegments: 48 }), 0, 2.49, 0, -Q);
+        for (let i = 0; i < 4; i++) { k.at(0, 0, 0, i * Q); for (let j = 0; j < 3; j++) k.box(C.deck, 3.0, 0.016, 0.02, 0, 2.546, 1.58 + j * 0.11); }
+        k.at();
 
-        const panelN = new THREE.Mesh(new THREE.BoxGeometry(3.40, 1.06, 0.06), upperPanelMat);
-        panelN.position.set(0, 1.95, -1.725); group.add(panelN);
+        // 3. 文氏風筒：喇叭口、分片接合肋、加勁環、固定螺栓
+        k.lathe(C.shroud, [[1.45, 0], [1.38, 0.06], [1.31, 0.17], [1.28, 0.3], [1.28, 0.46], [1.31, 0.66], [1.37, 0.86]], 0, 2.54, 0, 'y', 64);
+        k.lathe(C.shroud, [[1.45, 0], [1.53, 0], [1.53, 0.025], [1.44, 0.025]], 0, 2.54, 0, 'y', 64).boltRing(1.49, 32, 0.05, 0, 2.565, 0, 'y', 0.012);
+        [[1.315, 2.72], [1.3, 3.0], [1.33, 3.22]].forEach(([R, ry]) => k.add(C.shroud, new THREE.TorusGeometry(R, 0.018, 8, 64), 0, ry, 0, Q));
+        k.add(C.shroud, new THREE.TorusGeometry(1.375, 0.03, 10, 64), 0, 3.4, 0, Q);
+        for (let i = 0; i < 8; i++) {
+            const s = k.at(0, 0, 0, i / 8 * Math.PI * 2 + 0.2);
+            [-0.018, 0.018].forEach(d => s.strut(C.shroud, [d, 2.74, 1.31], [d, 2.98, 1.3], 0.014, 0.07).strut(C.shroud, [d, 2.98, 1.3], [d, 3.38, 1.375], 0.014, 0.07));
+            [2.8, 2.95, 3.1, 3.25].forEach(by => s.cyl('bolt', 0.009, 0.009, 0.07, 0, by, by < 3 ? 1.33 : 1.3 + (by - 2.98) * 0.18 + 0.02, 'x', 6));
+        }
+        k.at();
 
-        const panelE = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.06, 3.40), upperPanelMat);
-        panelE.position.set(1.725, 1.95, 0); group.add(panelE);
+        // 4. 出風口護網
+        for (let i = 0; i < 12; i++) k.box('grey', 2.74, 0.008, 0.008, 0, 3.41, 0, 0, i / 12 * Math.PI);
+        [0.2, 0.42, 0.64, 0.86, 1.08, 1.28].forEach(R => k.add('grey', new THREE.TorusGeometry(R, 0.006, 6, 56), 0, 3.416, 0, Q));
 
-        const panelW = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.06, 3.40), upperPanelMat);
-        panelW.position.set(-1.725, 1.95, 0); group.add(panelW);
+        // 5. 擋水板、減速機、傳動軸、外置馬達（沿對角線）
+        for (let i = 0; i < 34; i++) k.box(C.fill, 3.3, 0.13, 0.012, 0, 2.2, -1.6 + i * 0.097, i % 2 ? 0.5 : -0.5);
+        k.box(C.core, 3.36, 0.01, 3.36, 0, 2.1, 0);
+        k.at(0, 0, 0, -Math.PI * 0.75);
+        [-0.17, 0.17].forEach(d => k.box(C.frame, 0.07, 0.1, 4.3, d, 2.41, 0));
+        k.cbox(C.gear, 0.42, 0.14, 0.5, 0, 2.53, 0, 0.02).cyl(C.gear, 0.16, 0.2, 0.17, 0, 2.68, 0, 'y', 28).cyl(C.gear, 0.1, 0.12, 0.16, 0, 2.66, 0.28, 'z', 24).cyl('steel', 0.045, 0.045, 0.16, 0, 2.82, 0).boltRing(0.18, 10, 0.03, 0, 2.61, 0, 'y', 0.012);
+        k.cyl('steel', 0.04, 0.04, 1.22, 0, 2.66, 0.97, 'z', 20);
+        [0.38, 1.6].forEach(sz => k.cyl('dark', 0.075, 0.075, 0.03, 0, 2.66, sz, 'z', 24).cyl('steel', 0.065, 0.065, 0.02, 0, 2.66, sz + 0.03, 'z', 24));
+        k.box(C.frame, 0.36, 0.03, 0.62, 0, 2.555, 1.93);
+        k.cyl(C.motor, 0.105, 0.105, 0.4, 0, 2.7, 1.92, 'z', 30).fins(C.motor, 24, 0.105, 0.024, 0.36, 0, 2.7, 1.92, 'z').lathe(C.motor, [[0.04, 0], [0.09, 0.03], [0.13, 0.05], [0.13, 0.08]], 0, 2.7, 1.66, 'z', 30);
+        k.lathe('dark', [[0.132, 0], [0.132, 0.09], [0.115, 0.11], [0, 0.11]], 0, 2.7, 2.1, 'z', 30).cbox(C.motor, 0.13, 0.07, 0.14, 0, 2.86, 1.92, 0.01);
+        [-1, 1].forEach(s => k.box(C.motor, 0.07, 0.06, 0.3, s * 0.11, 2.6, 1.92).cyl('bolt', 0.011, 0.011, 0.03, s * 0.13, 2.64, 1.8, 'y', 6));
+        k.at();
 
-        // Vertical FRP panel seam battens
-        [-0.85, 0, 0.85].forEach(bOff => {
-            const bS = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.06, 0.03), casingMat);
-            bS.position.set(bOff, 1.95, 1.755);
-            const bN = bS.clone(); bN.position.set(bOff, 1.95, -1.755);
-            const bE = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.06, 0.04), casingMat);
-            bE.position.set(1.755, 1.95, bOff);
-            const bW = bE.clone(); bW.position.set(-1.755, 1.95, bOff);
-            group.add(bS, bN, bE, bW);
-        });
-
-        // Top Fan Deck Perimeter Plates (Y = 2.48..2.54) with central fan aperture
-        const deckPlateN = new THREE.Mesh(new THREE.BoxGeometry(3.84, 0.06, 0.62), deckMat);
-        deckPlateN.position.set(0, 2.51, 1.61); group.add(deckPlateN);
-
-        const deckPlateS = new THREE.Mesh(new THREE.BoxGeometry(3.84, 0.06, 0.62), deckMat);
-        deckPlateS.position.set(0, 2.51, -1.61); group.add(deckPlateS);
-
-        const deckPlateE = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 2.60), deckMat);
-        deckPlateE.position.set(1.61, 2.51, 0); group.add(deckPlateE);
-
-        const deckPlateW = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 2.60), deckMat);
-        deckPlateW.position.set(-1.61, 2.51, 0); group.add(deckPlateW);
-
-        // Top Deck Perimeter Safety Handrail (Y = 2.54..3.45)
-        const railEdge = 1.86;
-        const postYs = [2.54, 3.00, 3.45];
-        const railPositions = [-1.86, 0, 1.86];
-        // Corner + Mid Posts
-        railPositions.forEach(rx => {
-            railPositions.forEach(rz => {
-                if (rx === 0 && rz === 0) return;
-                const post = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.92, 8), railYellowMat);
-                post.position.set(rx, 3.00, rz);
-                group.add(post);
-            });
-        });
-        // Top & Mid Horizontal Rails on all 4 sides
-        [3.00, 3.45].forEach(ry => {
-            [-railEdge, railEdge].forEach(rz => {
-                const hrX = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 3.74, 8), railYellowMat);
-                hrX.rotation.z = Math.PI / 2;
-                hrX.position.set(0, ry, rz);
-                group.add(hrX);
-            });
-            [-railEdge, railEdge].forEach(rx => {
-                const hrZ = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 3.74, 8), railYellowMat);
-                hrZ.rotation.x = Math.PI / 2;
-                hrZ.position.set(rx, ry, 0);
-                group.add(hrZ);
-            });
-        });
-
-        // 4. Exterior Access Ladder with Correctly Oriented Horizontal Safety Cage Hoops
-        const ladderX = ladderSide === 'left' ? -1.88 : 1.88;
-        const ladderSign = Math.sign(ladderX);
-        const ladderZ = 0;
-
+        // 6. 爬梯與護籠（+X 側）
         [-0.2, 0.2].forEach(lz => {
-            const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 3.10, 8), alumMat);
-            rail.position.set(ladderX, 1.60, ladderZ + lz);
-            rail.castShadow = true;
-            group.add(rail);
-
-            [0.5, 1.4, 2.3].forEach(by => {
-                const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.016, 0.026), frameMat);
-                bracket.position.set(ladderX - ladderSign * 0.08, by, ladderZ + lz);
-                group.add(bracket);
-            });
+            k.cyl('steel', 0.016, 0.016, 3.4, 1.96, 1.72, lz, 'y', 10);
+            [0.35, 1.42, 2.44].forEach(by => k.box(C.frame, 0.12, 0.02, 0.03, 1.9, by, lz));
         });
+        for (let i = 0; i < 13; i++) k.cyl('steel', 0.01, 0.01, 0.4, 1.96, 0.2 + i * 0.26, 0, 'z', 8);
+        for (let h = 0; h < 5; h++) k.add('steel', new THREE.TorusGeometry(0.32, 0.011, 6, 24, Math.PI), 1.96, 1.75 + h * 0.4, 0, Q, 0, Q * -1);
+        [-0.26, -0.14, 0, 0.14, 0.26].forEach(lz => k.cyl('steel', 0.008, 0.008, 1.6, 1.96 + Math.sqrt(0.1024 - lz * lz), 2.55, lz, 'y', 6));
 
-        const rungInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.009, 0.009, 0.4, 8), alumMat, 11);
-        for (let r = 0; r < 11; r++) {
-            ctDummy.position.set(ladderX, 0.25 + r * 0.26, ladderZ);
-            ctDummy.rotation.set(Math.PI / 2, 0, 0);
-            ctDummy.updateMatrix();
-            rungInst.setMatrixAt(r, ctDummy.matrix);
-        }
-        rungInst.instanceMatrix.needsUpdate = true;
-        group.add(rungInst);
+        // 7. 檢修門（+X 側）
+        k.at(1.76, 1.96, 1.05, Q);
+        k.box(C.frame, 0.66, 0.86, 0.02, 0, 0, 0.005).box(C.wall, 0.6, 0.8, 0.03, 0, 0, 0.018).box('steel', 0.03, 0.14, 0.035, -0.23, 0, 0.045);
+        [-0.28, 0.28].forEach(d => k.cyl('steel', 0.014, 0.014, 0.09, 0.31, d, 0.03, 'y', 10));
+        k.at();
 
-        // Horizontal safety cage hoops wrapping outward around ladder
-        for (let h = 0; h < 4; h++) {
-            const hoopGroup = new THREE.Group();
-            hoopGroup.position.set(ladderX, 1.75 + h * 0.42, ladderZ);
-            hoopGroup.rotation.y = ladderX < 0 ? -Math.PI / 2 : Math.PI / 2;
+        // 8. 熱水進口、冷水出口、補水管、溢流管
+        k.cyl(C.hot, 0.09, 0.09, 0.34, -1.88, 2.05, -0.55, 'x', 24).flange('dark', 0.19, 0.03, -1.76, 2.05, -0.55, 'x', 10).flange('dark', 0.145, 0.036, -2.05, 2.05, -0.55, 'x', 8);
+        k.cyl('steel', 0.012, 0.012, 0.1, -1.9, 2.18, -0.55).cyl('steel', 0.024, 0.024, 0.04, -1.9, 2.24, -0.55);
+        k.cyl(C.cold, 0.097, 0.097, 0.34, -1.88, 0.3, 0.55, 'x', 24).flange('dark', 0.2, 0.03, -1.88, 0.3, 0.55, 'x', 10).flange('dark', 0.15, 0.036, -2.05, 0.3, 0.55, 'x', 8);
+        k.pipe('steel', 0.028, [[-1.6, 0.68, 1.3], [-2.02, 0.68, 1.3], [-2.02, 0.06, 1.3]], 0.08, 12).cyl('blue', 0.045, 0.045, 0.08, -2.02, 0.4, 1.3, 'y', 16).box('blue', 0.1, 0.016, 0.02, -2.08, 0.4, 1.3);
+        k.pipe('grey', 0.04, [[-1.8, 0.42, 1.55], [-2.02, 0.42, 1.55], [-2.02, 0.06, 1.55]], 0.08, 12);
 
-            const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.011, 8, 24, Math.PI), alumMat);
-            hoop.rotation.x = Math.PI / 2;
-            hoop.castShadow = true;
-            hoopGroup.add(hoop);
-            group.add(hoopGroup);
-        }
+        // 9. 銘牌
+        k.plate(`${name}   ${capacity}`, 1.5, 0.26, 0, 1.965, 1.775);
+        k.done();
 
-        // Vertical cage tie bars connecting the hoops
-        [-0.22, 0, 0.22].forEach(lz => {
-            const lxOffset = Math.sqrt(0.32 * 0.32 - lz * lz);
-            const barX = ladderX + ladderSign * lxOffset;
-            const verticalBar = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 1.32, 6), alumMat);
-            verticalBar.position.set(barX, 2.38, ladderZ + lz);
-            verticalBar.castShadow = true;
-            group.add(verticalBar);
-        });
+        // 10. 風扇轉子
+        const rotor = new THREE.Group();
+        rotor.position.set(0, 2.96, 0);
+        const r = new Kit(rotor), blade = bladeGeo();
+        r.cyl(C.gear, 0.2, 0.2, 0.03, 0, 0.035, 0, 'y', 32).cyl(C.gear, 0.2, 0.2, 0.03, 0, -0.035, 0, 'y', 32).head(C.gear, 0.11, 0.02, 0.05, 0, 0.05, 0, 'y', 24).boltRing(0.15, 14, 0.12, 0, 0, 0, 'y', 0.011);
+        for (let i = 0; i < 7; i++) r.at(0, 0, 0, i / 7 * Math.PI * 2).cyl('steel', 0.032, 0.032, 0.16, 0, 0, 0.18, 'z', 14).add(C.blade, blade.clone(), 0, 0, 0);
+        r.at().done();
+        group.add(rotor);
+        group.userData.fanRotator = rotor;
 
-        // 5. Flared Venturi Hollow Fan Cowl / Shroud (Y = 2.54..3.40)
-        const fanShroud = new THREE.Mesh(
-            new THREE.CylinderGeometry(1.28, 1.44, 0.86, 32, 1, true),
-            new THREE.MeshStandardMaterial({ color: 0x4b5563, metalness: 0.55, roughness: 0.5, side: THREE.DoubleSide })
-        );
-        fanShroud.position.set(0, 2.97, 0);
-        fanShroud.castShadow = true;
-        group.add(fanShroud);
-
-        const shroudRim = new THREE.Mesh(
-            new THREE.TorusGeometry(1.29, 0.035, 10, 32),
-            new THREE.MeshStandardMaterial({ color: 0x374151, metalness: 0.55, roughness: 0.48 })
-        );
-        shroudRim.rotation.x = Math.PI / 2;
-        shroudRim.position.set(0, 3.40, 0);
-        group.add(shroudRim);
-
-        // 6. Fan Hub & 6 Aerofoil Blades (Animatable Rotator at Y = 2.90)
-        const fanRotator = new THREE.Group();
-        fanRotator.position.set(0, 2.90, 0);
-
-        const fanHub = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 16), frameMat);
-        fanRotator.add(fanHub);
-
-        for (let b = 0; b < 6; b++) {
-            const bladeGroup = new THREE.Group();
-            bladeGroup.rotation.y = (b / 6) * Math.PI * 2;
-
-            const bladeSegment = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.018, 1.06), fanMat);
-            bladeSegment.position.set(0, 0, 0.54);
-            bladeSegment.rotation.z = 0.24;
-            bladeSegment.castShadow = true;
-            bladeGroup.add(bladeSegment);
-
-            const tipCap = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.24, 6), alumMat);
-            tipCap.rotation.z = Math.PI / 2;
-            tipCap.position.set(0, 0, 1.07);
-            bladeGroup.add(tipCap);
-
-            fanRotator.add(bladeGroup);
-        }
-        group.add(fanRotator);
-        group.userData.fanRotator = fanRotator;
-
-        // 7. Top Safety Wire Mesh Grille (12 spokes -> 1 InstancedMesh)
-        const grilleGroup = new THREE.Group();
-        grilleGroup.position.set(0, 3.38, 0);
-
-        const spokeInst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.56, 0.008, 0.008), gridMat, 12);
-        for (let s = 0; s < 12; s++) {
-            ctDummy.position.set(0, 0, 0);
-            ctDummy.rotation.set(0, (s / 12) * Math.PI, 0);
-            ctDummy.updateMatrix();
-            spokeInst.setMatrixAt(s, ctDummy.matrix);
-        }
-        spokeInst.instanceMatrix.needsUpdate = true;
-        grilleGroup.add(spokeInst);
-
-        [0.4, 0.8, 1.15, 1.27].forEach(r => {
-            const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.008, 6, 32), gridMat);
-            ring.rotation.x = Math.PI / 2;
-            grilleGroup.add(ring);
-        });
-        group.add(grilleGroup);
-
-        // 8. Pipe Nozzle Connections facing -X (toward plant & CWP pumps)
-        // Hot Water Inlet (37°C, upper spray header) at (-2.05, 2.05, -0.55)
-        const hotPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.34, 14), cwHotMat);
-        hotPipe.rotation.z = Math.PI / 2;
-        hotPipe.position.set(-1.88, 2.05, -0.55);
-        group.add(hotPipe);
-
-        const hotFlange = createXFlange(0.145, 0.036, alumMat, frameMat);
-        hotFlange.position.set(-2.05, 2.05, -0.55);
-        group.add(hotFlange);
-
-        // Top vent valve on Hot Water Inlet
-        const ventStemH = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.14, 8), alumMat);
-        ventStemH.position.set(-1.90, 2.19, -0.55);
-        const ventRingH = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.011, 8, 14), alumMat);
-        ventRingH.rotation.x = Math.PI / 2;
-        ventRingH.position.set(-1.90, 2.26, -0.55);
-        group.add(ventStemH, ventRingH);
-
-        // Cold Water Outlet (32°C, basin sump) at (-2.05, 0.30, 0.55)
-        const coldPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.34, 14), cwColdMat);
-        coldPipe.rotation.z = Math.PI / 2;
-        coldPipe.position.set(-1.88, 0.30, 0.55);
-        group.add(coldPipe);
-
-        const coldFlange = createXFlange(0.15, 0.036, alumMat, frameMat);
-        coldFlange.position.set(-2.05, 0.30, 0.55);
-        group.add(coldFlange);
-
-        // 9. Internal PVC Fill Pack (Y = 0.60..1.38) & Water Spray Header
-        const fillPack = new THREE.Mesh(new THREE.BoxGeometry(3.34, 0.72, 3.34), fillMat);
-        fillPack.position.set(0, 0.98, 0);
-        group.add(fillPack);
-
-        const waterHeader = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.056, 0.056, 3.2, 12),
-            new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.3, roughness: 0.5 })
-        );
-        waterHeader.rotation.x = Math.PI / 2;
-        waterHeader.position.set(0, 1.54, 0);
-        group.add(waterHeader);
-
-        const sprayMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.2, roughness: 0.5 });
-        const branchGeo = new THREE.CylinderGeometry(0.028, 0.028, 3.1, 8);
-        const nozzleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.012, 0.016, 0.038, 8), alumMat, 20);
-        let ni = 0;
-        [-0.8, -0.3, 0.3, 0.8].forEach(pz => {
-            const branch = new THREE.Mesh(branchGeo, sprayMat);
-            branch.rotation.z = Math.PI / 2;
-            branch.position.set(0, 1.54, pz);
-            group.add(branch);
-
-            [-1.0, -0.5, 0, 0.5, 1.0].forEach(bx => {
-                ctDummy.position.set(bx, 1.50, pz);
-                ctDummy.rotation.set(0, 0, 0);
-                ctDummy.updateMatrix();
-                nozzleInst.setMatrixAt(ni++, ctDummy.matrix);
-            });
-        });
-        nozzleInst.instanceMatrix.needsUpdate = true;
-        group.add(nozzleInst);
-
-        // Motor Support Beams (Y = 2.15)
-        const beamH = new THREE.Mesh(new THREE.BoxGeometry(3.38, 0.09, 0.09), frameMat);
-        beamH.position.set(0, 2.15, 0);
-        group.add(beamH);
-
-        const beamV = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 3.38), frameMat);
-        beamV.position.set(0, 2.15, 0);
-        group.add(beamV);
-
-        // Fan Motor
-        const motorGroup = new THREE.Group();
-        motorGroup.position.set(0, 2.32, 0);
-
-        const motorBody = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.28, 12), motorMat);
-        motorBody.castShadow = true;
-        motorGroup.add(motorBody);
-
-        const motorJBox = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), frameMat);
-        motorJBox.position.set(0.13, 0.04, 0.06);
-        motorGroup.add(motorJBox);
-
-        for (let f = 0; f < 6; f++) {
-            const fin = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.28, 0.034), motorMat);
-            fin.rotation.y = (f / 6) * Math.PI;
-            motorGroup.add(fin);
-        }
-        group.add(motorGroup);
-
-        const driveShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.56, 8), alumMat);
-        driveShaft.position.set(0, 2.68, 0);
-        group.add(driveShaft);
-
-        // 10. Cooling Tower Nameplate Canvas (facing +Z front)
-        const infoCanvas = document.createElement('canvas');
-        infoCanvas.width = 512; infoCanvas.height = 64;
-        const infoCtx = infoCanvas.getContext('2d');
-        infoCtx.fillStyle = '#0f172a'; infoCtx.fillRect(0, 0, 512, 64);
-        infoCtx.strokeStyle = '#64748b'; infoCtx.lineWidth = 3;
-        infoCtx.strokeRect(2, 2, 508, 60);
-        infoCtx.fillStyle = '#e2e8f0'; infoCtx.font = 'bold 20px "Segoe UI", sans-serif';
-        infoCtx.textAlign = 'center';
-        infoCtx.fillText('INDUCED DRAFT COOLING TOWER', 256, 28);
-        infoCtx.fillStyle = '#94a3b8'; infoCtx.font = '14px monospace';
-        infoCtx.fillText(`${name}  |  ${capacity}  |  FRP Construction`, 256, 52);
-
-        const infoMesh = new THREE.Mesh(
-            new THREE.PlaneGeometry(1.85, 0.25),
-            new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(infoCanvas) })
-        );
-        infoMesh.position.set(0, 1.95, 1.762);
-        group.add(infoMesh);
-
-        // Expose exact local connection coordinates facing -X
-        group.userData.ports = {
-            hotInlet:   new THREE.Vector3(-2.05, 2.05, -0.55),
-            coldOutlet: new THREE.Vector3(-2.05, 0.30, 0.55)
-        };
-
+        group.userData.ports = { hotInlet: new THREE.Vector3(-2.05, 2.05, -0.55), coldOutlet: new THREE.Vector3(-2.05, 0.3, 0.55) };
         return group;
     }
-
-    return createCoolingTower;
-}));
+    window.createCoolingTower = createCoolingTower;
+})();

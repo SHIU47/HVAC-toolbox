@@ -3,47 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>HVAC & Semiconductor Digital Twin 3D Workbench | Cinematic Director 2.0</title>
+    <title>HVAC 數位孿生｜晶圓廠 × AI 資料中心 × 冰水主機房</title>
     
     <script>
         window.__isNarrativeEmbed = /[?&]embed=(narrative|1|true)\b/.test(location.search);
         if (!window.__isNarrativeEmbed) {
-            const addCss = (href) => {
+            ['https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap',
+             './digital-twin/experience.css?v=1'].forEach(href => {
                 const l = document.createElement('link');
                 l.rel = 'stylesheet';
                 l.href = href;
                 document.head.appendChild(l);
-            };
-            addCss('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
-            addCss('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css');
-
-            window.tailwind = {
-                config: {
-                    darkMode: 'class',
-                    theme: {
-                        extend: {
-                            fontFamily: {
-                                sans: ['"Plus Jakarta Sans"', '"Noto Sans TC"', 'sans-serif'],
-                                mono: ['"JetBrains Mono"', 'monospace'],
-                            },
-                            colors: {
-                                ind: {
-                                    blue: '#0284c7',
-                                    chw: '#1d4ed8',
-                                    cw: '#15803d',
-                                    tcs: '#0284c7',
-                                    tcsHot: '#ea580c',
-                                    steel: '#64748b',
-                                    base: '#f1f5f9'
-                                }
-                            }
-                        }
-                    }
-                }
-            };
-            const tw = document.createElement('script');
-            tw.src = 'https://cdn.tailwindcss.com';
-            document.head.appendChild(tw);
+            });
         }
     </script>
     <style>
@@ -119,65 +90,6 @@
             z-index: 2;
         }
 
-        /* 玻璃態高對比控制卡片 */
-        .glass-panel-light {
-            background: var(--panel-bg);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            border: 1px solid var(--panel-border);
-            box-shadow: 0 20px 40px -15px rgba(15, 23, 42, 0.09), 0 0 0 1px rgba(255, 255, 255, 0.95) inset;
-        }
-
-        /* 現代極簡工程 HUD 卡片 (不遮擋設備主體，置於左下方) */
-        .hud-card {
-            pointer-events: none;
-            opacity: 0;
-            transform: translateY(12px) scale(0.98);
-            transition: opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-            position: absolute;
-            left: 24px;
-            bottom: 24px;
-            max-width: 380px;
-            width: calc(100% - 48px);
-        }
-        .hud-card.active {
-            opacity: 1;
-            transform: translateY(0) scale(1);
-            pointer-events: auto;
-        }
-
-        /* 工規手動 Range 滑桿 */
-        input[type="range"] {
-            -webkit-appearance: none;
-            height: 6px;
-            background: #e2e8f0;
-            border-radius: 99px;
-            outline: none;
-        }
-        input[type="range"]::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            width: 16px;
-            height: 16px;
-            border-radius: 50%;
-            background: #0284c7;
-            cursor: pointer;
-            box-shadow: 0 2px 8px rgba(2, 132, 199, 0.45);
-            border: 2px solid #ffffff;
-            transition: transform 0.15s ease;
-        }
-        input[type="range"]::-webkit-slider-thumb:hover {
-            transform: scale(1.25);
-        }
-
-        /* 故事軸熱量流動動畫徽章 */
-        @keyframes pulse-heat {
-            0%, 100% { transform: scale(1); opacity: 0.9; }
-            50% { transform: scale(1.08); opacity: 1; filter: drop-shadow(0 0 8px rgba(234, 88, 12, 0.5)); }
-        }
-        .animate-heat-pulse {
-            animation: pulse-heat 2s ease-in-out infinite;
-        }
-
         /* 敘事嵌入模式 (當作為 Index 頁面的 3D 引擎時隱藏重複 UI) */
         body.is-narrative-embed #scroll-track {
             height: 100vh !important;
@@ -185,8 +97,7 @@
         body.is-narrative-embed {
             overflow: hidden !important;
         }
-        body.is-narrative-embed footer,
-        body.is-narrative-embed main {
+        body.is-narrative-embed #xp {
             display: none !important;
         }
     </style>
@@ -201,257 +112,8 @@
             <div class="engineering-grid-overlay"></div>
             <div class="bright-vignette"></div>
 
-            <!-- 底部左側精簡工程 HUD：對應 10 大工業紀錄片分鏡，不遮蔽設備本體 -->
-
-            <!-- 底部左側精簡工程 HUD：對應 10 大工業紀錄片分鏡，不遮蔽設備本體 -->
-            <main class="relative flex-1 w-full pointer-events-none z-20">
-                
-                <!-- SHOT 01: CAMPUS ESTABLISHING (0 - 6%) -->
-                <div id="hud-shot-1" class="hud-card active">
-                    <div class="glass-panel-light rounded-xl p-3 border-l-4 border-l-blue-600 shadow-lg">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-[10px] font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                                01 // CAMPUS GRAND ESTABLISHING
-                            </span>
-                            <span class="text-[10px] font-mono font-bold text-blue-600">PUE = 1.07 · ISO 6</span>
-                        </div>
-                        <p class="text-[11px] text-slate-600 leading-snug font-medium">
-                            全廠高空宏觀全景開場，完美等距俯瞰晶圓廠、算力中心、機房與冷卻水塔。
-                        </p>
-                    </div>
-                </div>
-
-                <!-- SHOT 02: FAB PROCESS QUAD-STATION ORBIT (6 - 24%) -->
-                <div id="hud-shot-2" class="hud-card">
-                    <div class="glass-panel-light rounded-xl p-3 border-l-4 border-l-cyan-600 shadow-lg">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-[10px] font-mono font-bold text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-200">
-                                02 // FAB PROCESS QUAD-STATION ORBIT
-                            </span>
-                            <span class="text-[10px] font-mono font-bold text-cyan-600">SEMI E47.1 · 22.0°C</span>
-                        </div>
-                        <p class="text-[11px] text-slate-600 leading-snug font-medium">
-                            連續 288 度環繞無塵室四大核心機台：微影曝光、電漿蝕刻、立式爐管與晶圓倉儲。
-                        </p>
-                    </div>
-                </div>
-
-                <!-- SHOT 03: UTILITY SPINE TRANSITION (22 - 33%) -->
-                <div id="hud-shot-3" class="hud-card">
-                    <div class="glass-panel-light rounded-xl p-3 border-l-4 border-l-sky-600 shadow-lg">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-[10px] font-mono font-bold text-sky-700 bg-sky-50 px-2 py-0.5 rounded border border-sky-200">
-                                03 // UTILITY SPINE TRANSITION
-                            </span>
-                            <span class="text-[10px] font-mono font-bold text-sky-600">Level 3 Trestle · 7°C / 12°C</span>
-                        </div>
-                        <p class="text-[11px] text-slate-600 leading-snug font-medium">
-                            鏡頭飛越潔淨氣閘出廠，沿架空公用管廊巡弋前往 AIDC。
-                        </p>
-                    </div>
-                </div>
-
-                <!-- SHOT 04: AIDC HIGH-ANGLE PANORAMA (33 - 45%) -->
-                <div id="hud-shot-4" class="hud-card">
-                    <div class="glass-panel-light rounded-xl p-3 border-l-4 border-l-indigo-600 shadow-lg">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-[10px] font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
-                                04 // AIDC HIGH-ANGLE PANORAMA
-                            </span>
-                            <span class="text-[10px] font-mono font-bold text-indigo-600">Tier IV Clean Aisle</span>
-                        </div>
-                        <p class="text-[11px] text-slate-600 leading-snug font-medium">
-                            高空俯瞰 AIDC 機房全貌，縱覽雙列高密機櫃與冷通道圍封。
-                        </p>
-                    </div>
-                </div>
-
-                <!-- SHOT 05: AIDC GB200 SPATIAL ORBIT (45 - 58%) -->
-                <div id="hud-shot-5" class="hud-card">
-                    <div class="glass-panel-light rounded-xl p-3 border-l-4 border-l-amber-500 shadow-lg">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-[10px] font-mono font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                                05 // AIDC GB200 SPATIAL ORBIT
-                            </span>
-                            <span id="ui-density" class="text-[10px] font-mono font-bold text-amber-600">132.0 kW / Rack</span>
-                        </div>
-                        <p class="text-[11px] text-slate-600 leading-snug font-medium">
-                            中景高空環繞機櫃群，冷板吸收算力熱量經頂部分流管排出。
-                        </p>
-                    </div>
-                </div>
-
-                <!-- SHOT 06: CDU 1.3MW OVERHEAD ANGLE (58 - 68%) -->
-                <div id="hud-shot-6" class="hud-card">
-                    <div class="glass-panel-light rounded-xl p-3 border-l-4 border-l-orange-600 shadow-lg">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-[10px] font-mono font-bold text-orange-700 bg-orange-50 px-2 py-0.5 rounded border border-orange-200">
-                                06 // CDU 1.3MW OVERHEAD ANGLE
-                            </span>
-                            <span class="text-[10px] font-mono font-bold text-orange-600">1.3 MW In-Row PHE</span>
-                        </div>
-                        <p class="text-[11px] text-slate-600 leading-snug font-medium">
-                            中景俯視 CDU 液冷換熱單元，二次側熱量導入一次側冰水。
-                        </p>
-                    </div>
-                </div>
-
-                <!-- SHOT 07: HYDRONIC OVERHEAD FLYTHROUGH (68 - 78%) -->
-                <div id="hud-shot-7" class="hud-card">
-                    <div class="glass-panel-light rounded-xl p-3 border-l-4 border-l-teal-600 shadow-lg">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-[10px] font-mono font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
-                                07 // HYDRONIC OVERHEAD FLYTHROUGH
-                            </span>
-                            <span class="text-[10px] font-mono font-bold text-teal-600">Dual Orthogonal Loop</span>
-                        </div>
-                        <p class="text-[11px] text-slate-600 leading-snug font-medium">
-                            沿正交公用管廊高空飛越，正交冰水管筆直奔向中央能源站。
-                        </p>
-                    </div>
-                </div>
-
-                <!-- SHOT 08: CHILLER PLANT EQUIPMENT LOCK (77 - 89%) -->
-                <div id="hud-shot-8" class="hud-card">
-                    <div class="glass-panel-light rounded-xl p-3 border-l-4 border-l-blue-700 shadow-lg">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-[10px] font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                                08 // CHILLER PLANT EQUIPMENT LOCK
-                            </span>
-                            <span id="ui-cop" class="text-[10px] font-mono font-bold text-blue-600">COP 6.10 · 1200 RT</span>
-                        </div>
-                        <p class="text-[11px] text-slate-600 leading-snug font-medium">
-                            鏡頭鎖定 1200 RT 離心冰機與冰水泵 / 冷卻水泵 (各 1 用 1 備)，泵在冰機上游推水入蒸發器/冷凝器。
-                        </p>
-                    </div>
-                </div>
-
-                <!-- SHOT 09: COOLING TOWER HEAT SINK (88 - 94%) -->
-                <div id="hud-shot-9" class="hud-card">
-                    <div class="glass-panel-light rounded-xl p-3 border-l-4 border-l-indigo-800 shadow-lg">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-[10px] font-mono font-bold text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
-                                09 // COOLING TOWER HEAT SINK
-                            </span>
-                            <span class="text-[10px] font-mono font-bold text-indigo-700">2 × 800 RT · 37°C / 32°C</span>
-                        </div>
-                        <p class="text-[11px] text-slate-600 leading-snug font-medium">
-                            中景俯視散熱庭院，2 座並聯冷卻水塔 (均壓管連通) 經蒸發潛熱排出約 4.9 MW 冰機排熱。
-                        </p>
-                    </div>
-                </div>
-
-                <!-- SHOT 10: GRAND CLOSED-LOOP OVERVIEW (94 - 100%) -->
-                <div id="hud-shot-10" class="hud-card">
-                    <div class="glass-panel-light rounded-xl p-3 border-l-4 border-l-emerald-600 shadow-lg">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                10 // GRAND CLOSED-LOOP OVERVIEW
-                            </span>
-                            <span id="ui-pue" class="text-[10px] font-mono font-bold text-emerald-600">PUE = 1.07</span>
-                        </div>
-                        <p class="text-[11px] text-slate-600 leading-snug font-medium">
-                            全廠高空宏觀全景，串聯晶圓廠、算力中心、機房與水塔。
-                        </p>
-                    </div>
-                </div>
-
-            </main>
-
-            <!-- 底部時間軸控制器與狀態 Bar -->
-            <footer class="relative z-30 px-6 py-3 flex flex-col gap-2 border-t border-slate-200/80 bg-white/88 backdrop-blur-xl shadow-xs">
-                <div class="flex items-center gap-4">
-                    <span class="font-mono text-xs font-bold text-blue-700 min-w-[150px]" id="scrub-label">PROGRESS: 0.0%</span>
-                    <input type="range" id="timeline-slider" min="0" max="100" value="0" step="0.05" class="w-full cursor-pointer" oninput="onSliderScrub(this.value)">
-                    <button onclick="togglePlayPause()" class="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-mono font-bold text-white flex items-center gap-2 transition-all shadow-xs min-w-[125px] justify-center" id="play-btn">
-                        <i class="fa-solid fa-play text-blue-400"></i> <span>AUTO PLAY</span>
-                    </button>
-                </div>
-                <div class="flex items-center justify-between text-[11px] font-mono text-slate-500">
-                    <div class="flex items-center gap-4">
-                        <span class="text-slate-800 font-bold" id="director-shot-name">CURRENT SHOT: 01 // FAB ESTABLISHING WIDE</span>
-                        <span id="cam-coord" class="text-slate-500">POS [0.0, 6.2, 16.0]</span>
-                    </div>
-                    <div class="flex items-center gap-3">
-                        <span class="text-slate-500 hidden md:inline">SCROLL / DRAG TIMELINE TO DIRECT STORY</span>
-                        <button id="toggle-cam-mode-btn" onclick="toggleCameraControlMode()" class="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-slate-700 text-xs font-mono font-bold hover:bg-slate-200 transition-all flex items-center gap-2 shadow-xs">
-                            <i class="fa-solid fa-film text-blue-600"></i>
-                            <span id="cam-mode-label">CINEMATIC DIRECTOR</span>
-                        </button>
-                        <button onclick="toggleDevPanel()" class="w-7 h-7 rounded-lg bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200 flex items-center justify-center transition-all shadow-xs" title="開啟工程控制台">
-                            <i class="fa-solid fa-sliders text-xs"></i>
-                        </button>
-                    </div>
-                </div>
-            </footer>
-        </div>
-    </div>
-
-    <!-- 開發者調試與圖層控制抽屜 -->
-    <div id="dev-drawer" class="glass-panel-light fixed top-16 right-6 z-50 w-80 rounded-2xl p-5 text-xs font-mono transition-transform duration-300 translate-x-[115%] shadow-2xl">
-        <div class="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
-            <div class="font-bold text-blue-700 flex items-center gap-2">
-                <i class="fa-solid fa-sliders"></i>
-                <span>DIRECTOR & LAB CONTROLS</span>
-            </div>
-            <button onclick="toggleDevPanel()" class="text-slate-400 hover:text-slate-700"><i class="fa-solid fa-xmark text-sm"></i></button>
-        </div>
-
-        <div class="flex flex-col gap-4">
-            <!-- 攝影機自動巡航速度倍率 -->
-            <div>
-                <div class="flex justify-between text-slate-600 mb-1 font-semibold">
-                    <span>Playback Speed (30s Base):</span>
-                    <span id="val-playspeed" class="text-blue-600 font-bold">1.0x (30.0s)</span>
-                </div>
-                <input type="range" min="0.5" max="3.0" value="1.0" step="0.1" class="w-full" oninput="updateParam('playSpeed', this.value)">
-            </div>
-
-            <!-- 氣流速度倍率 -->
-            <div>
-                <div class="flex justify-between text-slate-600 mb-1 font-semibold">
-                    <span>Cleanroom Airflow Speed:</span>
-                    <span id="val-airspeed" class="text-blue-600 font-bold">1.0x</span>
-                </div>
-                <input type="range" min="0.2" max="3.0" value="1.0" step="0.1" class="w-full" oninput="updateParam('airSpeed', this.value)">
-            </div>
-
-            <!-- GPU 熱通量強度 -->
-            <div>
-                <div class="flex justify-between text-slate-600 mb-1 font-semibold">
-                    <span>GPU Heatmap Intensity:</span>
-                    <span id="val-heat" class="text-amber-600 font-bold">1.0x</span>
-                </div>
-                <input type="range" min="0.2" max="2.5" value="1.0" step="0.1" class="w-full" oninput="updateParam('heatIntensity', this.value)">
-            </div>
-
-            <!-- 管網系統隔離顯示 (System Layers) -->
-            <div class="pt-2 border-t border-slate-200 flex flex-col gap-2">
-                <span class="text-slate-700 font-bold">Hydraulic Loops Focus:</span>
-                <div class="grid grid-cols-2 gap-2 text-[10px]">
-                    <button onclick="setLoopFocus('all')" class="p-1.5 rounded bg-blue-50 border border-blue-400 text-blue-700 font-bold" id="btn-loop-all">ALL LOOPS</button>
-                    <button onclick="setLoopFocus('chw')" class="p-1.5 rounded bg-slate-100 border border-slate-200 text-slate-600" id="btn-loop-chw">CHW (7°C/12°C)</button>
-                    <button onclick="setLoopFocus('cw')" class="p-1.5 rounded bg-slate-100 border border-slate-200 text-slate-600" id="btn-loop-cw">CW (32°C/37°C)</button>
-                    <button onclick="setLoopFocus('tcs')" class="p-1.5 rounded bg-slate-100 border border-slate-200 text-slate-600" id="btn-loop-tcs">TCS (32°C/45°C)</button>
-                </div>
-            </div>
-
-            <!-- Wireframe 輔助模式 -->
-            <div class="pt-2 border-t border-slate-200 flex items-center justify-between">
-                <span class="text-slate-600 font-semibold">Wireframe Inspector:</span>
-                <input type="checkbox" id="wireframe-toggle" onchange="toggleWireframe(this.checked)" class="cursor-pointer">
-            </div>
-
-            <!-- 相機 FOV 廣角調整 -->
-            <div>
-                <div class="flex justify-between text-slate-600 mb-1 font-semibold">
-                    <span>Camera FOV:</span>
-                    <span id="val-fov" class="text-blue-600 font-bold">42°</span>
-                </div>
-                <input type="range" min="30" max="70" value="42" step="1" class="w-full" oninput="updateParam('cameraFov', this.value)">
-            </div>
-
-            <div id="perf-stats-line" class="pt-2 border-t border-slate-200 text-[10px] text-slate-500">RENDER: --</div>
+            <!-- 操作介面：由 digital-twin/experience.js 產生（嵌入首頁時不載入） -->
+            <div id="xp"></div>
         </div>
     </div>
 
@@ -468,6 +130,7 @@
     <script type="module">
         import * as THREE from 'three';
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
         window.THREE = THREE;
 
         function loadScript(src) {
@@ -483,9 +146,10 @@
         await Promise.all([
             loadScript('./model_rack.js?v=9'),
             loadScript('./model_cdu.js?v=9'),
-            loadScript('./model_chiller.js?v=9'),
-            loadScript('./model_pump.js?v=9'),
-            loadScript('./model_cooling_tower.js?v=9')
+            loadScript('./model_chiller.js?v=10'),
+            loadScript('./model_pump.js?v=10'),
+            loadScript('./model_cooling_tower.js?v=10'),
+            loadScript('./digital-twin/fab_detail.js?v=2')
         ]);
         await loadScript('./models_library.js?v=9');
 
@@ -495,9 +159,7 @@
             targetProgress: 0,
             isAutoPlaying: false,
             playSpeedMultiplier: 1.0,
-            isOrbitMode: false,
             airSpeedMultiplier: 1.0,
-            heatIntensity: 1.0,
             isWireframe: false,
             activeLoop: 'all',
             ohtSpeed: 0.035
@@ -785,9 +447,12 @@
             // 0.17: 機台環繞第 3 站 — Station 3: CVD/ALD 立式雙石英反應爐與氣體質量流量箱
             { p: 0.17, cam: { x: -1.5, y: 3.2, z: -8.2 }, look: { x: 3.8, y: -0.4, z: -3.2 }, fov: 45 },
             // 0.21: 機台環繞第 4 站 — Station 4: AMHS 300mm 自動晶圓立體倉儲
-            { p: 0.21, cam: { x: 7.2, y: 3.4, z: -2.5 }, look: { x: 3.8, y: -0.2, z: 3.2 }, fov: 46 },
+            { p: 0.19, cam: { x: -0.6, y: 3.6, z: 1.0 }, look: { x: 3.8, y: -0.4, z: 1.2 }, fov: 46 },
+            { p: 0.21, cam: { x: 4.8, y: 3.6, z: 9.6 }, look: { x: 4.0, y: -0.2, z: 3.2 }, fov: 46 },
+            // 0.225: 由南側開口繞出廠房，不穿過東側隔牆
+            { p: 0.225, cam: { x: 11.8, y: 4.8, z: 12.4 }, look: { x: 9.0, y: 0.6, z: -0.5 }, fov: 47 },
             // 0.24: 清晰俯瞰東側封閉回風夾道 (DCC)、戶外外氣空調箱 (MAU) 與架空公用管廊起點
-            { p: 0.24, cam: { x: 14.5, y: 6.0, z: 5.5 }, look: { x: 11.5, y: 1.0, z: -4.5 }, fov: 47 },
+            { p: 0.24, cam: { x: 16.5, y: 6.0, z: 7.0 }, look: { x: 12.0, y: 1.0, z: -4.5 }, fov: 47 },
 
             // 2. UTILITY SPINE TRANSITION (0.24 ~ 0.33): FLY-THROUGH ALONG OPEN PIPE RACK
             // 0.28: 沿戶外開放式鋼構公用管廊 (Utility Spine) 上空巡弋
@@ -833,6 +498,16 @@
             // 1.00: 終章全園區宏觀全景 (完美等距俯瞰 FAB 左、AIDC 中、冰機水塔右與貫穿管廊)
             { p: 1.00, cam: { x: 42.0, y: 52.0, z: 92.0 }, look: { x: 42.0, y: 0.0, z: -2.0 }, fov: 48 }
         ];
+
+        // 獨立開啟時，開場與終章為正面平行視角，依螢幕比例調整距離讓全廠佔滿寬度（首頁嵌入維持原視角）
+        if (!window.__isNarrativeEmbed) {
+            const aspect = window.innerWidth / window.innerHeight;
+            const d = THREE.MathUtils.clamp(63 / (Math.tan(23 * Math.PI / 180) * aspect), 66, 125);
+            const wide = aspect < 0.9
+                ? { cam: { x: 150.0, y: 48.0, z: -1.5 }, look: { x: 52.0, y: -4.0, z: -1.5 }, fov: 42 }   // 直式螢幕沿廠區長軸正視
+                : { cam: { x: 44.5, y: d * 0.52, z: d * 0.88 }, look: { x: 44.5, y: -1.0, z: -1.0 }, fov: 46 };
+            [0, 1].forEach(p => Object.assign(UNIFIED_CAMERA_KEYFRAMES.find(k => k.p === p), wide));
+        }
 
         const globalCameraTrajectory = new ContinuousCameraTrajectory(UNIFIED_CAMERA_KEYFRAMES);
 
@@ -951,6 +626,19 @@
             return shot.name;
         }
 
+        // 柔邊圓點：粒子不再是方塊
+        function softDotTexture() {
+            const c = document.createElement('canvas');
+            c.width = c.height = 64;
+            const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+            r.addColorStop(0, 'rgba(255,255,255,1)');
+            r.addColorStop(0.45, 'rgba(255,255,255,.55)');
+            r.addColorStop(1, 'rgba(255,255,255,0)');
+            g.fillStyle = r;
+            g.fillRect(0, 0, 64, 64);
+            return new THREE.CanvasTexture(c);
+        }
+
         class DigitalTwinEngine {
             constructor() {
                 this.canvas = document.getElementById('webgl-canvas');
@@ -985,6 +673,11 @@
                 this.renderer.shadowMap.enabled = true;
                 this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
+                // 環境反射：金屬管材、烤漆櫃體沒有環境貼圖會變成全黑
+                const pmrem = new THREE.PMREMGenerator(this.renderer);
+                this.scene.environment = pmrem.fromScene(new RoomEnvironment(this.renderer), 0.04).texture;
+                pmrem.dispose();
+
                 // 4. OrbitControls (提供自由檢視模式)
                 this.controls = new OrbitControls(this.camera, this.renderer.domElement);
                 this.controls.enableDamping = true;
@@ -992,7 +685,7 @@
                 this.controls.enabled = false;
 
                 // 5. Realistic Industrial Lighting (天頂漫射天光 + 實體工作燈 + 局部投影燈)
-                const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.45);
+                const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.85);
                 hemiLight.position.set(0, 40, 0);
                 this.scene.add(hemiLight);
 
@@ -1001,8 +694,8 @@
                 mainDirLight.position.set(64, 48, 32);
                 mainDirLight.target.position.set(42, 0, 0);
                 mainDirLight.castShadow = true;
-                mainDirLight.shadow.mapSize.width = 1024;
-                mainDirLight.shadow.mapSize.height = 1024;
+                mainDirLight.shadow.mapSize.width = 2048;
+                mainDirLight.shadow.mapSize.height = 2048;
                 mainDirLight.shadow.camera.near = 5;
                 mainDirLight.shadow.camera.far = 140;
                 mainDirLight.shadow.camera.left = -68;
@@ -1072,7 +765,8 @@
                     brushedMetalNormal: ProceduralTextureFactory.createBrushedMetalNormalMap(),
                     contactShadowTex: ProceduralTextureFactory.createContactShadowTexture(),
                     cleanroomPanelTex: ProceduralTextureFactory.createCleanroomPanelTexture(),
-                    dataCenterTileTex: ProceduralTextureFactory.createDataCenterTileTexture()
+                    dataCenterTileTex: ProceduralTextureFactory.createDataCenterTileTexture(),
+                    dot: softDotTexture()
                 };
 
                 // 6. 建構三大真實工程場景與互聯管道
@@ -1082,6 +776,11 @@
                 this.buildHydronicDistribution();// 跨廠區主管網與排熱視覺
 
                 this.camLookTarget = new THREE.Vector3().copy(initCam.lookPos);
+                this.scene.traverse(o => {
+                    if (o.material) [].concat(o.material).forEach(m => { if (m.isMeshStandardMaterial) m.envMapIntensity = 0.62; });
+                });
+                // 由操作介面改寫的運轉狀態；嵌入首頁時維持設計值
+                this.run = { chw: 1, cw: 1, tcs: 1, fans: [1, 1], heat: null, off: {} };
 
                 window.addEventListener('resize', () => this.onResize(), { passive: true });
             }
@@ -1436,7 +1135,7 @@
                     foupGroup.position.set(0, -0.65, 0);
 
                     const foup = new THREE.Mesh(
-                        new THREE.BoxGeometry(0.78, 0.68, 0.72),
+                        window.FabDetail.foupGeo(0.74, 0.62, 0.7),
                         new THREE.MeshStandardMaterial({
                             color: REAL_COLOR.foupCasing,
                             transparent: true,
@@ -1449,14 +1148,14 @@
                     foupGroup.add(foup);
 
                     const topFlange = new THREE.Mesh(
-                        new THREE.CylinderGeometry(0.12, 0.12, 0.06, 16),
+                        window.FabDetail.handleGeo(),
                         new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.9 })
                     );
-                    topFlange.position.set(0, 0.36, 0);
+                    topFlange.position.set(0, 0.34, 0);
                     foupGroup.add(topFlange);
 
                     const waferSlice = new THREE.Mesh(
-                        new THREE.CylinderGeometry(0.28, 0.28, 0.015, 24),
+                        window.FabDetail.waferGeo(),
                         new THREE.MeshStandardMaterial({ color: REAL_COLOR.siliconWafer, metalness: 0.95, roughness: 0.05 })
                     );
                     waferSlice.position.set(0, 0, 0);
@@ -1474,17 +1173,17 @@
                     footMat: new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.85, roughness: 0.3 }),
                     dockMat: new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.25 }),
                     pinMat: new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.95, roughness: 0.1 }),
-                    foupMat: new THREE.MeshStandardMaterial({ color: REAL_COLOR.foupCasing, transparent: true, opacity: 0.78, roughness: 0.14, metalness: 0.25 }),
-                    waferMat: new THREE.MeshStandardMaterial({ color: REAL_COLOR.siliconWafer, metalness: 0.95, roughness: 0.08 }),
+                    foupMat: new THREE.MeshStandardMaterial({ color: 0x4fb3e0, transparent: true, opacity: 0.42, roughness: 0.14, metalness: 0.1 }),
+                    waferMat: new THREE.MeshStandardMaterial({ color: 0xaebfd4, metalness: 0.95, roughness: 0.08 }),
                     greenLed: new THREE.MeshBasicMaterial({ color: 0x10b981 }),
                     redLed: new THREE.MeshBasicMaterial({ color: 0xef4444 }),
                     labelMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }),
                     pedGeo: new THREE.BoxGeometry(0.56, 0.78, 0.56),
                     footGeo: new THREE.BoxGeometry(0.72, 0.04, 0.72),
                     dockGeo: new THREE.BoxGeometry(0.74, 0.16, 0.74),
-                    foupGeo: new THREE.BoxGeometry(0.68, 0.60, 0.64),
-                    waferStackGeo: new THREE.CylinderGeometry(0.28, 0.28, 0.36, 20),
-                    handleGeo: new THREE.BoxGeometry(0.18, 0.04, 0.18),
+                    foupGeo: window.FabDetail.foupGeo(),
+                    waferStackGeo: window.FabDetail.waferGeo(),
+                    handleGeo: window.FabDetail.handleGeo(),
                     pinGeo: new THREE.CylinderGeometry(0.012, 0.016, 0.05, 8)
                 };
 
@@ -1500,7 +1199,7 @@
                     const buzzer = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 12), lpShared.dockMat);
                     buzzer.position.y = 0.76;
                     towerG.add(buzzer);
-                    const colors = [0xef4444, 0xf59e0b, 0x10b981, 0x0284c7];
+                    const colors = [0x8f3b38, 0x94702c, 0x22e38a, 0x2c5a80];   // 正常運轉只亮綠燈
                     colors.forEach((col, idx) => {
                         const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.065, 12), new THREE.MeshBasicMaterial({ color: col }));
                         lamp.position.y = 0.45 + idx * 0.072;
@@ -1586,7 +1285,7 @@
 
                     const screenDisplay = new THREE.Mesh(
                         new THREE.PlaneGeometry(0.62, 0.38),
-                        new THREE.MeshBasicMaterial({ color: 0x0284c7 })
+                        window.FabDetail.screenMat()
                     );
                     screenDisplay.position.set(0, 0, 0.032);
                     screenBox.add(screenDisplay);
@@ -1691,23 +1390,6 @@
                 stageChuck.position.set(-0.75, -0.47, 0.78);
                 lithoGroup.add(stageChuck);
 
-                // 1.5 頂部 TCU 空氣精密恆溫系統
-                const tcuBox = new THREE.Mesh(
-                    new THREE.BoxGeometry(2.7, 0.75, 2.3),
-                    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.25 })
-                );
-                tcuBox.position.set(-0.75, 0.98, 0.05);
-                lithoGroup.add(tcuBox);
-
-                for (let lv = -0.22; lv <= 0.22; lv += 0.08) {
-                    const louver = new THREE.Mesh(
-                        new THREE.BoxGeometry(2.4, 0.02, 0.05),
-                        new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.9 })
-                    );
-                    louver.position.set(-0.75, 0.98 + lv, 1.21);
-                    lithoGroup.add(louver);
-                }
-
                 // 1.6 連線塗佈顯影機組
                 const trackBody = new THREE.Mesh(
                     new THREE.BoxGeometry(1.6, 2.35, 2.4),
@@ -1716,15 +1398,6 @@
                 trackBody.position.set(1.4, -0.75, 0.05);
                 trackBody.castShadow = true;
                 lithoGroup.add(trackBody);
-
-                [-0.5, 0.5].forEach(tz => {
-                    const cup = new THREE.Mesh(
-                        new THREE.CylinderGeometry(0.32, 0.28, 0.35, 16),
-                        new THREE.MeshStandardMaterial({ color: 0x0284c7, transparent: true, opacity: 0.52, roughness: 0.15, metalness: 0.2 })
-                    );
-                    cup.position.set(1.4, -0.3, tz);
-                    lithoGroup.add(cup);
-                });
 
                 // 1.7 機台後側連續柔性動力電纜拖鏈管線 (平滑彎曲落地進入 Sub-Fab)
                 const cableMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65, metalness: 0.3 });
@@ -1823,12 +1496,6 @@
 
                 // 2.3 4 座對稱徑向製程反應腔體 (PM1 ~ PM4 + InstancedMesh 散熱鰭片)
                 const chamberAngles = [-Math.PI * 0.82, -Math.PI * 0.61, -Math.PI * 0.39, -Math.PI * 0.18];
-                const etcherFinInst = new THREE.InstancedMesh(
-                    new THREE.BoxGeometry(0.015, 0.18, 0.42),
-                    new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.95, roughness: 0.12 }),
-                    36
-                );
-                let efIdx = 0;
                 chamberAngles.forEach((ang) => {
                     const cosA = Math.cos(ang);
                     const sinA = Math.sin(ang);
@@ -1851,53 +1518,7 @@
                     pm.castShadow = true;
                     etcherGroup.add(pm);
 
-                    const pmStand = new THREE.Mesh(
-                        new THREE.CylinderGeometry(0.28, 0.34, 0.80, 14),
-                        etcherLegMat
-                    );
-                    pmStand.position.set(cx, -1.46, cz);
-                    etcherGroup.add(pmStand);
-
-                    const glowWin = new THREE.Mesh(
-                        new THREE.CylinderGeometry(0.12, 0.12, 0.05, 14),
-                        new THREE.MeshBasicMaterial({ color: 0xa855f7 })
-                    );
-                    glowWin.rotation.z = Math.PI / 2;
-                    glowWin.rotation.y = -ang;
-                    glowWin.position.set(cx + cosA * 0.45, -0.55, cz + sinA * 0.45);
-                    etcherGroup.add(glowWin);
-
-                    const tmp = new THREE.Mesh(
-                        new THREE.CylinderGeometry(0.18, 0.18, 0.55, 16),
-                        new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.9, roughness: 0.25 })
-                    );
-                    tmp.position.set(cx, -1.32, cz);
-                    etcherGroup.add(tmp);
-
-                    const rfBox = new THREE.Mesh(
-                        new THREE.BoxGeometry(0.46, 0.26, 0.46),
-                        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.3 })
-                    );
-                    rfBox.position.set(cx, 0.02, cz);
-                    etcherGroup.add(rfBox);
-
-                    for (let f = -0.18; f <= 0.18; f += 0.045) {
-                        dummy.position.set(cx + f, 0.22, cz);
-                        dummy.rotation.set(0, 0, 0);
-                        dummy.updateMatrix();
-                        etcherFinInst.setMatrixAt(efIdx++, dummy.matrix);
-                    }
-
-                    const gasStick = new THREE.Mesh(
-                        new THREE.CylinderGeometry(0.02, 0.02, 0.38, 10),
-                        new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.95 })
-                    );
-                    gasStick.position.set(cx + 0.22, -0.25, cz);
-                    etcherGroup.add(gasStick);
                 });
-                etcherFinInst.instanceMatrix.needsUpdate = true;
-                etcherGroup.add(etcherFinInst);
-
                 etcherGroup.add(createOperatorConsole(1.35, -1.35, 1.8, -0.2));
                 etcherGroup.add(createSignalTower(1.05, 0.025, 1.75));
                 this.cleanroomGroup.add(etcherGroup);
@@ -1925,53 +1546,6 @@
                 cvdBody.castShadow = true;
                 cvdGroup.add(cvdBody);
 
-                // 立式雙石英反應爐套筒 (前移至 z = +0.35，與背側氣櫃保持明確間距)
-                [-0.72, 0.72].forEach(rx => {
-                    const reactor = new THREE.Mesh(
-                        new THREE.CylinderGeometry(0.42, 0.42, 1.45, 24),
-                        new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.9, roughness: 0.15 })
-                    );
-                    reactor.position.set(rx, 1.12, 0.35);
-                    reactor.castShadow = true;
-                    cvdGroup.add(reactor);
-
-                    [0.65, 1.15, 1.65].forEach(by => {
-                        const band = new THREE.Mesh(
-                            new THREE.CylinderGeometry(0.44, 0.44, 0.04, 24),
-                            new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.95 })
-                        );
-                        band.position.set(rx, by, 0.35);
-                        cvdGroup.add(band);
-                    });
-
-                    // 連接後方氣櫃至反應爐的不鏽鋼雙氣體管路
-                    const feedTube = new THREE.Mesh(
-                        new THREE.CylinderGeometry(0.035, 0.035, 0.72, 12),
-                        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.9 })
-                    );
-                    feedTube.rotation.x = Math.PI / 2;
-                    feedTube.position.set(rx, 0.75, -0.10);
-                    cvdGroup.add(feedTube);
-                });
-
-                // 背側工規特殊製程氣體分配箱 (Z = -0.85，與前側反應爐分離)
-                const gasCab = new THREE.Mesh(
-                    new THREE.BoxGeometry(2.8, 0.95, 1.05),
-                    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.3 })
-                );
-                gasCab.position.set(0, 0.88, -0.85);
-                cvdGroup.add(gasCab);
-
-                for (let gi = 0; gi < 8; gi++) {
-                    const mfc = new THREE.Mesh(
-                        new THREE.CylinderGeometry(0.035, 0.035, 0.24, 12),
-                        new THREE.MeshStandardMaterial({ color: gi % 2 === 0 ? 0xd4af37 : 0x0284c7, metalness: 0.95 })
-                    );
-                    mfc.rotation.x = Math.PI / 2;
-                    mfc.position.set(-1.05 + gi * 0.30, 0.88, -0.26);
-                    cvdGroup.add(mfc);
-                }
-
                 [-0.65, 0.65].forEach(lx => {
                     cvdGroup.add(createLoadPort(lx, -1.35, 1.75));
                 });
@@ -1992,7 +1566,7 @@
                     new THREE.MeshStandardMaterial({
                         color: 0x0284c7,
                         transparent: true,
-                        opacity: 0.18,
+                        opacity: 0.10,
                         roughness: 0.10,
                         metalness: 0.2,
                         side: THREE.DoubleSide
@@ -2010,21 +1584,17 @@
                 });
 
                 // 4 shelves + 16 FOUPs in 1 InstancedMesh
+                const foupStoreMat = new THREE.MeshStandardMaterial({ color: 0x4fa9d6, roughness: 0.3, metalness: 0.1 });
                 const foupMiniInst = new THREE.InstancedMesh(
-                    new THREE.BoxGeometry(0.52, 0.42, 0.48),
-                    lpShared.foupMat,
+                    window.FabDetail.foupGeo(0.52, 0.42, 0.48),
+                    foupStoreMat,
                     16
                 );
                 let fi = 0;
-                const shelfGeo = new THREE.BoxGeometry(2.7, 0.04, 2.3);
                 [-1.3, -0.6, 0.1, 0.8].forEach((sy) => {
-                    const shelf = new THREE.Mesh(shelfGeo, aluMat);
-                    shelf.position.y = sy;
-                    stockerGroup.add(shelf);
-
                     [-0.75, 0.75].forEach(sx => {
                         [-0.55, 0.55].forEach(sz => {
-                            dummy.position.set(sx, sy + 0.22, sz);
+                            dummy.position.set(sx, sy + 0.24, sz);
                             dummy.rotation.set(0, 0, 0);
                             dummy.updateMatrix();
                             foupMiniInst.setMatrixAt(fi++, dummy.matrix);
@@ -2033,18 +1603,6 @@
                 });
                 foupMiniInst.instanceMatrix.needsUpdate = true;
                 stockerGroup.add(foupMiniInst);
-
-                const craneMast = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.07, 0.07, stockerH - 0.2, 16),
-                    new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.92, roughness: 0.18 })
-                );
-                craneMast.position.set(0, -2.2 + stockerH / 2, 0);
-                const gripperArm = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.38, 0.12, 0.38),
-                    new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.95 })
-                );
-                gripperArm.position.set(0, 0.3, 0);
-                stockerGroup.add(craneMast, gripperArm);
 
                 stockerGroup.add(createLoadPort(0, -1.35, 1.55));
                 stockerGroup.add(createOperatorConsole(1.15, -1.35, 1.6, -0.25));
@@ -2074,12 +1632,15 @@
                 laptop.position.set(-0.35, 0.90, 0);
                 const laptopScreen = new THREE.Mesh(
                     new THREE.BoxGeometry(0.38, 0.26, 0.015),
-                    new THREE.MeshBasicMaterial({ color: 0x0284c7 })
+                    window.FabDetail.screenMat()
                 );
                 laptopScreen.position.set(-0.35, 1.04, -0.13);
                 laptopScreen.rotation.x = -0.2;
                 benchGroup.add(laptop, laptopScreen);
                 this.cleanroomGroup.add(benchGroup);
+
+                [lithoBase, etcherBase, cvdBase].forEach(b => { b.material.color.set(0x3b4757); });
+                this.stockerCrane = window.FabDetail.build({ litho: lithoGroup, etch: etcherGroup, furnace: cvdGroup, stocker: stockerGroup, bench: benchGroup }).crane;
 
                 // 工安地面中空四邊圍界黃線 (Hollow Yellow Perimeter Safety Stripes)
                 const createFloorStripe = (sx, sz, sw, sd) => {
@@ -2124,9 +1685,11 @@
                 pGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
                 const pMat = new THREE.PointsMaterial({
                     color: 0x0284c7,
-                    size: 0.075,
+                    size: 0.13,
+                    map: this.matLib.dot,
+                    depthWrite: false,
                     transparent: true,
-                    opacity: 0.65
+                    opacity: 0.75
                 });
                 this.cleanroomAirParticles = new THREE.Points(pGeo, pMat);
                 this.cleanroomGroup.add(this.cleanroomAirParticles);
@@ -2586,9 +2149,11 @@
                     vGeo.setAttribute('position', new THREE.BufferAttribute(vPos, 3));
                     const vMat = new THREE.PointsMaterial({
                         color: 0xffffff,
-                        size: 0.26,
+                        size: 1.7,
+                        map: this.matLib.dot,
+                        depthWrite: false,
                         transparent: true,
-                        opacity: 0.68
+                        opacity: 0.3
                     });
                     this.towerVapor = new THREE.Points(vGeo, vMat);
                     this.chillerGroup.add(this.towerVapor);
@@ -2688,14 +2253,14 @@
                 const actuatorMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.4, roughness: 0.45 });
                 const rubberMat = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.1, roughness: 0.85 });
                 const yUp = new THREE.Vector3(0, 1, 0);
-                const unitCylGeo = new THREE.CylinderGeometry(1, 1, 1, 16);
+                const unitCylGeo = new THREE.CylinderGeometry(1, 1, 1, 28);
                 const sharedStemGeo = new THREE.CylinderGeometry(0.025, 0.025, 1, 8);
                 const sharedWheelGeo = new THREE.TorusGeometry(1, 0.18, 8, 14);
                 const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
                 const elbowGeoCache = new Map();
                 const elbowGeo = (R, r) => {
                     const k = R.toFixed(3) + '_' + r.toFixed(3);
-                    if (!elbowGeoCache.has(k)) elbowGeoCache.set(k, new THREE.TorusGeometry(R, r, 12, 14, Math.PI / 2));
+                    if (!elbowGeoCache.has(k)) elbowGeoCache.set(k, new THREE.TorusGeometry(R, r, 28, 18, Math.PI / 2));
                     return elbowGeoCache.get(k);
                 };
                 const axisQuat = d => new THREE.Quaternion().setFromUnitVectors(yUp, d.clone().normalize());
@@ -2726,7 +2291,7 @@
                 // 蝶閥 (手輪 / 電動執行器)；止回閥 (check: 長閥體 + 頂部閥蓋)
                 const addValve = (p, dir, r, { motor = false, check = false, stemDir = null } = {}) => {
                     const g = fittingGroup(p, dir);
-                    const bodyLen = check ? r * 2.2 : r * 0.8;
+                    const bodyLen = check ? r * 1.8 : r * 0.8;
                     axial(g, valveBodyMat, r * 1.32, bodyLen, 0);
                     flangePairLocal(g, r, bodyLen / 2 + 0.025);
                     const s = stemLocal(g, dir, stemDir);
@@ -2795,8 +2360,14 @@
                     return g;
                 };
 
+                // 銲接三通：交點三個方向各一段加厚短管
+                const addTee = (p, dirs, r, mat) => dirs.forEach(d => {
+                    const g = fittingGroup(p, new THREE.Vector3(...d));
+                    axial(g, mat, r * 1.07, r * 1.7, r * 0.85);
+                });
+
                 const createOrthogonalPipeRun = (rawPts, radius, mat, opts = {}) => {
-                    const { addStartFlange = true, addEndFlange = true, valveAt = null } = opts;
+                    const { addStartFlange = true, addEndFlange = true, valveAt = null, teeAt = null } = opts;
                     const pts = [];
                     rawPts.forEach(p => {
                         if (pts.length === 0 || p.distanceTo(pts[pts.length - 1]) > 0.005) {
@@ -2822,11 +2393,13 @@
                     // 長半徑彎頭：R = 1.5D (= 3r)，不足時依相鄰直管長度縮小
                     const Rc = new Array(n).fill(0);
                     for (let i = 1; i < n - 1; i++) {
+                        if (teeAt && cleanPts[i].distanceTo(teeAt) < 0.01) continue;   // 三通：主管直通到交點，不做彎頭
                         const l1 = cleanPts[i].distanceTo(cleanPts[i - 1]);
                         const l2 = cleanPts[i + 1].distanceTo(cleanPts[i]);
                         Rc[i] = Math.min(radius * 3.0, l1 * (i - 1 === 0 ? 0.9 : 0.45), l2 * (i + 1 === n - 1 ? 0.9 : 0.45));
                     }
                     const segDirs = [];
+                    curvePath.segStart = [];   // 每段直管在 curves 中的起始索引，供支路接續
                     for (let i = 0; i < n - 1; i++) {
                         const a = cleanPts[i];
                         const b = cleanPts[i + 1];
@@ -2874,7 +2447,10 @@
                             pipeGroup.add(fl);
                         }
 
-                        curvePath.add(new THREE.LineCurve3(a, b));
+                        // 流向路徑跟著彎頭轉，箭頭才不會衝出管外
+                        if (i > 0 && Rc[i] > 0.001) curvePath.add(new THREE.QuadraticBezierCurve3(a.clone().addScaledVector(segDirs[i - 1], -Rc[i]), a.clone(), a2));
+                        curvePath.segStart[i] = curvePath.curves.length;
+                        if (sLen > 0.002) curvePath.add(new THREE.LineCurve3(a2, b2));
                     }
 
                     // 閥件依所在直管段方向定向
@@ -2947,7 +2523,8 @@
                     new THREE.Vector3(13.9, 2.20, -5.10),
                     this.cleanroomPorts.dccSupplyTap,
                     new THREE.Vector3(10.1, 2.20, -6.0)
-                ], 0.09, chwSupplyMat, { addStartFlange: false, addEndFlange: false });
+                ], 0.09, chwSupplyMat, { addStartFlange: false, addEndFlange: false, teeAt: this.cleanroomPorts.dccSupplyTap });
+                addTee(this.cleanroomPorts.dccSupplyTap, [[1, 0, 0], [0, 0, -1], [0, 0, 1]], 0.09, chwSupplyMat);
                 createOrthogonalPipeRun([
                     this.cleanroomPorts.dccSupplyTap,
                     new THREE.Vector3(10.1, 2.20, 6.0)
@@ -3000,10 +2577,14 @@
                 // DCC Return Header
                 createOrthogonalPipeRun([
                     new THREE.Vector3(10.1, 2.60, 6.0),
-                    new THREE.Vector3(10.1, 2.60, -6.0),
                     this.cleanroomPorts.dccReturnTap,
                     new THREE.Vector3(13.9, 2.60, -5.90)
+                ], 0.09, chwReturnMat, { addStartFlange: false, addEndFlange: false, teeAt: this.cleanroomPorts.dccReturnTap });
+                createOrthogonalPipeRun([
+                    this.cleanroomPorts.dccReturnTap,
+                    new THREE.Vector3(10.1, 2.60, -6.0)
                 ], 0.09, chwReturnMat, { addStartFlange: false, addEndFlange: false });
+                addTee(this.cleanroomPorts.dccReturnTap, [[1, 0, 0], [0, 0, -1], [0, 0, 1]], 0.09, chwReturnMat);
                 [-6.0, -2.0, 2.0, 6.0].forEach(dz => {
                     createOrthogonalPipeRun([
                         new THREE.Vector3(9.85, 1.85, dz),
@@ -3022,14 +2603,15 @@
                 };
                 const pumpDischargeFittings = (pD, r) => {
                     const up = new THREE.Vector3(0, 1, 0);
-                    addFlex(new THREE.Vector3(pD.x, pD.y + 0.2, pD.z), up, r);
-                    addValve(new THREE.Vector3(pD.x, pD.y + 0.62, pD.z), up, r, { check: true, stemDir: new THREE.Vector3(1, 0, 0) });
-                    addValve(new THREE.Vector3(pD.x, pD.y + 1.08, pD.z), up, r, { stemDir: new THREE.Vector3(1, 0, 0) });
+                    addFlex(new THREE.Vector3(pD.x, pD.y + 0.18, pD.z), up, r);
+                    addValve(new THREE.Vector3(pD.x, pD.y + 0.59, pD.z), up, r, { check: true, stemDir: new THREE.Vector3(1, 0, 0) });
+                    addValve(new THREE.Vector3(pD.x, pD.y + 0.95, pD.z), up, r, { stemDir: new THREE.Vector3(1, 0, 0) });
                 };
                 [chwp0PortS, chwp1PortS].forEach(pS => pumpSuctionTrain(pS, chwReturnMat, 0.15));
-                [chwp0PortD, chwp1PortD].forEach(pD => pumpDischargeFittings(pD, 0.15));
+                [chwp0PortD, chwp1PortD].forEach(pD => pumpDischargeFittings(pD, 0.17));
 
                 // CHWP-01 吐出 → 吐出集管 → 冰機蒸發器入口 (底部)；CHWP-02 由東側併入集管
+                const chwTee = new THREE.Vector3(chwFeedX, disHdrY, chwp0PortD.z);
                 const chwPumpToChiller = createOrthogonalPipeRun([
                     chwp0PortD,
                     new THREE.Vector3(chwp0PortD.x, disHdrY, chwp0PortD.z),
@@ -3038,13 +2620,14 @@
                     new THREE.Vector3(chwFeedX, chChwR.y, -3.0),
                     new THREE.Vector3(chwFeedX, chChwR.y, chChwR.z),
                     chChwR
-                ], 0.17, chwReturnMat);
+                ], 0.17, chwReturnMat, { teeAt: chwTee });
                 this.chwPumpToChillerCurve = chwPumpToChiller.curvePath;
-                createOrthogonalPipeRun([
+                const chwP2 = createOrthogonalPipeRun([
                     chwp1PortD,
                     new THREE.Vector3(chwp1PortD.x, disHdrY, chwp1PortD.z),
                     new THREE.Vector3(chwFeedX, disHdrY, chwp1PortD.z)
                 ], 0.17, chwReturnMat, { addEndFlange: false });
+                addTee(chwTee, [[-1, 0, 0], [1, 0, 0], [0, 0, -1]], 0.17, chwReturnMat);
                 // 蒸發器入口：手動蝶閥 + 防震軟管
                 addValve(chChwR.clone().add(new THREE.Vector3(-0.62, 0, 0)), new THREE.Vector3(-1, 0, 0), 0.17, { stemDir: new THREE.Vector3(0, 0, 1) });
                 addFlex(chChwR.clone().add(new THREE.Vector3(-0.2, 0, 0)), new THREE.Vector3(-1, 0, 0), 0.17);
@@ -3083,7 +2666,7 @@
                 // 回水支管：手動蝶閥 + 電動二通控制閥 (依 CDU 二次側供水溫度調節)
                 // ==================================================================
                 const cduBranchY = 4.45;
-                createOrthogonalPipeRun([
+                const cduIn = createOrthogonalPipeRun([
                     new THREE.Vector3(cduChwI.x, 3.85, -5.10),
                     new THREE.Vector3(cduChwI.x, cduBranchY, -5.10),
                     new THREE.Vector3(cduChwI.x, cduBranchY, cduChwI.z),
@@ -3091,7 +2674,7 @@
                 ], 0.11, chwSupplyMat, { addStartFlange: false });
                 addValve(new THREE.Vector3(cduChwI.x, 3.25, cduChwI.z), new THREE.Vector3(0, -1, 0), 0.11, { stemDir: new THREE.Vector3(-1, 0, 0) });
 
-                createOrthogonalPipeRun([
+                const cduOut = createOrthogonalPipeRun([
                     cduChwO,
                     new THREE.Vector3(cduChwO.x, 3.45, cduChwO.z),
                     new THREE.Vector3(cduChwO.x, 3.45, -5.90),
@@ -3155,6 +2738,7 @@
                 const [ctA, ctB] = this.towerRefs;
                 const ctHotA = getWorldPort(ctA, 'hotInlet'), ctHotB = getWorldPort(ctB, 'hotInlet');
                 const ctColdA = getWorldPort(ctA, 'coldOutlet'), ctColdB = getWorldPort(ctB, 'coldOutlet');
+                const cwHotTee = new THREE.Vector3(cwSplitX, cwRetY, chCwR.z);
                 const cwHotRun = createOrthogonalPipeRun([
                     chCwR,
                     new THREE.Vector3(89.9, chCwR.y, chCwR.z),
@@ -3163,10 +2747,11 @@
                     new THREE.Vector3(cwSplitX, cwRetY, ctHotA.z),
                     new THREE.Vector3(cwSplitX, ctHotA.y, ctHotA.z),
                     ctHotA
-                ], 0.20, cwReturnMat);
+                ], 0.20, cwReturnMat, { teeAt: cwHotTee });
+                addTee(cwHotTee, [[-1, 0, 0], [0, 0, -1], [0, 0, 1]], 0.20, cwReturnMat);
                 this.cwSupplyCurve = cwHotRun.curvePath;
                 this.cwSupplyMesh = cwHotRun.group;
-                createOrthogonalPipeRun([
+                const cwHotB = createOrthogonalPipeRun([
                     new THREE.Vector3(cwSplitX, cwRetY, chCwR.z),
                     new THREE.Vector3(cwSplitX, cwRetY, ctHotB.z),
                     new THREE.Vector3(cwSplitX, ctHotB.y, ctHotB.z),
@@ -3194,7 +2779,7 @@
                 this.cwReturnCurve = cwColdRun.curvePath;
                 this.cwReturnMesh = cwColdRun.group;
                 // CT-01A 出水 → 併入吸入集管
-                createOrthogonalPipeRun([
+                const cwColdA = createOrthogonalPipeRun([
                     ctColdA,
                     new THREE.Vector3(93.6, ctColdA.y, ctColdA.z),
                     new THREE.Vector3(93.6, ctColdA.y, ctColdB.z)
@@ -3203,15 +2788,16 @@
 
                 // 兩 cell 水盤均壓管 (Equalizer)
                 {
-                    const ex = ctA.position.x + this.chillerGroup.position.x, ey = ctColdA.y - 0.22;
+                    const ex = ctA.position.x + this.chillerGroup.position.x, ey = ctColdA.y - 0.06;
                     const zA = ctA.position.z + 2.62, zB = ctB.position.z - 2.62;
                     createOrthogonalPipeRun([new THREE.Vector3(ex, ey, zA), new THREE.Vector3(ex, ey, zB)], 0.12, cwSupplyMat);
                     addValve(new THREE.Vector3(ex, ey, (zA + zB) / 2), new THREE.Vector3(0, 0, 1), 0.12, { stemDir: new THREE.Vector3(-1, 0, 0) });
                 }
 
                 [cwp0PortS, cwp1PortS].forEach(pS => pumpSuctionTrain(pS, cwSupplyMat, 0.16));
-                [cwp0PortD, cwp1PortD].forEach(pD => pumpDischargeFittings(pD, 0.16));
+                [cwp0PortD, cwp1PortD].forEach(pD => pumpDischargeFittings(pD, 0.20));
 
+                const cwTee = new THREE.Vector3(cwFeedX, disHdrY, cwp0PortD.z);
                 const cwPumpToChiller = createOrthogonalPipeRun([
                     cwp0PortD,
                     new THREE.Vector3(cwp0PortD.x, disHdrY, cwp0PortD.z),
@@ -3220,13 +2806,14 @@
                     new THREE.Vector3(cwFeedX, chCwS.y, -1.3),
                     new THREE.Vector3(cwFeedX, chCwS.y, chCwS.z),
                     chCwS
-                ], 0.20, cwSupplyMat);
+                ], 0.20, cwSupplyMat, { teeAt: cwTee });
                 this.cwPumpToChillerCurve = cwPumpToChiller.curvePath;
-                createOrthogonalPipeRun([
+                const cwP2 = createOrthogonalPipeRun([
                     cwp1PortD,
                     new THREE.Vector3(cwp1PortD.x, disHdrY, cwp1PortD.z),
                     new THREE.Vector3(cwFeedX, disHdrY, cwp1PortD.z)
                 ], 0.20, cwSupplyMat, { addEndFlange: false });
+                addTee(cwTee, [[-1, 0, 0], [1, 0, 0], [0, 0, -1]], 0.20, cwSupplyMat);
                 addValve(chCwS.clone().add(new THREE.Vector3(0.62, 0, 0)), new THREE.Vector3(1, 0, 0), 0.2, { stemDir: new THREE.Vector3(0, 0, 1) });
                 addFlex(chCwS.clone().add(new THREE.Vector3(0.2, 0, 0)), new THREE.Vector3(1, 0, 0), 0.2);
 
@@ -3272,13 +2859,23 @@
                     tcsR: new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xea580c, emissiveIntensity: 0.45, metalness: 0.3, roughness: 0.2 })
                 };
 
-                const spawnPulses = (count, geo, mat, speed, loopKey, curve) => {
+                // 支路流向：備用泵、第二座水塔、CDU 一次側
+                const joinPath = (...parts) => {
+                    const path = new THREE.CurvePath();
+                    parts.forEach(p => p.forEach(c => path.add(c)));
+                    return path;
+                };
+                const chwP2Curve = joinPath(chwP2.curvePath.curves, this.chwPumpToChillerCurve.curves.slice(this.chwPumpToChillerCurve.segStart[2]));
+                const cwP2Curve = joinPath(cwP2.curvePath.curves, this.cwPumpToChillerCurve.curves.slice(this.cwPumpToChillerCurve.segStart[2]));
+                const cwHotBCurve = joinPath(this.cwSupplyCurve.curves.slice(0, this.cwSupplyCurve.segStart[2] + 1), cwHotB.curvePath.curves);
+
+                const spawnPulses = (count, geo, mat, speed, loopKey, curve, tag) => {
                     const list = [];
                     for (let pi = 0; pi < count; pi++) {
                         const mesh = new THREE.Mesh(geo, mat);
                         mesh.userData.loopKey = loopKey;
                         this.scene.add(mesh);
-                        list.push({ mesh, curve, progress: pi / count, speed });
+                        list.push({ mesh, curve, progress: pi / count, speed, tag });
                     }
                     return list;
                 };
@@ -3286,10 +2883,16 @@
                 this.allFlowPulses = [
                     ...spawnPulses(9, pulseConeGeo, pulseMats.chwS, 0.032, 'chw', this.chwSupplyCurve),
                     ...spawnPulses(9, pulseConeGeo, pulseMats.chwR, 0.032, 'chw', this.chwReturnCurve),
-                    ...spawnPulses(3, pulseConeGeo, pulseMats.chwR, 0.065, 'chw', this.chwPumpToChillerCurve),
-                    ...spawnPulses(4, pulseConeGeo, pulseMats.cwH,  0.065, 'cw',  this.cwSupplyCurve),
+                    ...spawnPulses(3, pulseConeGeo, pulseMats.chwR, 0.065, 'chw', this.chwPumpToChillerCurve, 'chwp1'),
+                    ...spawnPulses(3, pulseConeGeo, pulseMats.chwR, 0.065, 'chw', chwP2Curve, 'chwp2'),
+                    ...spawnPulses(2, smallConeGeo, pulseMats.chwS, 0.12, 'chw', cduIn.curvePath),
+                    ...spawnPulses(2, smallConeGeo, pulseMats.chwR, 0.12, 'chw', cduOut.curvePath),
+                    ...spawnPulses(4, pulseConeGeo, pulseMats.cwH,  0.065, 'cw',  this.cwSupplyCurve, 'ctA'),
+                    ...spawnPulses(4, pulseConeGeo, pulseMats.cwH,  0.065, 'cw',  cwHotBCurve, 'ctB'),
+                    ...spawnPulses(3, pulseConeGeo, pulseMats.cwC,  0.055, 'cw',  cwColdA.curvePath, 'ctA'),
                     ...spawnPulses(5, pulseConeGeo, pulseMats.cwC,  0.055, 'cw',  this.cwReturnCurve),
-                    ...spawnPulses(3, pulseConeGeo, pulseMats.cwC,  0.065, 'cw',  this.cwPumpToChillerCurve),
+                    ...spawnPulses(3, pulseConeGeo, pulseMats.cwC,  0.065, 'cw',  this.cwPumpToChillerCurve, 'cwp1'),
+                    ...spawnPulses(3, pulseConeGeo, pulseMats.cwC,  0.065, 'cw',  cwP2Curve, 'cwp2'),
                     ...spawnPulses(4, smallConeGeo, pulseMats.tcsS, 0.060, 'tcs', this.tcsSupplyCurve),
                     ...spawnPulses(4, smallConeGeo, pulseMats.tcsR, 0.060, 'tcs', this.tcsReturnCurve)
                 ];
@@ -3303,8 +2906,14 @@
 
                 // 2. 執行 CAMERA TIMELINE 6.0 工業紀錄片樣條運鏡求值
                 let currentLookX = 42.0;
-                if (!AppState.isOrbitMode) {
-                    const { shot, camPos, lookPos, targetFov } = evaluateCinematicDirector(p);
+                const xp = window.TwinXP;
+                const xpLook = xp ? xp.updateCamera(delta) : null;
+                if (xpLook) {
+                    currentLookX = xpLook.x;
+                } else {
+                    const { camPos, lookPos, targetFov: shotFov } = evaluateCinematicDirector(p);
+                    const targetFov = xp ? xp.fitFov(shotFov) : shotFov;
+                    if (xp) xp.blendTour(camPos, lookPos, delta);
                     currentLookX = lookPos.x;
 
                     const time = performance.now() * 0.001;
@@ -3318,15 +2927,6 @@
                         this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-8 * delta));
                         this.camera.updateProjectionMatrix();
                     }
-
-                    const shotTagEl = document.getElementById('current-shot-tag');
-                    if (shotTagEl) shotTagEl.innerText = shot.name;
-
-                    const shotNameEl = document.getElementById('director-shot-name');
-                    if (shotNameEl) shotNameEl.innerText = `SHOT: ${shot.name}`;
-                } else {
-                    this.controls.update();
-                    currentLookX = this.controls.target.x;
                 }
 
                 // 動態追蹤陽光陰影相機範圍：遠景涵蓋全園區 3 大建築，近景緊密鎖定視線中心確保高解析軟陰影
@@ -3360,7 +2960,7 @@
                     } else if (p > 0.68) {
                         heatRatio = 1.0;
                     }
-                    const factor = heatRatio * AppState.heatIntensity;
+                    const factor = this.run.heat === null ? heatRatio : this.run.heat;
                     this.dcGpuBlades.forEach(item => {
                         const mat = item.isMaterial ? item : item.material;
                         if (mat && mat.color) {
@@ -3375,7 +2975,10 @@
                     for (let i = 0; i < this.allFlowPulses.length; i++) {
                         const pulse = this.allFlowPulses[i];
                         if (!pulse.curve) continue;
-                        pulse.progress = (pulse.progress + delta * pulse.speed) % 1.0;
+                        const key = pulse.mesh.userData.loopKey, flow = this.run[key];
+                        pulse.mesh.visible = flow > 0.02 && !this.run.off[pulse.tag] && (AppState.activeLoop === 'all' || AppState.activeLoop === key);
+                        if (!pulse.mesh.visible) continue;
+                        pulse.progress = (pulse.progress + delta * pulse.speed * flow) % 1.0;
                         const pt = pulse.curve.getPointAt(pulse.progress);
                         const tangent = pulse.curve.getTangentAt(pulse.progress);
                         pulse.mesh.position.copy(pt);
@@ -3388,7 +2991,7 @@
                     const pos = this.cleanroomAirParticles.geometry.attributes.position.array;
                     const spdMul = AppState.airSpeedMultiplier * (p < 0.35 ? 1.3 : 0.6);
                     for (let i = 0; i < this.cleanroomAirSpeeds.length; i++) {
-                        pos[i * 3 + 1] -= this.cleanroomAirSpeeds[i] * spdMul;
+                        pos[i * 3 + 1] -= this.cleanroomAirSpeeds[i] * spdMul * delta * 60;
                         if (pos[i * 3 + 1] < -2.1) pos[i * 3 + 1] = 5.2;
                     }
                     this.cleanroomAirParticles.geometry.attributes.position.needsUpdate = true;
@@ -3405,39 +3008,35 @@
                     });
                 }
 
+                // 倉儲升降台：逐層停靠取放
+                if (this.stockerCrane) {
+                    const stops = [-1.12, 0.28, -0.42, 0.98], t = performance.now() / 4200, i = Math.floor(t), f = Math.min(1, (t - i) * 1.8);
+                    const e = f * f * (3 - 2 * f), a = stops[i % 4], b = stops[(i + 1) % 4];
+                    this.stockerCrane.position.y = a + (b - a) * e;
+                }
+
                 // 6. 冷卻水塔抽風扇葉旋轉與大氣排熱水氣微浮
                 if (this.coolingTowerFans) {
-                    this.coolingTowerFans.forEach(f => { f.rotation.y += 0.08; });
+                    this.coolingTowerFans.forEach((f, i) => { f.rotation.y += 6 * delta * this.run.fans[i]; });
                 }
                 if (window.HVACModels && typeof window.HVACModels.animate === 'function') {
-                    window.HVACModels.animate(0.016, 4.0);
+                    window.HVACModels.animate(delta, 4.0);
                 }
                 if (this.towerVapor) {
                     const vPos = this.towerVapor.geometry.attributes.position.array;
                     for (let i = 0; i < this.vaporSpeeds.length; i++) {
-                        vPos[i * 3 + 1] += this.vaporSpeeds[i];
-                        if (vPos[i * 3 + 1] > 6.8) vPos[i * 3 + 1] = 2.2;
+                        const fan = this.run.fans[i % 2];
+                        if (fan < 0.05) { vPos[i * 3 + 1] = -30; continue; }   // 停機的水塔不冒水氣
+                        if (vPos[i * 3 + 1] < 0) vPos[i * 3 + 1] = 2.8 + Math.random() * 4;
+                        vPos[i * 3 + 1] += this.vaporSpeeds[i] * delta * 60 * (0.5 + 0.5 * fan);
+                        if (vPos[i * 3 + 1] > 7.2) vPos[i * 3 + 1] = 2.8;
                     }
                     this.towerVapor.geometry.attributes.position.needsUpdate = true;
                 }
 
-                // 7. 更新座標資訊到 UI
-                const camCoordEl = document.getElementById('cam-coord');
-                if (camCoordEl) {
-                    camCoordEl.innerText = `POS [${this.camera.position.x.toFixed(1)}, ${this.camera.position.y.toFixed(1)}, ${this.camera.position.z.toFixed(1)}]`;
-                }
+                if (xp) xp.frame(delta, p);
 
                 this.renderer.render(this.scene, this.camera);
-
-                this._frameCount = (this._frameCount || 0) + 1;
-                if (this._frameCount === 1 || this._frameCount % 30 === 0) {
-                    const perfEl = document.getElementById('perf-stats-line');
-                    if (perfEl) {
-                        const r = this.renderer.info.render;
-                        const m = this.renderer.info.memory;
-                        perfEl.innerText = `CALLS: ${r.calls} | TRIS: ${r.triangles} | GEOS: ${m.geometries} | TEX: ${m.textures}`;
-                    }
-                }
             }
 
             onResize() {
@@ -3477,7 +3076,7 @@
 
         // 頁面自然滾動監聽
         window.addEventListener('scroll', () => {
-            if (AppState.isAutoPlaying) return;
+            if (AppState.isAutoPlaying || (window.TwinXP && window.TwinXP.ignoreScroll())) return;
             const track = document.getElementById('scroll-track');
             const totalScroll = track.offsetHeight - window.innerHeight;
             const p = Math.max(0, Math.min(1, window.scrollY / totalScroll));
@@ -3500,7 +3099,7 @@
                 engineActive = !!event.data.visible;
                 if (!wasActive && engineActive) {
                     lastTime = performance.now();
-                    requestAnimationFrame(animationLoop);
+                    kickLoop();
                 }
             }
         });
@@ -3512,81 +3111,10 @@
                 AppState.progress = p;
             }
 
-            const slider = document.getElementById('timeline-slider');
-            if (slider) slider.value = (p * 100).toFixed(2);
-
-            const label = document.getElementById('scrub-label');
-            if (label) label.innerText = `PROGRESS: ${(p * 100).toFixed(1)}%`;
-
-            updateHUDCards(p);
-
-            // 更新 10 大分鏡快速跳轉按鈕啟用狀態
-            let activeShotIdx = 0;
-            for (let i = 0; i < CINEMATIC_SHOTS.length; i++) {
-                if (p >= CINEMATIC_SHOTS[i].start - 0.005) activeShotIdx = i;
-            }
-            for (let i = 1; i <= 10; i++) {
-                const btn = document.getElementById(`btn-shot-${i}`);
-                if (btn) {
-                    if (i - 1 === activeShotIdx) {
-                        btn.className = 'shot-btn px-2 py-1 rounded border border-blue-600/30 bg-blue-50 text-blue-700 font-bold whitespace-nowrap';
-                    } else {
-                        btn.className = 'shot-btn px-2 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 whitespace-nowrap';
-                    }
-                }
-            }
-
             if (syncScroll) {
                 const track = document.getElementById('scroll-track');
                 const totalScroll = track.offsetHeight - window.innerHeight;
                 window.scrollTo({ top: p * totalScroll, behavior: 'auto' });
-            }
-        }
-
-        // 10 大工業紀錄片 HUD 卡片淡入淡出與數據同步機制
-        function updateHUDCards(p) {
-            const { shot, uRaw } = evaluateCinematicDirector(p);
-            const activeId = `hud-shot-${shot.id}`;
-
-            for (let i = 1; i <= 10; i++) {
-                const cardId = `hud-shot-${i}`;
-                const el = document.getElementById(cardId);
-                if (!el) continue;
-
-                if (cardId === activeId) {
-                    el.classList.add('active');
-                    // 進場與離場透明度過渡 (首尾 8% 區間微調平滑)
-                    let alpha = 1.0;
-                    if (uRaw < 0.08) {
-                        alpha = uRaw / 0.08;
-                    } else if (uRaw > 0.92) {
-                        alpha = (1.0 - uRaw) / 0.08;
-                    }
-                    el.style.opacity = alpha.toFixed(3);
-                } else {
-                    el.classList.remove('active');
-                    el.style.opacity = '0';
-                }
-            }
-
-            // 動態數據連動更新
-            const densEl = document.getElementById('ui-density');
-            if (densEl) {
-                if (p < 0.33) densEl.innerText = '40.0 kW / Rack';
-                else if (p < 0.58) densEl.innerText = `${(40.0 + ((p - 0.33) / 0.25) * 92.0).toFixed(1)} kW / Rack`;
-                else densEl.innerText = '132.0 kW / Rack';
-            }
-
-            const pueEl = document.getElementById('ui-pue');
-            if (pueEl) {
-                if (p < 0.45) pueEl.innerText = 'PUE = 1.35';
-                else if (p < 0.88) pueEl.innerText = `PUE = ${(1.35 - ((p - 0.45) / 0.43) * 0.28).toFixed(2)}`;
-                else pueEl.innerText = 'PUE = 1.07';
-            }
-
-            const copEl = document.getElementById('ui-cop');
-            if (copEl) {
-                copEl.innerText = 'COP 6.10 · 1200 RT';   // 滿載設計點 7/12°C、32/37°C
             }
         }
 
@@ -3597,17 +3125,9 @@
             syncProgress(p, true);
         };
 
-        window.onSliderScrub = function(val) {
-            AppState.isAutoPlaying = false;
-            updatePlayBtn();
-            syncProgress(parseFloat(val) / 100, true);
-        };
-
         // 自動播放控制：到 100% 停住顯示 END STATE，不倒放！
         window.togglePlayPause = function() {
-            if (AppState.isOrbitMode) {
-                toggleCameraControlMode(); // 切回導演運鏡模式
-            }
+            if (window.TwinXP) window.TwinXP.toTour();
             if (AppState.targetProgress >= 0.999) {
                 // 若已在終點，點擊則從頭開始 30 秒完整巡航 (開場與結尾畫面完全一致，瞬態等值無跳變)
                 syncProgress(0.0, true, true);
@@ -3619,76 +3139,15 @@
         };
 
         function updatePlayBtn() {
-            const btn = document.getElementById('play-btn');
-            if (!btn) return;
-            if (AppState.targetProgress >= 0.999 && !AppState.isAutoPlaying) {
-                btn.innerHTML = '<i class="fa-solid fa-rotate-left text-blue-400"></i> <span>REPLAY</span>';
-            } else {
-                btn.innerHTML = AppState.isAutoPlaying 
-                    ? '<i class="fa-solid fa-pause text-amber-400"></i> <span>PAUSE</span>' 
-                    : '<i class="fa-solid fa-play text-blue-400"></i> <span>AUTO PLAY</span>';
-            }
+            if (window.TwinXP) window.TwinXP.syncPlay();
         }
-
-        window.toggleCameraControlMode = function() {
-            AppState.isOrbitMode = !AppState.isOrbitMode;
-            if (engine && engine.controls) engine.controls.enabled = AppState.isOrbitMode;
-            const label = document.getElementById('cam-mode-label');
-            const btn = document.getElementById('toggle-cam-mode-btn');
-
-            if (AppState.isOrbitMode) {
-                if (label) label.innerText = 'FREE ORBIT ACTIVE';
-                if (btn) btn.className = 'px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-xs font-mono font-bold transition-all flex items-center gap-2 shadow-xs';
-            } else {
-                if (label) label.innerText = 'CINEMATIC DIRECTOR';
-                if (btn) btn.className = 'px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-slate-700 text-xs font-mono font-bold transition-all flex items-center gap-2 shadow-xs';
-            }
-        };
-
-        window.toggleDevPanel = function() {
-            const drawer = document.getElementById('dev-drawer');
-            drawer.classList.toggle('translate-x-[115%]');
-        };
-
-        window.updateParam = function(key, val) {
-            const num = parseFloat(val);
-            if (key === 'playSpeed') {
-                AppState.playSpeedMultiplier = num;
-                const dur = (30.0 / num).toFixed(1);
-                document.getElementById('val-playspeed').innerText = `${num.toFixed(1)}x (${dur}s)`;
-            } else if (key === 'airSpeed') {
-                AppState.airSpeedMultiplier = num;
-                document.getElementById('val-airspeed').innerText = `${num.toFixed(1)}x`;
-            } else if (key === 'heatIntensity') {
-                AppState.heatIntensity = num;
-                document.getElementById('val-heat').innerText = `${num.toFixed(1)}x`;
-            } else if (key === 'cameraFov') {
-                engine.camera.fov = num;
-                engine.camera.updateProjectionMatrix();
-                document.getElementById('val-fov').innerText = `${num}°`;
-            }
-        };
 
         window.setLoopFocus = function(mode) {
             AppState.activeLoop = mode;
-            ['all', 'chw', 'cw', 'tcs'].forEach(m => {
-                const btn = document.getElementById(`btn-loop-${m}`);
-                if (btn) {
-                    btn.className = m === mode 
-                        ? 'p-1.5 rounded bg-blue-50 border border-blue-400 text-blue-700 font-bold' 
-                        : 'p-1.5 rounded bg-slate-100 border border-slate-200 text-slate-600';
-                }
-            });
-
             if (engine.loopMaterials) {
                 Object.entries(engine.loopMaterials).forEach(([key, mats]) => {
                     const alpha = (mode === 'all' || mode === key) ? 0.94 : 0.14;
                     mats.forEach(m => { m.opacity = alpha; });
-                });
-            }
-            if (engine.allFlowPulses) {
-                engine.allFlowPulses.forEach(p => {
-                    p.mesh.visible = (mode === 'all' || p.mesh.userData.loopKey === mode);
                 });
             }
         };
@@ -3711,7 +3170,13 @@
         // 嵌入父頁面敘事捲動時，預設暫停主時鐘循環，待父頁面確認位於畫面內才啟動，避免拖慢首頁門面
         const isEmbedded = (window !== window.top) || (urlParams.get('embed') === 'narrative' || urlParams.get('embed') === '1' || urlParams.get('embed') === 'true');
         let engineActive = !isEmbedded;
+        // 同一時間只排一個影格，避免切換分頁後迴圈越疊越多
+        let rafId = 0;
+        function kickLoop() {
+            if (!rafId) rafId = requestAnimationFrame(animationLoop);
+        }
         function animationLoop(now) {
+            rafId = 0;
             const delta = Math.min((now - lastTime) / 1000, 0.1);
             lastTime = now;
 
@@ -3735,7 +3200,14 @@
             }
 
             engine.renderFrame(delta);
-            requestAnimationFrame(animationLoop);
+            kickLoop();
+        }
+
+        // 獨立開啟時載入操作介面
+        if (!isEmbedded) {
+            window.TwinCore = { THREE, engine, AppState, shots: CINEMATIC_SHOTS, evaluate: evaluateCinematicDirector, syncProgress };
+            await loadScript('./digital-twin/plant.js?v=1');
+            await loadScript('./digital-twin/experience.js?v=2');
         }
 
         // 啟動主循環或首幀渲染就緒
@@ -3758,7 +3230,7 @@
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden && engineActive) {
                 lastTime = performance.now();
-                requestAnimationFrame(animationLoop);
+                kickLoop();
             }
         });
     </script>

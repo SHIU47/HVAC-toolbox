@@ -49,14 +49,24 @@ Object.assign(DTC, {
     };
     // 合併網格（連續管、連續網籃）逐頂點外移
     const bend = (o, fx, fz) => {
-      const P = o.geometry.attributes.position, d = new Float32Array(P.count * 2);
-      for (let i = 0; i < P.count; i++) { d[i * 2] = fx(P.getX(i)); d[i * 2 + 1] = fz(P.getZ(i)); }
+      const P = o.geometry.attributes.position, d = new Float32Array(P.count * 3);
+      for (let i = 0; i < P.count; i++) { d[i * 3] = fx(P.getX(i)); d[i * 3 + 2] = fz(P.getZ(i)); }
       P.usage = THREE.DynamicDrawUsage; o.frustumCulled = false; verts.push({ P, orig: P.array.slice(), d });
     };
 
+    // 櫃頂下線：上端跟線架走、下端跟機櫃走（含高度，避免穿進抬升後的頂板），中間線性內插
+    const drop = (o, fx, fz, layerUp) => {
+      const P = o.geometry.attributes.position, d = new Float32Array(P.count * 3), h0 = L.rack.h, H = o.userData.drop - h0;
+      for (let i = 0; i < P.count; i++) {
+        const x = P.getX(i), z = P.getZ(i), t = Math.min(1, Math.max(0, (P.getY(i) - h0) / H)), rx = L.rack.xs.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
+        d[i * 3] = rx * E.kx * (1 - t) + fx(x) * t; d[i * 3 + 1] = (E.tray + 0.05 - layerUp) * (1 - t); d[i * 3 + 2] = Math.sign(z) * E.dz * (1 - t) + fz(z) * t;
+      }
+      P.usage = THREE.DynamicDrawUsage; o.frustumCulled = false; verts.push({ P, orig: P.array.slice(), d });
+    };
+    const loops = (n, fx, fz) => this.layers[n].children.forEach(o => (o.userData.drop ? drop(o, fx, fz, E[n]) : bend(o, fx, fz)));
     // 上空線架：兩道環各往四邊擴大，電力線架/匯流排/引下線跟著機櫃走
-    visit(this.layers.fiberTray, lin(F.ringXHalf - 0.2, E.fiber[0]), lin(F.ringZHalf - 0.2, E.fiber[1]));
-    this.layers.copperTray.children.forEach(o => bend(o, lin(F.ringXHalf - 0.45, E.copper[0]), lin(C.trayZ - 0.45, E.copper[1])));
+    loops('fiberTray', lin(F.ringXHalf - 0.32, E.fiber[0]), lin(F.ringZHalf - 0.32, E.fiber[1]));
+    loops('copperTray', lin(F.ringXHalf - 0.45, E.copper[0]), lin(C.trayZ - 0.45, E.copper[1]));
     visit(this.layers.powerTray, powX, rowZ);
     // TCS：主管逐頂點、軟管隨機櫃、一次側立管隨 CDU；落地耐震架留在中央
     this.layers.tcs.children.forEach(o => {
@@ -103,7 +113,7 @@ Object.assign(DTC, {
     });
     if (D.lastSpread !== q.spread) D.verts.forEach(u => {
       const A = u.P.array, O = u.orig, d = u.d, s = q.spread;
-      for (let i = 0, j = 0; i < A.length; i += 3, j += 2) { A[i] = O[i] + d[j] * s; A[i + 2] = O[i + 2] + d[j + 1] * s; }
+      for (let i = 0; i < A.length; i++) A[i] = O[i] + d[i] * s;
       u.P.needsUpdate = true;
     });
     D.lastSpread = q.spread;

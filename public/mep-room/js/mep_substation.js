@@ -4,7 +4,7 @@
 // 採「線路—變壓器」單元接線，A/B 兩回線各自獨立；電力由西 (−x) 往東
 // ═══════════════════════════════════════════════════════════════════
 const Substation = (() => {
-  const { M, V, led, std, box, cyl, plate, sprite, canvasTex, flowMat, scaleV, run } = MepKit, D = POWER.D;
+  const K = MepParts, m = K.m, { M, V, led, std, box, rbox, cyl, plate, sprite, canvasTex, flowMat, scaleV, run } = MepKit, D = POWER.D;
   const UP = V(0, 1, 0), HVC = '#ef4444';
   const X = { tower: -62, gantry: -49, la: -46, ds: -42.6, cb: -38.4, mof: -34.8, mtr: -29, house: -20.6 };
   const ZB = 7.2, P = [-2.2, 0, 2.2], YB = 4.6;              // 間隔中心、相距 2.2 m、母線高度
@@ -41,15 +41,27 @@ const Substation = (() => {
     const m = new THREE.Mesh(geo, flowMat('hv' + side, HVC, true)); m.castShadow = true; g.add(m);
   }
   const sag = (a, b, s) => [a, a.clone().lerp(b, 0.25).add(V(0, -s * 0.75, 0)), a.clone().lerp(b, 0.5).add(V(0, -s, 0)), a.clone().lerp(b, 0.75).add(V(0, -s * 0.75, 0)), b];
-  const stand = (g, x, z, h, w = 0.5) => { box(g, w + 0.35, 0.2, w + 0.35, conc(), x, 0.1, z); [-1, 1].forEach(a => [-1, 1].forEach(b => box(g, 0.07, h - 0.2, 0.07, steel(), x + a * w / 2, (h + 0.2) / 2, z + b * w / 2))); box(g, w + 0.12, 0.08, w + 0.12, steel(), x, h, z); [0.35, 0.7].forEach(t => [-1, 1].forEach(b => box(g, w, 0.05, 0.04, steel(), x, h * t, z + b * w / 2))); };
-  const ring = (g, x, y, z, r = 0.26) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.025, 8, 24), M.metal()); m.rotation.x = Math.PI / 2; m.position.set(x, y, z); g.add(m); };
+  // 角鋼支架：基座、地腳螺栓、L 型主材、X 斜撐、頂板
+  const stand = (g, x, z, h, w = 0.5) => {
+    rbox(g, w + 0.35, 0.2, w + 0.35, conc(), x, 0.1, z, 0.02); rbox(g, w + 0.14, 0.05, w + 0.14, steel(), x, h, z, 0.006);
+    [-1, 1].forEach(a => [-1, 1].forEach(b => { const px = x + a * w / 2, pz = z + b * w / 2; box(g, 0.07, h - 0.2, 0.01, steel(), px - a * 0.03, (h + 0.2) / 2, pz); box(g, 0.01, h - 0.2, 0.07, steel(), px, (h + 0.2) / 2, pz - b * 0.03); rbox(g, 0.15, 0.02, 0.15, steel(), px, 0.21, pz, 0.004); K.bolt(g, px + a * 0.05, 0.23, pz + b * 0.05, null, 0.014); K.bolt(g, px + a * 0.05, h + 0.03, pz + b * 0.05, null, 0.012); }));
+    const L = Math.hypot(w, h * 0.42), t = Math.atan2(w, h * 0.42); [0.3, 0.72].forEach(k => [-1, 1].forEach(q => { [-1, 1].forEach(b => { box(g, 0.035, L, 0.008, steel(), x, h * k + 0.06, z + b * w / 2 + b * 0.008, false).rotation.z = q * t; box(g, 0.008, L, 0.035, steel(), x + b * w / 2 + b * 0.008, h * k + 0.06, z, false).rotation.x = q * t; }); }));
+    K.tube(g, [[x + w / 2 + 0.02, h, z], [x + w / 2 + 0.02, h / 2, z], [x + w / 2 + 0.03, 0.24, z], [x + w / 2 + 0.17, 0.22, z], [x + w / 2 + 0.19, 0.0, z]], 0.009, M.copper(), 10, 6);      // 接地引下線
+  };
+  const ring = (g, x, y, z, r = 0.26) => { K.torus(g, r, 0.022, M.metal(), x, y, z, 'y', 32); [0, 1, 2].forEach(i => { const t = i * 2.094, e = box(g, r, 0.012, 0.02, M.metal(), x + Math.cos(t) * r / 2, y + 0.02, z + Math.sin(t) * r / 2, false); e.rotation.y = -t; }); };
+  // 礙子兩端金屬法蘭、頂部線夾
+  const collar = (g, x, y, z, r) => { cyl(g, r, 0.06, steel(), x, y, z, null, 20); K.boltRing(g, x, y + 0.035, z, r * 0.82, 8, 'y', 0.011); };
+  const pad = (g, x, y, z) => { cyl(g, 0.035, 0.12, m.alu(), x, y, z, null, 14); rbox(g, 0.16, 0.05, 0.1, m.alu(), x, y + 0.05, z, 0.01); [-0.05, 0.05].forEach(d => K.bolt(g, x + d, y + 0.082, z, null, 0.012)); };
+  // 戶外箱：門、鉸鏈、把手、屋簷、電管
+  const kiosk = (g, w, h, d, x, y, z, rotY = 0) => { const k = new THREE.Group(); k.position.set(x, y, z); k.rotation.y = rotY; g.add(k); rbox(k, w, h, d, M.shell(), 0, 0, 0, 0.012); rbox(k, w + 0.08, 0.03, d + 0.1, M.shell(), 0, h / 2 + 0.015, 0.02, 0.008); rbox(k, w - 0.05, h - 0.06, 0.02, M.shell(), 0, 0, d / 2 + 0.008, 0.006); K.handle(k, w / 2 - 0.06, 0, d / 2 + 0.018); [-0.36, 0.36].forEach(t => K.hinge(k, -w / 2 + 0.02, h * t, d / 2 + 0.024)); if (h > 0.9) K.louver(k, w * 0.55, 0.12, 0, -h / 2 + 0.16, d / 2 + 0.018); [-0.2, 0, 0.2].forEach(t => cyl(k, 0.024, 0.22, m.steel(), t * w, -h / 2 - 0.1, 0, null, 10)); return k; };
 
-  // ── 避雷器 + 電容式比壓器 ──
+  // ── 避雷器 (含洩漏電流表) + 電容式比壓器 ──
   function arrester() {
     const g = new THREE.Group();
-    P.forEach(z => {
-      stand(g, -0.75, z, 2.5); insulator(g, V(-0.75, 2.55, z), V(-0.75, YB - 0.08, z), 0.11, poly()); ring(g, -0.75, YB - 0.35, z);
-      stand(g, 0.75, z, 2.1); box(g, 0.5, 0.5, 0.5, steel(), 0.75, 2.4, z); insulator(g, V(0.75, 2.65, z), V(0.75, YB - 0.08, z), 0.16);
+    P.forEach((z, i) => {
+      stand(g, -0.75, z, 2.5); [-1, 1].forEach(a => [-1, 1].forEach(b => cyl(g, 0.03, 0.07, m.cream(), -0.75 + a * 0.12, 2.56, z + b * 0.12, null, 10))); collar(g, -0.75, 2.62, z, 0.17); insulator(g, V(-0.75, 2.65, z), V(-0.75, 3.55, z), 0.11, poly()); cyl(g, 0.09, 0.09, m.alu(), -0.75, 3.58, z, null, 18); insulator(g, V(-0.75, 3.62, z), V(-0.75, YB - 0.12, z), 0.11, poly()); ring(g, -0.75, YB - 0.38, z, 0.28); pad(g, -0.75, YB - 0.08, z);
+      rbox(g, 0.16, 0.2, 0.1, M.shell(), -0.75, 1.55, z + 0.32, 0.01); K.gauge(g, 0.05, -0.75, 1.58, z + 0.365); K.tube(g, [[-0.75, 2.6, z + 0.15], [-0.75, 2.4, z + 0.34], [-0.75, 1.68, z + 0.33]], 0.01, M.copper());
+      stand(g, 0.75, z, 2.1); rbox(g, 0.52, 0.46, 0.52, std('cbTank', 0xaab4c0, 0.5, 0.4), 0.75, 2.38, z, 0.03); rbox(g, 0.58, 0.03, 0.58, steel(), 0.75, 2.6, z, 0.006); K.gauge(g, 0.045, 0.62, 2.42, z + 0.255); rbox(g, 0.2, 0.2, 0.1, M.shell(), 0.86, 2.34, z + 0.3, 0.01); cyl(g, 0.02, 0.8, m.steel(), 0.86, 1.86, z + 0.32, null, 8); collar(g, 0.75, 2.65, z, 0.2); insulator(g, V(0.75, 2.68, z), V(0.75, 3.55, z), 0.16); cyl(g, 0.13, 0.1, steel(), 0.75, 3.6, z, null, 20); insulator(g, V(0.75, 3.65, z), V(0.75, YB - 0.16, z), 0.16); cyl(g, 0.13, 0.1, m.alu(), 0.75, YB - 0.12, z, null, 20); pad(g, 0.75, YB - 0.06, z); K.label(g, 'RST'[i], 0.12, 0.12, 0.6, 2.24, z + 0.2615, ['#dc2626', '#f5b301', '#2563eb'][i], '#fff');
     });
     g.size = { w: 2.6, h: 5, d: 5.6 }; return g;
   }
@@ -57,51 +69,74 @@ const Substation = (() => {
   function disconnector() {
     const g = new THREE.Group(), arms = [];
     P.forEach(z => {
-      [-1, 1].forEach(a => { stand(g, a, z, 2.5, 0.4); insulator(g, V(a, 2.55, z), V(a, YB - 0.1, z), 0.14); });
-      box(g, 2.5, 0.14, 0.2, steel(), 0, 2.5, z);
-      [-1, 1].forEach(a => { const p = new THREE.Group(); p.position.set(a, YB, z); box(p, 0.22, 0.12, 0.2, M.metal(), 0, 0, 0); box(p, 1.0, 0.07, 0.07, M.metal(), -a * 0.5, 0, 0); p.userData.a = a; arms.push(p); g.add(p); });
+      [-1, 1].forEach(a => { stand(g, a, z, 2.5, 0.4); cyl(g, 0.13, 0.12, steel(), a, 2.64, z, null, 20); collar(g, a, 2.72, z, 0.17); insulator(g, V(a, 2.75, z), V(a, YB - 0.16, z), 0.14); cyl(g, 0.11, 0.08, steel(), a, YB - 0.12, z, null, 20); rbox(g, 0.34, 0.03, 0.05, m.steel(), a, 2.6, z + 0.2, 0.005); });
+      [-0.08, 0.08].forEach(o => rbox(g, 2.5, 0.14, 0.05, steel(), 0, 2.5, z + o, 0.008)); cyl(g, 0.018, 2.0, m.steel(), 0, 2.6, z + 0.35, 'x', 10);
+      [-1, 1].forEach(a => {
+        const p = new THREE.Group(); p.userData.live = true; p.position.set(a, YB, z); rbox(p, 0.26, 0.07, 0.24, m.alu(), 0, -0.02, 0, 0.012); cyl(p, 0.07, 0.1, m.alu(), 0, 0.04, 0, null, 18); [-0.08, 0.08].forEach(o => K.bolt(p, a * 0.08, 0.03, o, null, 0.014)); [-0.045, 0.045].forEach(o => rbox(p, 0.9, 0.06, 0.018, m.alu(), -a * 0.45, 0.01, o, 0.004)); [0.25, 0.6].forEach(t => rbox(p, 0.05, 0.05, 0.08, m.alu(), -a * t, 0.01, 0, 0.006));
+        if (a > 0) for (let i = 0; i < 4; i++) [-1, 1].forEach(q => rbox(p, 0.16, 0.016, 0.012, M.copper(), -a * 0.92, -0.02 + i * 0.022, q * 0.035, 0.003, false)); else rbox(p, 0.14, 0.08, 0.04, M.copper(), -a * 0.95, 0.01, 0, 0.008, false);
+        p.userData.a = a; arms.push(p); g.add(p);
+      });
     });
-    cyl(g, 0.03, 4.6, steel(), 1.25, 1.2, 0, null, 8).rotation.x = Math.PI / 2; box(g, 0.35, 0.6, 0.3, M.shell(), 1.35, 1.2, 2.5);
+    cyl(g, 0.03, 4.9, steel(), 1.25, 2.6, 0.2, 'z', 12); cyl(g, 0.03, 1.3, steel(), 1.42, 1.95, 2.5, null, 12); rbox(g, 0.1, 0.1, 0.1, m.steel(), 1.38, 2.6, 2.5, 0.01); const k = kiosk(g, 0.42, 0.62, 0.32, 1.42, 1.2, 2.62); K.label(k, '89H 操作機構', 0.24, 0.05, -0.03, 0.18, 0.1795); cyl(k, 0.018, 0.03, m.steel(), -0.06, 0.02, 0.185, 'z', 6);
     g.setBreaker = on => arms.forEach(p => { p.rotation.y = on ? 0 : p.userData.a * 1.45; });
     g.size = { w: 3.2, h: 5, d: 5.8 }; return g;
   }
   // ── 罐式 SF6 斷路器 ──
   function breaker() {
     const g = new THREE.Group(), tank = std('cbTank', 0xaab4c0, 0.5, 0.4), lamps = [];
-    P.forEach(z => {
-      box(g, 1.9, 0.2, 0.9, conc(), 0, 0.1, z); [-0.6, 0.6].forEach(x => box(g, 0.1, 1.2, 0.6, steel(), x, 0.8, z));
-      cyl(g, 0.34, 1.9, tank, 0, 1.7, z, 'x', 24); [-0.98, 0.98].forEach(x => cyl(g, 0.38, 0.07, steel(), x, 1.7, z, 'x', 24));
-      [-1, 1].forEach(a => { const b = V(a * 0.5, 2.0, z), t = V(a * 1.3, YB - 0.05, z), q = b.clone().lerp(t, 0.22); cyl(g, 0.19, 0.6, tank, b.x + a * 0.08, 2.2, z, null, 18).quaternion.setFromUnitVectors(UP, t.clone().sub(b).normalize()); insulator(g, q, t, 0.17); ring(g, t.x, YB - 0.02, z, 0.12); });
+    P.forEach((z, i) => {
+      rbox(g, 1.9, 0.2, 0.9, conc(), 0, 0.1, z, 0.02); [-0.6, 0.6].forEach(x => { [-1, 1].forEach(b => rbox(g, 0.09, 1.16, 0.09, steel(), x, 0.8, z + b * 0.26, 0.008)); rbox(g, 0.12, 0.06, 0.66, steel(), x, 1.34, z, 0.008); rbox(g, 0.2, 0.025, 0.7, steel(), x, 0.215, z, 0.005); [-1, 1].forEach(b => K.bolt(g, x + 0.06, 0.24, z + b * 0.3, null, 0.015)); }); [-1, 1].forEach(b => rbox(g, 1.2, 0.06, 0.05, steel(), 0, 0.9, z + b * 0.26, 0.006));
+      cyl(g, 0.34, 1.8, tank, 0, 1.7, z, 'x', 40); [-1, 1].forEach(s => { [0.88, 0.93].forEach(x => cyl(g, 0.4, 0.035, steel(), s * x, 1.7, z, 'x', 40)); K.boltRing(g, s * 0.955, 1.7, z, 0.365, 16, 'x', 0.015); cyl(g, 0.3, 0.06, tank, s * 0.97, 1.7, z, 'x', 36); }); [-0.3, 0.3].forEach(x => K.torus(g, 0.342, 0.012, steel(), x, 1.7, z, 'x', 36)); rbox(g, 0.36, 0.2, 0.012, m.alu(), 0, 1.7, z + 0.344, 0.004); K.label(g, 'SF6 170kV 40kA\n1200 A  60 Hz', 0.32, 0.16, 0, 1.7, z + 0.3515, '#d7dbe0');
+      [-1, 1].forEach(a => {
+        const b = V(a * 0.5, 2.0, z), t = V(a * 1.3, YB - 0.05, z), u = t.clone().sub(b).normalize(), H = new THREE.Group(); H.position.copy(b); H.quaternion.setFromUnitVectors(UP, u); g.add(H); const len = t.distanceTo(b), q = len * 0.24;
+        cyl(H, 0.17, 0.3, tank, 0, 0.02, 0, null, 28); cyl(H, 0.235, 0.26, tank, 0, 0.3, 0, null, 32); [0.16, 0.44].forEach(y => cyl(H, 0.25, 0.03, steel(), 0, y, 0, null, 32)); K.boltRing(H, 0, 0.465, 0, 0.225, 12, 'y', 0.013); cyl(H, 0.15, q - 0.46 + 0.08, steel(), 0, (q + 0.46) / 2, 0, null, 24); rbox(H, 0.12, 0.14, 0.09, M.shell(), 0, 0.3, 0.27, 0.01);      // 套管式比流器 + 端子盒
+        insulator(H, V(0, q, 0), V(0, len - 0.08, 0), 0.17); cyl(H, 0.12, 0.09, m.alu(), 0, len - 0.05, 0, null, 24); ring(g, t.x, YB - 0.14, z, 0.2); pad(g, t.x, YB, z);
+      });
+      K.gauge(g, 0.055, -0.45, 1.42, z + 0.3); K.tube(g, [[-0.45, 1.42, z + 0.3], [-0.45, 1.2, z + 0.32], [0, 1.1, z + 0.34], [0, 1.1, 2.8]], 0.012, M.copper(), 16); if (i < 2) rbox(g, 0.05, 0.05, 2.2, m.steel(), 0.2, 1.22, z + 1.1, 0.006);
     });
-    box(g, 0.8, 1.5, 0.5, M.shell(), 0, 1.15, 3.05); plate(g, ['52H', 'SF6 操作箱'], 0.55, 0, 1.35, 3.305, '#fca5a5');
-    lamps.push(cyl(g, 0.05, 0.03, led('r', 0xef4444), 0, 1.72, 3.31, 'z'));
+    kiosk(g, 0.84, 1.5, 0.5, 0, 1.15, 3.05); rbox(g, 1.0, 0.24, 0.7, conc(), 0, 0.12, 3.05, 0.02); plate(g, ['52H', 'SF6 操作箱'], 0.5, -0.05, 1.35, 3.322, '#fca5a5'); [-0.25, 0.05].forEach(x => K.gauge(g, 0.055, x, 1.02, 3.318)); K.label(g, 'SF6 壓力   油壓', 0.42, 0.05, -0.1, 0.93, 3.3195);
+    const lp = K.button(g, 0, 1.68, 3.318, led('r', 0xef4444), 0.04); lp.userData.dyn = true; lamps.push(lp);
     g.setBreaker = on => { lamps[0].material = on ? led('r', 0xef4444) : led('g', 0x22c55e); };
     g.size = { w: 3, h: 5, d: 6.8 }; return g;
   }
   // ── 計費用比流/比壓器 (MOF) ──
   function mof() {
-    const g = new THREE.Group();
-    P.forEach(z => { stand(g, 0, z, 2.2, 0.6); box(g, 0.6, 0.45, 0.6, std('cbTank', 0xaab4c0, 0.5, 0.4), 0, 2.48, z); insulator(g, V(0, 2.7, z), V(0, YB - 0.35, z), 0.2); cyl(g, 0.24, 0.5, M.metal(), 0, YB - 0.1, z, null, 20); });
+    const g = new THREE.Group(), tk = std('cbTank', 0xaab4c0, 0.5, 0.4);
+    P.forEach((z, i) => {
+      stand(g, 0, z, 2.2, 0.6); rbox(g, 0.62, 0.42, 0.62, tk, 0, 2.46, z, 0.04); rbox(g, 0.7, 0.03, 0.7, steel(), 0, 2.67, z, 0.006); [-1, 1].forEach(a => [-1, 1].forEach(b => { K.bolt(g, a * 0.31, 2.695, z + b * 0.31, null, 0.014); K.torus(g, 0.03, 0.01, tk, a * 0.33, 2.56, z + b * 0.2, 'x', 14); }));
+      rbox(g, 0.3, 0.22, 0.12, M.shell(), 0, 2.45, z + 0.36, 0.012); K.corners(g, 0.24, 0.16, 0, 2.45, z + 0.422, 0.009); K.label(g, '台電封印', 0.13, 0.04, 0, 2.45, z + 0.4215, '#facc15', '#111'); [-0.07, 0.07].forEach(x => cyl(g, 0.02, 1.9, m.steel(), x, 1.35, z + 0.36, null, 8)); cyl(g, 0.026, 0.07, M.red(), 0.33, 2.32, z, 'x', 12);
+      collar(g, 0, 2.71, z, 0.25); insulator(g, V(0, 2.74, z), V(0, YB - 0.42, z), 0.2); cyl(g, 0.22, 0.05, steel(), 0, YB - 0.4, z, null, 28); K.boltRing(g, 0, YB - 0.365, z, 0.2, 10, 'y', 0.012); cyl(g, 0.23, 0.42, m.alu(), 0, YB - 0.14, z, null, 32); cyl(g, 0.24, 0.02, m.alu(), 0, YB + 0.08, z, null, 32); cyl(g, 0.13, 0.05, m.alu(), 0, YB + 0.11, z, null, 24); rbox(g, 0.05, 0.2, 0.01, std('winG', 0x16314a, 0.5, 0.08), 0, YB - 0.12, z + 0.231, 0.003, false);
+      [-1, 1].forEach(a => { cyl(g, 0.035, 0.16, m.alu(), a * 0.29, YB, z, 'x', 14); rbox(g, 0.1, 0.1, 0.03, m.alu(), a * 0.39, YB, z, 0.006); }); K.label(g, ['R', 'S', 'T'][i], 0.12, 0.12, -0.2, 2.34, z + 0.3115, ['#dc2626', '#f5b301', '#2563eb'][i], '#fff');
+    });
     g.size = { w: 1.4, h: 5, d: 5.6 }; return g;
   }
   // ── 主變壓器：本體、散熱器 + 風扇、儲油櫃、161 kV 套管、22.8 kV 電纜箱 ──
   function mainTx(side) {
-    const g = new THREE.Group(), t = std('mtr', 0x6f7f8c, 0.35, 0.5), dk = std('mtrFin', 0x5a6875, 0.4, 0.5);
-    box(g, 7.4, 0.16, 10.8, std('bund', 0x3f4752, 0, 1), 0, 0.02, 0); [-1, 1].forEach(a => { box(g, 0.2, 0.5, 10.8, conc(), a * 3.7, 0.2, 0); box(g, 7.6, 0.5, 0.2, conc(), 0, 0.2, a * 5.4); });   // 防油堤
-    box(g, 3.2, 0.5, 6, conc(), 0, 0.3, 0); box(g, 2.5, 2.6, 5.6, t, 0, 1.9, 0); box(g, 2.7, 0.12, 5.8, dk, 0, 3.22, 0);
-    for (let i = 0; i < 7; i++) [-1, 1].forEach(a => box(g, 0.08, 2.4, 0.12, dk, a * 1.28, 1.9, -2.4 + i * 0.8));
-    [-1, 1].forEach(a => {                                   // 兩端散熱器組
-      for (let i = 0; i < 14; i++) box(g, 0.05, 2.1, 1.1, dk, -1.15 + i * 0.177, 1.95, a * 3.75);
-      [1.05, 2.85].forEach(y => { cyl(g, 0.08, 2.5, t, 0, y, a * 3.25, 'x', 12); cyl(g, 0.08, 0.6, t, 0, y, a * 3.0, 'z', 12); });
-      [-0.75, 0, 0.75].forEach(x => { cyl(g, 0.34, 0.1, M.dark(), x, 1.6, a * 4.38, 'z', 24); cyl(g, 0.09, 0.12, M.metal(), x, 1.6, a * 4.39, 'z', 12); for (let b = 0; b < 4; b++) { const f = box(g, 0.56, 0.09, 0.02, M.metal(), x, 1.6, a * 4.44, false); f.rotation.z = b * Math.PI / 4; } });
+    const g = new THREE.Group(), t = std('mtr', 0x6f7f8c, 0.35, 0.5), dk = std('mtrFin', 0x5a6875, 0.4, 0.5), hex = side === 'A' ? '#38bdf8' : '#4ade80';
+    box(g, 7.4, 0.16, 10.8, std('bund', 0x3f4752, 0, 1), 0, 0.02, 0); [-1, 1].forEach(a => { rbox(g, 0.2, 0.5, 10.8, conc(), a * 3.7, 0.2, 0, 0.02); rbox(g, 7.6, 0.5, 0.2, conc(), 0, 0.2, a * 5.4, 0.02); });   // 防油堤
+    rbox(g, 3.2, 0.4, 6, conc(), 0, 0.25, 0, 0.03); [-0.75, 0.75].forEach(x => rbox(g, 0.18, 0.14, 5.7, m.steel(), x, 0.52, 0, 0.01));
+    // 本體油箱：加強肋、箱蓋法蘭與螺栓、人孔、吊耳、千斤頂座
+    rbox(g, 2.5, 2.55, 5.6, t, 0, 1.87, 0, 0.04); rbox(g, 2.76, 0.05, 5.86, t, 0, 3.17, 0, 0.008); rbox(g, 2.76, 0.05, 5.86, dk, 0, 3.225, 0, 0.008); for (let i = 0; i < 24; i++) [-1, 1].forEach(a => K.bolt(g, a * 1.32, 3.262, -2.76 + i * 0.24, null, 0.018)); for (let i = 0; i < 10; i++) [-1, 1].forEach(a => K.bolt(g, -1.13 + i * 0.25, 3.262, a * 2.87, null, 0.018));
+    for (let i = 0; i < 8; i++) { const z = -2.6 + i * 0.743; rbox(g, 0.12, 2.45, 0.05, dk, -1.3, 1.87, z, 0.008); if (Math.abs(z) > 1.35 && z < 1.6) rbox(g, 0.12, 2.45, 0.05, dk, 1.3, 1.87, z, 0.008); } [1.1, 2.5].forEach(y => rbox(g, 0.09, 0.05, 5.4, dk, -1.29, y, 0, 0.008));
+    [-1, 1].forEach(a => [-1, 1].forEach(b => { rbox(g, 0.3, 0.12, 0.26, dk, a * 1.35, 0.75, b * 2.3, 0.01); K.torus(g, 0.09, 0.03, dk, a * 1.36, 2.85, b * 2.35, 'x', 18); })); [[0.2, -1.9], [0.2, 2.0]].forEach(([x, z]) => { cyl(g, 0.24, 0.05, dk, x, 3.27, z, null, 28); K.boltRing(g, x, 3.302, z, 0.2, 10, 'y', 0.015); });
+    [-1, 1].forEach(a => {                                   // 兩端散熱器組：集油管、蝶閥、散熱片、底吹風扇
+      for (let i = 0; i < 20; i++) { const x = -1.18 + i * 0.124; rbox(g, 0.028, 2.0, 1.0, dk, x, 1.95, a * 3.8, 0.012); [1.05, 2.85].forEach(y => cyl(g, 0.045, 0.9, dk, x, y, a * 3.76, 'z', 10)); } [-0.28, 0.28].forEach(dz => [1.4, 2.5].forEach(y => cyl(g, 0.012, 2.46, m.steel(), 0, y, a * (3.8 + dz), 'x', 6)));
+      [1.05, 2.85].forEach(y => { cyl(g, 0.09, 2.56, t, 0, y, a * 3.24, 'x', 22); [-1, 1].forEach(s => { cyl(g, 0.12, 0.03, steel(), s * 1.28, y, a * 3.24, 'x', 22); cyl(g, 0.075, 0.5, t, s * 0.7, y, a * 3.0, 'z', 18); cyl(g, 0.12, 0.05, steel(), s * 0.7, y, a * 3.02, 'z', 22); cyl(g, 0.012, 0.16, m.steel(), s * 0.7, y + 0.16, a * 3.02, null, 8); rbox(g, 0.14, 0.014, 0.03, M.red(), s * 0.7 + 0.04, y + 0.24, a * 3.02, 0.004, false); }); });
+      [[-0.78, 1.45], [0, 1.45], [0.78, 1.45], [-0.78, 2.3], [0, 2.3], [0.78, 2.3]].forEach(([x, y]) => K.fan(g, 0.34, x, y, a * 4.42, { axis: a > 0 ? 'z' : '-z', depth: 0.12, blades: 6 })); [1.02, 1.88, 2.72].forEach(y => rbox(g, 2.5, 0.05, 0.04, steel(), 0, y, a * 4.35, 0.006)); [-1.2, 1.2].forEach(x => rbox(g, 0.06, 2.4, 0.06, steel(), x, 1.65, a * 4.35, 0.006));
     });
-    cyl(g, 0.42, 3.6, t, 0.75, 4.35, 0, 'z', 28); [-1.2, 1.2].forEach(z => box(g, 0.12, 0.75, 0.3, dk, 0.75, 3.6, z)); cyl(g, 0.05, 1.0, dk, 0.2, 3.7, 0.6);      // 儲油櫃、瓦斯電驛管
-    P.forEach(z => { cyl(g, 0.26, 0.4, t, -0.75, 3.45, z, null, 20); insulator(g, V(-0.75, 3.62, z), V(-1.0, 5.3, z), 0.19); ring(g, -1.0, 5.32, z, 0.12); });
-    box(g, 0.7, 1.7, 2.6, t, 1.6, 2.1, 0); [-0.5, 0, 0.5].forEach(z => cyl(g, 0.1, 1.2, M.rubber(), 1.7, 0.7, z));                                           // 22.8 kV 電纜箱
-    box(g, 0.35, 1.2, 0.9, M.shell(), 1.45, 1.6, 2.2);
-    const o = side === 'A' ? -1 : 1; plate(g, [`主變壓器 MTR-${side}`, `${D.hvKV}/${D.mvKV} kV ${D.mtrMVA} MVA`], 1.9, 1.96, 2.4, 0, side === 'A' ? '#38bdf8' : '#4ade80', Math.PI / 2);
-    plate(g, [`MTR-${side}`], 1.1, 0, 3.75, o * 2.9, side === 'A' ? '#38bdf8' : '#4ade80', o > 0 ? 0 : Math.PI);
-    g.size = { w: 4.4, h: 5.4, d: 9 }; return g;
+    // 儲油櫃：端蓋、油位計、瓦斯電驛 (含隔離閥)、吸濕器
+    cyl(g, 0.42, 3.5, t, 0.75, 4.35, 0, 'z', 44); [-1, 1].forEach(s => { cyl(g, 0.46, 0.04, t, 0.75, 4.35, s * 1.75, 'z', 44); cyl(g, 0.46, 0.03, dk, 0.75, 4.35, s * 1.79, 'z', 44); K.boltRing(g, 0.75, 4.35, s * 1.81, 0.43, 18, 'z', 0.016); }); [-0.8, 0.8].forEach(z => K.torus(g, 0.422, 0.014, dk, 0.75, 4.35, z, 'z', 40)); K.gauge(g, 0.16, 0.75, 4.35, 1.8); K.gauge(g, 0.16, 0.75, 4.35, -1.8, '-z');
+    [-1.2, 1.2].forEach(z => { [-1, 1].forEach(a => rbox(g, 0.07, 0.75, 0.07, dk, 0.75 + a * 0.26, 3.6, z, 0.008)); rbox(g, 0.7, 0.08, 0.2, dk, 0.75, 3.95, z, 0.01); }); K.tube(g, [[0.75, 3.95, 0.5], [0.6, 3.78, 0.5], [0.2, 3.6, 0.5], [0.0, 3.25, 0.5]], 0.05, t, 16, 14); rbox(g, 0.2, 0.17, 0.15, M.shell(), 0.36, 3.67, 0.5, 0.02); rbox(g, 0.08, 0.08, 0.004, std('winG', 0x16314a, 0.5, 0.08), 0.36, 3.67, 0.578, 0.001, false);
+    K.tube(g, [[1.0, 4.0, -1.4], [1.45, 3.7, -1.6], [1.5, 2.2, -1.7], [1.5, 1.75, -1.7]], 0.02, m.steel(), 18); cyl(g, 0.08, 0.34, std('silica', 0x2f6fd6, 0.05, 0.4), 1.5, 1.55, -1.7, null, 22); [1.37, 1.73].forEach(y => cyl(g, 0.092, 0.04, m.alu(), 1.5, y, -1.7, null, 22));
+    // 161 kV 套管：升高座 (內含 CT)、法蘭、傘裙、頂帽；中性點套管
+    P.forEach(z => { const b0 = V(-0.75, 3.22, z), tp = V(-1.0, 5.3, z), H = new THREE.Group(); H.position.copy(b0); H.quaternion.setFromUnitVectors(UP, tp.clone().sub(b0).normalize()); g.add(H); const L = tp.distanceTo(b0); cyl(H, 0.29, 0.04, steel(), 0, 0.04, 0, null, 32); K.boltRing(H, 0, 0.07, 0, 0.265, 12, 'y', 0.015); cyl(H, 0.24, 0.36, t, 0, 0.22, 0, null, 32); cyl(H, 0.28, 0.04, steel(), 0, 0.41, 0, null, 32); K.boltRing(H, 0, 0.44, 0, 0.25, 12, 'y', 0.015); rbox(H, 0.12, 0.14, 0.1, M.shell(), -0.27, 0.22, 0, 0.01); insulator(H, V(0, 0.44, 0), V(0, L - 0.16, 0), 0.19); cyl(H, 0.13, 0.16, m.alu(), 0, L - 0.09, 0, null, 26); ring(g, tp.x, 5.14, z, 0.22); pad(g, tp.x, 5.3, z); });
+    cyl(g, 0.11, 0.05, steel(), -0.3, 3.27, 2.55, null, 20); K.shedPost(g, -0.3, 3.29, 2.55, 0.5, 0.09, porc(), 'y', 8); cyl(g, 0.02, 0.1, M.copper(), -0.3, 3.83, 2.55, null, 10); K.tube(g, [[-0.3, 3.86, 2.55], [-0.7, 3.8, 2.75], [-1.42, 3.2, 2.7], [-1.42, 0.3, 2.7]], 0.014, M.copper(), 20);
+    // 22.8 kV 電纜箱、有載分接頭、控制箱、溫度計、洩壓閥、爬梯
+    rbox(g, 0.72, 1.7, 2.5, t, 1.6, 2.1, 0, 0.025); rbox(g, 0.02, 1.6, 2.4, dk, 1.965, 2.1, 0, 0.006); for (let i = 0; i < 9; i++) [-1, 1].forEach(a => K.bolt(g, 1.98, 2.1 + a * 0.75, -1.1 + i * 0.275, 'x', 0.016)); for (let i = 0; i < 4; i++) [-1, 1].forEach(a => K.bolt(g, 1.98, 1.65 + i * 0.3, a * 1.14, 'x', 0.016)); [-0.75, -0.6, -0.45, -0.15, 0, 0.15, 0.45, 0.6, 0.75].forEach((z, i) => { cyl(g, 0.055, 1.05, M.rubber(), 1.68, 0.72, z, null, 14); cyl(g, 0.08, 0.06, m.tin(), 1.68, 1.22, z, null, 18); cyl(g, 0.058, 0.05, m.ph(Math.floor(i / 3)), 1.68, 1.05, z, null, 14); });
+    kiosk(g, 0.8, 1.15, 0.34, 1.46, 1.75, 2.15, Math.PI / 2); K.label(g, '冷卻器控制箱', 0.42, 0.08, 1.6595, 2.12, 2.17, '#f8fafc', '#0f172a', Math.PI / 2); [0, 0.26, 0.52].forEach(d => K.gauge(g, 0.09, 1.25, 2.72, 1.5 + d, 'x')); rbox(g, 0.5, 1.9, 0.6, dk, 1.52, 2.0, -2.45, 0.025); cyl(g, 0.2, 0.18, dk, 1.52, 3.04, -2.45, null, 26); K.boltRing(g, 1.52, 3.14, -2.45, 0.17, 10, 'y', 0.014); K.label(g, 'OLTC ±10%', 0.4, 0.1, 1.7715, 2.4, -2.45, '#d7dbe0', '#0f172a', Math.PI / 2);
+    [[-0.1, -0.9], [-0.1, 1.3]].forEach(([x, z]) => { cyl(g, 0.12, 0.05, steel(), x, 3.28, z, null, 22); cyl(g, 0.09, 0.12, m.orange(), x, 3.36, z, null, 20); }); [-0.2, 0.2].forEach(d => cyl(g, 0.018, 3.0, steel(), -1.52, 1.95, -0.37 + d, null, 8)); for (let i = 0; i < 9; i++) cyl(g, 0.014, 0.4, steel(), -1.52, 0.75 + i * 0.3, -0.37, 'z', 8); cyl(g, 0.05, 0.22, steel(), -1.35, 0.78, 1.5, 'x', 14); K.torus(g, 0.08, 0.012, M.red(), -1.47, 0.86, 1.5, 'x', 20);
+    const o = side === 'A' ? -1 : 1; plate(g, [`主變壓器 MTR-${side}`, `${D.hvKV}/${D.mvKV} kV ${D.mtrMVA} MVA`], 1.7, 1.98, 2.35, 0, hex, Math.PI / 2);
+    plate(g, [`MTR-${side}`], 1.1, 0, 3.52, o * 2.93, hex, o > 0 ? 0 : Math.PI); g.size = { w: 4.4, h: 5.4, d: 9 }; return g;
   }
 
   // 單側間隔
@@ -153,8 +188,9 @@ const Substation = (() => {
     [-1, 1].forEach(a => box(root, 8.4, 5.6, 0.3, conc(), X.mtr, 2.8, a * 1.75));
     // 控制室
     const h = X.house, wl = std('houseW', 0xb9c0c8, 0, 0.85);
-    box(root, 5, 3.4, 8.4, wl, h, 1.7, 0); box(root, 5.5, 0.22, 8.9, conc(), h, 3.5, 0); box(root, 0.06, 2.2, 1.1, M.sst(), h - 2.52, 1.1, 0);
-    [-2.8, 2.8].forEach(z => box(root, 0.05, 0.9, 1.6, std('win', 0x1e3a5f, 0.6, 0.2), h - 2.52, 1.9, z)); [-2.5, 2.5].forEach(z => box(root, 1.2, 0.7, 1.2, M.shell(), h, 3.95, z));
+    box(root, 5, 3.4, 8.4, wl, h, 1.7, 0); box(root, 5.5, 0.22, 8.9, conc(), h, 3.5, 0); rbox(root, 0.05, 2.2, 1.1, M.sst(), h - 2.52, 1.1, 0, 0.01); [-0.57, 0.57].forEach(z => rbox(root, 0.09, 2.28, 0.06, steel(), h - 2.51, 1.14, z, 0.008)); rbox(root, 0.09, 0.06, 1.2, steel(), h - 2.51, 2.25, 0, 0.008); rbox(root, 0.7, 0.06, 1.5, steel(), h - 2.85, 2.42, 0, 0.01); rbox(root, 0.05, 0.03, 0.16, m.alu(), h - 2.57, 1.05, 0.42, 0.008); rbox(root, 0.9, 0.12, 1.5, conc(), h - 2.95, 0.06, 0, 0.02);
+    [-2.8, 2.8].forEach(z => box(root, 0.05, 0.9, 1.6, std('win', 0x1e3a5f, 0.6, 0.2), h - 2.52, 1.9, z)); [-2.8, 2.8].forEach(z => { [-0.82, 0.82].forEach(q => rbox(root, 0.08, 1.02, 0.05, m.alu(), h - 2.53, 1.9, z + q, 0.006)); [-0.48, 0.48].forEach(q => rbox(root, 0.08, 0.05, 1.68, m.alu(), h - 2.53, 1.9 + q, z, 0.006)); rbox(root, 0.07, 0.92, 0.04, m.alu(), h - 2.53, 1.9, z, 0.006); });
+    [-2.5, 2.5].forEach(z => { rbox(root, 1.2, 0.7, 1.2, M.shell(), h, 4.0, z, 0.02); K.fan(root, 0.45, h, 4.37, z, { axis: 'y', depth: 0.06, blades: 5 }); [-1, 1].forEach(s => K.louver(root, 1.0, 0.5, h + s * 0.602, 4.0, z, { rotY: s * Math.PI / 2 })); [-0.5, 0.5].forEach(q => rbox(root, 0.1, 0.06, 1.3, steel(), h + q, 3.64, z, 0.008)); });
     plate(root, ['變電站控制室', '保護電驛 · SCADA · 直流電源'], 2.6, h - 2.56, 2.85, 0, '#fca5a5', -Math.PI / 2);
     // 圍籬、避雷針
     const f = frame(root, steel()), ft = canvasTex(64, 64, c => { c.strokeStyle = '#aeb8c4'; c.lineWidth = 4; c.beginPath(); c.moveTo(0, 0); c.lineTo(64, 64); c.moveTo(64, 0); c.lineTo(0, 64); c.stroke(); });

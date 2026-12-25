@@ -21,13 +21,14 @@ const APP = {
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(0x0b1220).convertSRGBToLinear(); this.scene.fog = new THREE.Fog(this.scene.background.getHex(), 70, 170);
     this.camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 300); this.camera.position.set(...this.views.overview[0]);
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    r.setSize(innerWidth, innerHeight); r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.setSize(innerWidth, innerHeight); r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = true;   // 場景幾乎靜態，只在開門/掀罩/開關動作時重算
     r.outputEncoding = THREE.sRGBEncoding; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; con.appendChild(r.domElement);
     this.controls = new THREE.OrbitControls(this.camera, r.domElement);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.06, maxPolarAngle: Math.PI / 2 - 0.02, minDistance: 1.2, maxDistance: 110 });
     this.controls.target.set(...this.views.overview[1]);
 
-    this.scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x2a3648, 1.15));
+    this.scene.environment = this.makeEnv(r);
+    this.scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x2a3648, 0.55));
     const sun = new THREE.DirectionalLight(0xffffff, 1.7); sun.position.set(10, 22, 14); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
     Object.assign(sun.shadow.camera, { left: -42, right: 36, top: 34, bottom: -34, far: 110 }); sun.position.x -= 24; sun.target.position.set(-24, 0, 0); this.scene.add(sun, sun.target);
     const fill = new THREE.DirectionalLight(0x9ec5ff, 0.7); fill.position.set(-12, 10, -10); this.scene.add(fill);
@@ -40,6 +41,7 @@ const APP = {
     const seen = new Set();
     this.scene.traverse(o => [].concat(o.material || []).forEach(m => {
       if (seen.has(m)) return; seen.add(m);
+      if (m.isMeshStandardMaterial) m.envMapIntensity = 0.3 + 0.7 * m.metalness;        // 非金屬少吃環境光，避免地坪與烤漆泛白
       if (m.color) m.color.convertSRGBToLinear(); if (m.emissive) m.emissive.convertSRGBToLinear();
       [m.map, m.emissiveMap].forEach(x => { if (x) { x.encoding = THREE.sRGBEncoding; x.anisotropy = 8; x.needsUpdate = true; } });
       if (m.isMeshBasicMaterial || m.isSpriteMaterial) m.toneMapped = false; m.needsUpdate = true;
@@ -56,6 +58,15 @@ const APP = {
     this.setScenario('normal'); this.updateHudState(); this.calc();
     setInterval(() => this.tick(1), 1000);
     this.animate();
+  },
+
+  // 環境反射：簡單的棚燈室烘成 PMREM，金屬件才有高光與層次
+  makeEnv(r) {
+    const s = new THREE.Scene(), b = (w, h, d, c, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(...c) })); o.position.set(x, y, z); s.add(o); };
+    const room = new THREE.Mesh(new THREE.BoxGeometry(20, 12, 20), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.23, 0.28), side: THREE.BackSide })); room.position.y = 3; s.add(room);
+    b(20, 0.1, 20, [0.09, 0.11, 0.15], 0, -2.9, 0); [-6, 0, 6].forEach(x => b(2, 0.1, 14, [5, 5.2, 5.6], x, 8.8, 0));
+    b(0.1, 4, 8, [2.2, 2.4, 2.8], -9.8, 3, 0); b(0.1, 4, 8, [1.8, 1.8, 1.8], 9.8, 3, 0); b(8, 3, 0.1, [1.6, 1.6, 1.7], 0, 3, 9.8); b(8, 3, 0.1, [1.3, 1.4, 1.6], 0, 3, -9.8);
+    const p = new THREE.PMREMGenerator(r), t = p.fromScene(s, 0.03).texture; p.dispose(); return t;
   },
 
   // ── 每秒更新：SOC、潮流、畫面數值 ─────────────────────────
@@ -76,7 +87,7 @@ const APP = {
     const f = this.st.flow, sig = JSON.stringify(f); if (sig === this.flowSig) return; this.flowSig = sig;
     const m = { ...f }; ['A', 'B'].forEach(k => { m['hv' + k] = f['mv' + k]; m[`sst${k}_mv`] = m[`sst${k}_dc`] = f['sst' + k]; });
     MepKit.setFlow(m);
-    this.interactables.forEach(h => { const u = h.userData; if (u.group.setBreaker) u.group.setBreaker(this.liveRows(u).on); });
+    this.interactables.forEach(h => { const u = h.userData; if (u.group.setBreaker) u.group.setBreaker(this.liveRows(u).on); }); this.reshadow();
   },
   refresh() {
     const s = this.st, n = (v, r) => v * (1 + (Math.random() * 2 - 1) * r), set = (id, t) => { $(id).innerText = t; };
@@ -160,9 +171,10 @@ const APP = {
     this.fillDetail();
   },
   closeDetail() { this.selected = null; $('hud-detail').classList.remove('active'); this.openDoor(null); this.explode(null); },
+  reshadow() { APP.renderer.shadowMap.needsUpdate = true; },
   // 只讓選到的設備開門 / 掀罩，其餘關回
-  openDoor(g) { this.plant.doors.forEach(x => { const on = x === g; if (on === !!x.isOpen) return; x.isOpen = on; new TWEEN.Tween(x.door.rotation).to({ y: on ? -1.95 : 0 }, 800).easing(TWEEN.Easing.Quadratic.Out).start(); }); },
-  explode(g) { this.plant.gensets.forEach(x => { const on = x === g; if (on === !!x.isExploded) return; x.isExploded = on; new TWEEN.Tween(x.canopyAssembly.position).to({ y: on ? 3.2 : 0 }, 1100).easing(TWEEN.Easing.Cubic.Out).start(); }); },
+  openDoor(g) { this.plant.doors.forEach(x => { const on = x === g; if (on === !!x.isOpen) return; x.isOpen = on; new TWEEN.Tween(x.door.rotation).to({ y: on ? -1.95 : 0 }, 800).easing(TWEEN.Easing.Quadratic.Out).onUpdate(this.reshadow).start(); }); },
+  explode(g) { this.plant.gensets.forEach(x => { const on = x === g; if (on === !!x.isExploded) return; x.isExploded = on; new TWEEN.Tween(x.canopyAssembly.position).to({ y: on ? 3.2 : 0 }, 1100).easing(TWEEN.Easing.Cubic.Out).onUpdate(this.reshadow).start(); }); },
 
   pick(e) { this.mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); this.raycaster.setFromCamera(this.mouse, this.camera); return this.raycaster.intersectObjects(this.interactables)[0]; },
   onMouseMove(e) {

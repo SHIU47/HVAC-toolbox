@@ -1,666 +1,103 @@
-// 柴油發電機組模型 (APP.materials.aluminum/copper、APP.textures.generatorScreen 由 app.js 提供)
+// ═══════════════════════════════════════════════════════════════════
+// 柴油發電機組：V16 引擎、散熱水箱、發電機、隔音罩、日用油箱
+// 局部 −x 為散熱水箱端、+x 為發電機端；APP.textures.generatorScreen 由 app.js 提供
+// 對外介面：canopyAssembly (掀罩)、engineGroup (震動)、fanGroup / altFanGroup (繞 x 轉)、smokeGroup
+// ═══════════════════════════════════════════════════════════════════
 function createDetailedGenerator() {
-    const genset = new THREE.Group();
+  const { M, std, led, box, rbox, cyl, add } = MepKit, K = MepParts, m = K.m;
+  const Y = std('catY', 0xeab308, 0.25, 0.45), blk = std('gBlk', 0x23272e, 0.5, 0.5), iron = std('gIron', 0x4a525c, 0.55, 0.5), eng = std('gEng', 0xd9a514, 0.25, 0.45), hot = std('gHot', 0x7a6a5c, 0.7, 0.55), pipe = std('gPipe', 0x9aa1a9, 0.85, 0.35), foam = std('foam', 0x2a2e35, 0, 1);
+  const genset = new THREE.Group(), grp = (parent, live) => { const g = new THREE.Group(); if (live) g.userData.live = true; parent.add(g); return g; };
+  const flange = (p, r, x, y, z, axis) => { cyl(p, r * 1.45, 0.022, m.steel(), x, y, z, axis, 20); K.boltRing(p, x, y, z, r * 1.25, 8, axis || 'y', 0.011); };
 
-    // 1. 工業 PBR 材質定義
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.8, roughness: 0.2 }); // 黑鋼/鑄鐵
-    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.4, roughness: 0.5 }); // CAT 工程黃
-    const darkPanelMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.6, roughness: 0.6 }); // 暗色金屬烤漆
-    const pipeMat = new THREE.MeshStandardMaterial({ color: 0x999999, metalness: 0.9, roughness: 0.3 }); // 鍍鋅排氣管
-    const rubberMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.9 }); // 橡膠防水條
-    const dangerMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 }); // 警示紅
-    const screenMat = new THREE.MeshBasicMaterial({ map: APP.textures.generatorScreen });
-    const louverBladeMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.9, roughness: 0.25 }); // 亮銀灰色金屬，反光對比強烈
-    const grilleBackMat = new THREE.MeshBasicMaterial({ color: 0x050505 }); // 極深黑色背景，加強鏤空感
+  // ── 底座：雙縱樑 + 橫樑 + 堆高機孔 + 避震器 ──────────────────────
+  [-1, 1].forEach(s => { rbox(genset, 5.4, 0.05, 0.24, blk, 0, 0.375, s * 0.98, 0.006); rbox(genset, 5.4, 0.05, 0.24, blk, 0, 0.025, s * 0.98, 0.006); rbox(genset, 5.4, 0.32, 0.03, blk, 0, 0.2, s * 0.98, 0.004); for (let i = 0; i < 10; i++) rbox(genset, 0.02, 0.3, 0.2, blk, -2.5 + i * 0.555, 0.2, s * 0.98, 0.003); [-1, 1].forEach(a => { rbox(genset, 0.72, 0.17, 0.05, Y, a, 0.2, s * 1.08, 0.006); box(genset, 0.62, 0.11, 0.004, m.hole(), a, 0.2, s * 1.107, false); }); [-2.55, 2.55].forEach(x => { K.torus(genset, 0.05, 0.016, Y, x, 0.3, s * 1.115, 'z', 16); }); });
+  [-2.66, -1.7, -0.6, 0.5, 1.6, 2.66].forEach(x => rbox(genset, 0.1, 0.24, 1.9, blk, x, 0.22, 0, 0.006)); box(genset, 5.3, 0.012, 1.9, iron, 0, 0.402, 0);
+  // 底座油盆邊、接地端子
+  K.busbar(genset, 0.24, 0.04, 0.008, 2.3, 0.2, 1.1); K.label(genset, '接地', 0.08, 0.035, 2.3, 0.27, 1.1, '#22c55e', '#facc15');
 
-    // 2. 鋼構底座與堆高機插槽 (Skid Base with Forklift Pockets)
-    const baseGeo = new THREE.BoxGeometry(5.4, 0.4, 2.2);
-    const base = new THREE.Mesh(baseGeo, frameMat);
-    base.position.y = 0.2;
-    genset.add(base);
-
-    // 利用黑色凹槽模擬堆高機孔
-    const pocketGeo = new THREE.BoxGeometry(0.8, 0.15, 2.25);
-    const pocketMat = new THREE.MeshStandardMaterial({ color: 0x000000 }); // 純黑製造深度感
-    const pocket1 = new THREE.Mesh(pocketGeo, pocketMat);
-    pocket1.position.set(-1.0, 0.2, 0);
-    const pocket2 = new THREE.Mesh(pocketGeo, pocketMat);
-    pocket2.position.set(1.0, 0.2, 0);
-    genset.add(pocket1, pocket2);
-
-    // ── [NEW] 高細節內部發電機引擎系統 ──────────────────────────
-    const engineGroup = new THREE.Group();
-
-    // 1. 柴油引擎缸體 (Diesel Engine Block) — 深灰色鑄鐵質感
-    const engineBlockMat = new THREE.MeshStandardMaterial({ color: 0x27272a, metalness: 0.85, roughness: 0.35 });
-    const engineBlock = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.95, 0.85), engineBlockMat);
-    engineBlock.position.set(-0.35, 0.88, 0);
-    engineGroup.add(engineBlock);
-
-    // 2. 引擎上部汽缸蓋與紅色氣門室蓋 (Valve Cover)
-    const valveCoverMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.7, roughness: 0.3 }); // 經典紅色氣門室蓋
-    const valveCover = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.18, 0.65), valveCoverMat);
-    valveCover.position.set(-0.35, 1.45, 0);
-    engineGroup.add(valveCover);
-
-    // ── [NEW DETAIL] 氣門室蓋鍍鉻高精度固定螺栓 (Chrome Valve Cover Hex Bolts) ──
-    for (let bx = -0.8; bx <= 0.8; bx += 0.4) {
-        [-0.22, 0.22].forEach(bz => {
-            const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.02, 6), APP.materials.aluminum);
-            bolt.position.set(-0.35 + bx, 1.54, bz);
-            engineGroup.add(bolt);
-        });
+  // ── 引擎 (V16) ───────────────────────────────────────────────
+  const E = grp(genset, true), xe = -0.42, L = 2.0, a30 = Math.PI / 6;
+  rbox(E, L * 0.94, 0.2, 0.52, blk, xe, 0.58, 0, 0.03); for (let i = 0; i < 12; i++) [-1, 1].forEach(s => K.bolt(E, xe - 0.88 + i * 0.16, 0.69, s * 0.275, null, 0.011));       // 油底殼
+  rbox(E, L, 0.36, 0.7, eng, xe, 0.87, 0, 0.03); rbox(E, L, 0.18, 0.5, eng, xe, 1.1, 0, 0.03); for (let i = 0; i < 8; i++) [-1, 1].forEach(s => { rbox(E, 0.17, 0.2, 0.014, eng, xe - 0.86 + i * 0.245, 0.88, s * 0.354, 0.006); K.corners(E, 0.13, 0.16, xe - 0.86 + i * 0.245, 0.88, s * 0.362, 0.008); });      // 曲軸箱檢修蓋
+  [-1, 1].forEach(s => {
+    const bank = new THREE.Group(); bank.position.set(xe, 1.0, s * 0.12); bank.rotation.x = s * a30; E.add(bank);
+    rbox(bank, L, 0.36, 0.3, eng, 0, 0.18, 0, 0.02);
+    for (let i = 0; i < 8; i++) {
+      const x = -0.86 + i * 0.245; rbox(bank, 0.22, 0.1, 0.3, iron, x, 0.41, 0, 0.012); rbox(bank, 0.205, 0.1, 0.25, eng, x, 0.51, 0, 0.03); [-1, 1].forEach(p => [-1, 1].forEach(q => K.bolt(bank, x + p * 0.075, 0.565, q * 0.09, null, 0.01)));
+      K.tube(bank, [[x, 0.4, -s * 0.15], [x, 0.44, -s * 0.21], [x + 0.02, 0.38, -s * 0.25]], 0.036, hot, 8, 10); cyl(bank, 0.009, 0.24, m.tin(), x + 0.06, 0.38, s * 0.165, null, 8); K.tube(bank, [[x - 0.05, 0.46, s * 0.15], [x - 0.05, 0.42, s * 0.19], [x - 0.05, 0.27, s * 0.185]], 0.006, m.tin(), 8, 6);       // 排氣短管、挺桿管、噴油管
     }
+    cyl(bank, 0.018, L * 0.96, m.tin(), 0, 0.26, s * 0.185, 'x', 10); K.duct(bank, L * 0.9, 0.04, 0, 0.1, s > 0 ? 0.15 : -0.195);                               // 高壓共軌、線束槽
+  });
+  // V 谷：進氣歧管 / 中冷器；排氣總管包覆隔熱
+  rbox(E, 1.5, 0.15, 0.26, m.alu(), xe - 0.1, 1.62, 0, 0.03); for (let i = 0; i < 12; i++) rbox(E, 0.02, 0.165, 0.275, iron, xe - 0.78 + i * 0.124, 1.62, 0, 0.004); [-1, 1].forEach(s => { cyl(E, 0.06, L * 0.95, hot, xe + 0.05, 1.4, s * 0.075, 'x', 16); for (let i = 0; i < 7; i++) K.torus(E, 0.062, 0.006, iron, xe - 0.75 + i * 0.26, 1.4, s * 0.075, 'x', 16); });
+  // 雙渦輪增壓器：渦殼 + 壓氣機殼 + 空氣濾清器
+  [-1, 1].forEach(s => {
+    const x = 0.62, y = 1.62, z = s * 0.27; K.torus(E, 0.1, 0.055, hot, x + 0.1, y, z, 'x', 22); cyl(E, 0.1, 0.12, hot, x + 0.1, y, z, 'x', 20); cyl(E, 0.055, 0.14, iron, x, y, z, 'x', 16); K.torus(E, 0.095, 0.045, m.alu(), x - 0.1, y, z, 'x', 22); cyl(E, 0.09, 0.1, m.alu(), x - 0.1, y, z, 'x', 20); K.boltRing(E, x - 0.02, y, z, 0.085, 8, 'x', 0.007);
+    K.tube(E, [[x - 0.12, y + 0.08, z * 0.9], [x - 0.24, y + 0.13, z * 0.6], [x - 0.36, y + 0.03, z * 0.25]], 0.045, m.alu(), 12, 12); K.tube(E, [[x + 0.14, y, z], [0.8, y + 0.06, z * 0.8], [0.8, y + 0.24, z * 0.35], [0.8, 2.12, 0]], 0.06, hot, 14, 14);
+    K.tube(E, [[x - 0.15, y, z], [x - 0.26, y + 0.02, s * 0.42], [x - 0.3, y + 0.12, s * 0.56]], 0.06, M.rubber(), 12, 12); cyl(E, 0.13, 0.42, m.black(), x - 0.5, y + 0.14, s * 0.62, 'x', 26); for (let i = 0; i < 9; i++) K.torus(E, 0.131, 0.006, blk, x - 0.68 + i * 0.045, y + 0.14, s * 0.62, 'x', 26); cyl(E, 0.137, 0.025, pipe, x - 0.285, y + 0.14, s * 0.62, 'x', 26); K.label(E, 'AIR', 0.12, 0.06, x - 0.5, y + 0.14, s * 0.76, '#dc2626', '#fff', s > 0 ? 0 : Math.PI);
+    // 引擎腳座 + 避震墊
+    [-0.8, 0.8].forEach(dx => { rbox(E, 0.2, 0.2, 0.16, iron, xe + dx, 0.62, s * 0.38, 0.015); cyl(genset, 0.07, 0.08, M.rubber(), xe + dx, 0.46, s * 0.4, null, 18); rbox(genset, 0.22, 0.02, 0.2, m.steel(), xe + dx, 0.51, s * 0.4, 0.004); K.bolt(genset, xe + dx, 0.53, s * 0.4, null, 0.018); });
+  });
+  // 機油 / 燃油濾清器排、機油冷卻器、儀表板、油尺 (維修側 +z)
+  [-1.12, -0.97, -0.82].forEach(x => { cyl(E, 0.058, 0.23, m.cream(), x, 0.74, 0.46, null, 20); cyl(E, 0.062, 0.03, blk, x, 0.87, 0.46, null, 20); K.label(E, 'OIL', 0.06, 0.035, x, 0.74, 0.5185, '#facc15', '#111'); }); rbox(E, 0.5, 0.06, 0.13, iron, -0.97, 0.91, 0.44, 0.01);
+  [-0.58, -0.45].forEach(x => { cyl(E, 0.048, 0.2, m.blue(), x, 0.76, 0.45, null, 18); cyl(E, 0.052, 0.03, blk, x, 0.875, 0.45, null, 18); cyl(E, 0.03, 0.05, M.glass(), x, 0.64, 0.45, null, 14); }); rbox(E, 0.3, 0.05, 0.12, iron, -0.515, 0.905, 0.43, 0.01);
+  cyl(E, 0.075, 0.62, iron, 0.08, 0.66, 0.44, 'x', 20); [-0.24, 0.4].forEach(x => flange(E, 0.055, x, 0.66, 0.44, 'x')); rbox(E, 0.4, 0.17, 0.03, blk, 0.12, 0.97, 0.39, 0.006); [0, 1, 2].forEach(i => K.gauge(E, 0.045, 0 + i * 0.12, 0.97, 0.405)); K.tube(E, [[-0.27, 0.62, 0.36], [-0.27, 0.85, 0.43], [-0.27, 1.02, 0.44]], 0.007, m.tin(), 8, 6); K.torus(E, 0.022, 0.006, Y, -0.27, 1.04, 0.44, 'x', 14);
+  // 對側 (−z)：ECU、啟動馬達、充電發電機、線束
+  rbox(E, 0.34, 0.24, 0.07, m.alu(), -0.2, 0.9, -0.41, 0.01); for (let i = 0; i < 9; i++) box(E, 0.01, 0.2, 0.02, m.alu(), -0.34 + i * 0.035, 0.9, -0.45, false); K.label(E, 'ECM', 0.1, 0.04, -0.2, 1.05, -0.37, '#f8fafc', '#0f172a', Math.PI); K.tube(E, [[-0.36, 0.84, -0.42], [-0.6, 0.76, -0.46], [-1.0, 0.78, -0.43], [-1.3, 0.95, -0.4]], 0.016, M.rubber()); [[0.35, 0.72], [0.35, 0.9]].forEach(([x, y]) => { cyl(E, 0.06, 0.3, blk, x, y, -0.43, 'x', 18); cyl(E, 0.03, 0.2, iron, x, y + 0.075, -0.45, 'x', 14); });
+  // 飛輪殼、前端齒輪室、減震器、皮帶
+  cyl(E, 0.44, 0.16, iron, 0.66, 0.95, 0, 'x', 36); K.boltRing(E, 0.745, 0.95, 0, 0.41, 20, 'x', 0.013); rbox(E, 0.09, 0.66, 0.66, eng, -1.46, 0.96, 0, 0.03); cyl(E, 0.17, 0.09, blk, -1.55, 0.8, 0, 'x', 28); cyl(E, 0.1, 0.08, iron, -1.55, 1.18, 0, 'x', 24); [-0.02, 0.02].forEach(o => [-1, 1].forEach(s => K.tube(E, [[-1.55 + o, 0.8, s * 0.172], [-1.55 + o, 1.0, s * 0.137], [-1.55 + o, 1.18, s * 0.102]], 0.008, M.rubber(), 4, 6)));
+  // ── 發電機 (交流) ───────────────────────────────────────────
+  const xa = 1.42; cyl(E, 0.47, 0.98, blk, xa, 0.95, 0, 'x', 40); for (let i = 0; i < 26; i++) { const t = i / 26 * Math.PI * 2; const r = rbox(E, 0.9, 0.012, 0.035, blk, xa, 0.95 + Math.sin(t) * 0.482, Math.cos(t) * 0.482, 0.003, false); r.rotation.x = -t + Math.PI / 2; } [0.94, 1.9].forEach(x => { cyl(E, 0.5, 0.04, iron, x, 0.95, 0, 'x', 40); K.boltRing(E, x + (x > 1 ? 0.024 : -0.024), 0.95, 0, 0.475, 16, 'x', 0.012); });
+  const win = add(E, new THREE.TorusGeometry(0.34, 0.075, 12, 36), M.copper(), 1.94, 0.95, 0); win.rotation.y = Math.PI / 2; for (let i = 0; i < 24; i++) { const t = i / 24 * Math.PI * 2, b = rbox(E, 0.17, 0.03, 0.016, m.epoxy(), 1.94, 0.95 + Math.sin(t) * 0.34, Math.cos(t) * 0.34, 0.003, false); b.rotation.x = -t; }
+  const cage = [0.2, 0.32, 0.44]; cage.forEach(r => K.torus(E, r, 0.006, pipe, 2.05, 0.95, 0, 'x', 32)); for (let i = 0; i < 6; i++) { const b = box(E, 0.006, 0.9, 0.012, pipe, 2.05, 0.95, 0, false); b.rotation.x = i * Math.PI / 6; } cyl(E, 0.07, 0.2, iron, 2.0, 0.95, 0, 'x', 20); [-1, 1].forEach(s => rbox(E, 0.7, 0.1, 0.18, blk, xa, 0.46, s * 0.33, 0.01));
+  // 接線箱、出線銅排與電纜、AVR
+  rbox(E, 0.74, 0.42, 0.74, blk, xa, 1.62, 0, 0.012); rbox(E, 0.68, 0.36, 0.012, iron, xa, 1.62, 0.374, 0.004); K.corners(E, 0.62, 0.3, xa, 1.62, 0.382, 0.01); K.warn(E, 0.2, xa, 1.66, 0.383, '⚠ 480 V'); K.perf(E, 0.5, 0.12, xa, 1.49, 0.3815); [-0.24, -0.08, 0.08, 0.24].forEach((z, i) => { cyl(E, 0.05, 0.05, m.tin(), 1.8, 1.56, z, 'x', 14); cyl(E, 0.04, 0.05, m.black(), 1.84, 1.56, z, 'x', 14); K.tube(E, [[1.76, 1.56, z], [1.9, 1.55, z], [2.06, 1.42, z * 1.5], [2.18, 0.95, z * 2.2], [2.2, 0.41, z * 2.2]], 0.03, i < 3 ? m.ph(i) : m.black(), 16, 10); });
+  const af = grp(genset, true); af.position.set(1.99, 0.95, 0); cyl(af, 0.12, 0.04, m.alu(), 0, 0, 0, 'x', 20); for (let i = 0; i < 12; i++) { const b = new THREE.Group(); b.rotation.x = i / 12 * Math.PI * 2; af.add(b); rbox(b, 0.05, 0.14, 0.012, m.alu(), 0, 0.18, 0, 0.003, false).rotation.y = 0.3; }
 
-    // ── [NEW DETAIL] 黃色機油加注蓋 (Engine Oil Filler Cap) ──
-    const oilCap = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.022, 10), canopyMat);
-    oilCap.position.set(-1.1, 1.54, 0.1);
-    engineGroup.add(oilCap);
+  // ── 散熱水箱 + 風扇罩 + 冷卻水管 ─────────────────────────────
+  rbox(genset, 0.2, 1.3, 1.5, blk, -2.1, 1.16, 0, 0.01); rbox(genset, 0.26, 0.14, 1.54, blk, -2.1, 1.88, 0, 0.02); rbox(genset, 0.26, 0.14, 1.54, blk, -2.1, 0.5, 0, 0.02); for (let i = 0; i < 44; i++) box(genset, 0.21, 1.2, 0.006, m.alu(), -2.1, 1.18, -0.7 + i * 0.0325, false); cyl(genset, 0.05, 0.05, m.tin(), -2.1, 1.97, 0.3, null, 18);
+  const sh = add(genset, new THREE.CylinderGeometry(0.6, 0.74, 0.26, 36, 1, true), std('shroud', 0x20262e, 0.4, 0.5, { side: THREE.DoubleSide }), -1.86, 1.12, 0); sh.rotation.z = -Math.PI / 2; [0.25, 0.4, 0.54].forEach(r => K.torus(genset, r, 0.006, pipe, -1.7, 1.12, 0, 'x', 32));
+  const fg = grp(genset, true); fg.position.set(-1.79, 1.12, 0); cyl(fg, 0.12, 0.1, iron, 0, 0, 0, 'x', 24); K.boltRing(fg, 0.055, 0, 0, 0.085, 6, 'x', 0.01); for (let i = 0; i < 8; i++) { const b = new THREE.Group(); b.rotation.x = i / 8 * Math.PI * 2; fg.add(b); rbox(b, 0.014, 0.46, 0.19, Y, 0, 0.33, 0, 0.005).rotation.y = 0.5; }
+  [[1.24, 1.86, 0.24], [0.62, 0.52, -0.42]].forEach(([y0, y1, z]) => { K.tube(genset, [[-1.44, y0, z], [-1.56, y0 + (y1 - y0) * 0.12, z * 1.2], [-1.72, y0 + (y1 - y0) * 0.6, z * 1.6], [-1.86, y1, z * 1.75], [-2.02, y1, z * 1.75]], 0.05, M.rubber(), 16, 14); cyl(genset, 0.056, 0.022, m.tin(), -1.95, y1, z * 1.75, 'x', 18); });
 
-    // 3. 雙側排氣岐管與增壓管路 (Exhaust Manifold & Turbo Piping)
-    const manifoldMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, metalness: 0.9, roughness: 0.4 });
-    [-0.26, 0.26].forEach(zOff => {
-        const manifold = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.12), manifoldMat);
-        manifold.position.set(-0.35, 1.25, zOff);
-        engineGroup.add(manifold);
-        // 接管
-        for(let p=0; p<4; p++) {
-            const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.18, 8), manifoldMat);
-            pipe.rotation.z = Math.PI / 2;
-            pipe.position.set(-0.95 + p * 0.4, 1.15, zOff);
-            engineGroup.add(pipe);
-        }
+  // ── 啟動電瓶組 (−z 側) ──────────────────────────────────────
+  [0.95, 1.3].forEach((x, i) => { rbox(genset, 0.3, 0.22, 0.2, m.black(), x, 0.53, -0.72, 0.01); rbox(genset, 0.31, 0.03, 0.21, m.duct(), x, 0.645, -0.72, 0.005); [-0.1, 0.1].forEach((d, k) => { cyl(genset, 0.016, 0.03, m.tin(), x + d, 0.67, -0.72, null, 12); rbox(genset, 0.05, 0.03, 0.05, k ? m.black() : M.red(), x + d, 0.685, -0.72, 0.008, false); }); K.label(genset, '12V 200Ah', 0.18, 0.05, x, 0.54, -0.8215, '#f8fafc', '#0f172a', Math.PI); });
+  K.tube(genset, [[1.05, 0.69, -0.72], [1.12, 0.74, -0.72], [1.2, 0.69, -0.72]], 0.013, m.black(), 8); K.tube(genset, [[0.85, 0.69, -0.72], [0.65, 0.7, -0.66], [0.45, 0.76, -0.5]], 0.013, M.red()); K.tube(genset, [[1.4, 0.69, -0.72], [1.5, 0.6, -0.78], [1.5, 0.42, -0.8]], 0.013, m.black());
+
+  // ── 隔音罩 (中空，可掀起) ───────────────────────────────────
+  const C = grp(genset, true); rbox(C, 4.84, 0.05, 1.86, Y, 0, 2.185, 0, 0.012); box(C, 4.7, 0.03, 1.7, foam, 0, 2.145, 0, false); [-1.6, -0.8, 0, 0.8, 1.6].forEach(x => rbox(C, 0.05, 0.02, 1.8, Y, x, 2.215, 0, 0.006)); [-2.2, 2.2].forEach(x => [-0.75, 0.75].forEach(z => { rbox(C, 0.14, 0.012, 0.1, blk, x, 2.216, z, 0.003); K.torus(C, 0.045, 0.014, blk, x, 2.265, z, 'z', 16); }));
+  [-1, 1].forEach(s => {
+    const side = new THREE.Group(); side.position.set(0, 0, s * 0.9); side.rotation.y = s > 0 ? 0 : Math.PI; C.add(side);
+    rbox(side, 4.8, 0.12, 0.04, Y, 0, 0.46, -0.02, 0.006); rbox(side, 4.8, 0.14, 0.04, Y, 0, 2.09, -0.02, 0.006);
+    [-1.4, 0, 1.4].forEach(x => {
+      box(side, 1.24, 1.5, 0.02, foam, x, 1.27, -0.045, false); box(side, 1.23, 1.49, 0.01, M.rubber(), x, 1.27, -0.012, false);
+      [-1, 1].forEach(q => { const dx = x + q * 0.305; rbox(side, 0.595, 1.46, 0.034, Y, dx, 1.27, 0.008, 0.008); K.louver(side, 0.4, 0.34, dx, 0.8, 0.026, { mat: Y, n: 8 }); [-0.52, 0.52].forEach(y => { cyl(side, 0.014, 0.12, blk, dx + q * 0.29, 1.27 + y, 0.03, null, 10); rbox(side, 0.07, 0.09, 0.006, blk, dx + q * 0.25, 1.27 + y, 0.028, 0.002, false); }); });
+      rbox(side, 0.06, 0.2, 0.012, blk, x + 0.06, 1.36, 0.03, 0.005, false); rbox(side, 0.024, 0.13, 0.022, m.alu(), x + 0.06, 1.35, 0.044, 0.005, false); cyl(side, 0.01, 0.012, m.tin(), x + 0.06, 1.43, 0.038, 'z', 10);
     });
+    [-2.21, -0.7, 0.7, 2.21].forEach(x => rbox(side, Math.abs(x) > 2 ? 0.38 : 0.16, 1.56, 0.04, Y, x, 1.27, -0.02, 0.006));
+    K.warn(side, 0.22, -1.7, 1.75, 0.0265, '⚠ 高溫 / 480 V'); K.label(side, '戴耳罩\nEAR PROTECTION', 0.22, 0.09, 1.1, 1.58, 0.0265, '#1d4ed8', '#fff');
+  });
+  [[-1, -2.4], [1, 2.4]].forEach(([s, x]) => { const e = new THREE.Group(); e.position.set(x, 1.27, 0); e.rotation.y = s * Math.PI / 2; C.add(e); [-1, 1].forEach(q => { rbox(e, 0.12, 1.76, 0.05, Y, q * 0.84, 0, -0.01, 0.008); rbox(e, 1.6, 0.14, 0.05, Y, 0, q * 0.81, -0.01, 0.008); }); K.louver(e, 1.54, 1.46, 0, 0, -0.01, { mat: iron, n: 17 }); [-0.5, 0, 0.5].forEach(q => rbox(e, 0.025, 1.46, 0.03, iron, q, 0, 0.012, 0.003)); });
+  // 控制箱 (+z 側、發電機端)
+  const hm = new THREE.Group(); hm.position.set(1.7, 1.42, 0.93); C.add(hm); rbox(hm, 0.72, 0.84, 0.14, M.shell(), 0, 0, 0.05, 0.012); rbox(hm, 0.66, 0.78, 0.012, M.shell(), 0, 0, 0.124, 0.005); rbox(hm, 0.5, 0.36, 0.02, m.black(), 0, 0.17, 0.134, 0.008);
+  const lcd = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.3), new THREE.MeshBasicMaterial({ map: APP.textures.generatorScreen })); lcd.position.set(0, 0.17, 0.1455); lcd.userData.dyn = true; hm.add(lcd);
+  for (let i = 0; i < 6; i++) rbox(hm, 0.045, 0.028, 0.012, m.duct(), -0.17 + i * 0.068, -0.05, 0.134, 0.004, false); K.selector(hm, -0.2, -0.16, 0.13); K.label(hm, 'OFF AUTO RUN', 0.15, 0.022, -0.2, -0.115, 0.1315); [0x22c55e, 0xfbbf24, 0xef4444].forEach((c, i) => K.button(hm, -0.06 + i * 0.06, -0.16, 0.13, led('grd'[i] + 'g', c))); cyl(hm, 0.05, 0.01, Y, 0.21, -0.18, 0.134, 'z', 24); K.button(hm, 0.21, -0.18, 0.136, M.red(), 0.03); K.label(hm, '緊急停止', 0.12, 0.026, 0.21, -0.255, 0.1315, '#facc15', '#111'); K.handle(hm, -0.31, 0.05, 0.13); K.tube(C, [[1.5, 1.0, 0.98], [1.5, 0.8, 0.96], [1.45, 0.55, 0.93]], 0.022, m.black());
+  // 屋頂消音器：鼓身、端蓋、束環、支架、隔熱管、防雨帽
+  const U = new THREE.Group(); U.position.set(0, 2.62, 0); C.add(U); cyl(U, 0.33, 2.0, pipe, 0, 0, 0, 'x', 40); [-1, 1].forEach(s => { cyl(U, 0.27, 0.12, pipe, s * 1.04, 0, 0, 'x', 36); cyl(U, 0.345, 0.025, iron, s * 0.99, 0, 0, 'x', 40); K.boltRing(U, s * 1.005, 0, 0, 0.31, 16, 'x', 0.012); });
+  [-0.6, 0.6].forEach(x => { K.torus(U, 0.336, 0.014, m.tin(), x, 0, 0, 'x', 36); rbox(U, 0.1, 0.14, 0.5, blk, x, -0.33, 0, 0.01); [-0.25, 0.25].forEach(z => { rbox(U, 0.12, 0.02, 0.12, blk, x, -0.4, z, 0.003); for (let k = 0; k < 3; k++) K.torus(U, 0.03, 0.007, m.tin(), x, -0.36 + k * 0.018, z, 'y', 14); }); });
+  cyl(U, 0.1, 0.42, hot, 0.8, -0.38, 0, null, 24); for (let i = 0; i < 9; i++) K.torus(U, 0.112, 0.01, pipe, 0.8, -0.35 + i * 0.01, 0, 'y', 22); flange(U, 0.1, 0.8, -0.395, 0, null);
+  cyl(U, 0.1, 0.5, pipe, -0.9, 0.52, 0, null, 26); flange(U, 0.1, -0.9, 0.42, 0, null); const cap = cyl(U, 0.12, 0.014, iron, -0.93, 0.83, 0, null, 24); cap.rotation.z = 0.6; rbox(U, 0.05, 0.03, 0.06, iron, -1.0, 0.77, 0, 0.004);
 
-    // 4. 渦輪增壓器本體 (Turbocharger)
-    const turboMat = new THREE.MeshStandardMaterial({ color: 0x71717a, metalness: 0.95, roughness: 0.15 });
-    const turbo = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.28, 16), turboMat);
-    turbo.rotation.z = Math.PI / 2;
-    turbo.position.set(-0.4, 1.62, 0);
-    engineGroup.add(turbo);
+  // ── 排煙粒子 ──────────────────────────────────────────────
+  const S = grp(genset, true); S.userData.raw = true; S.position.set(-0.9, 3.42, 0);
+  for (let i = 0; i < 15; i++) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), new THREE.MeshBasicMaterial({ color: 0x334155, transparent: true, opacity: 0, depthWrite: false })); p.position.set(-0.02 + Math.random() * 0.04, -Math.random() * 0.6, -0.02 + Math.random() * 0.04); p.userData = { speedY: 0.016 + Math.random() * 0.02, speedX: -0.004 + Math.random() * 0.008, speedZ: -0.004 + Math.random() * 0.008, growSpeed: 0.008 + Math.random() * 0.012 }; S.add(p); }
 
-    // ── [NEW DETAIL] 渦輪增壓器排氣管出口 (Turbocharger Exhaust Outlet Line) ──
-    const turboExhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.35, 16), pipeMat);
-    turboExhaust.position.set(-0.4, 1.78, 0);
-    engineGroup.add(turboExhaust);
+  // ── 日用油箱 (−z 側)：防漏盆、油位計、呼吸閥、供油/回油管 ─────────────
+  const T = new THREE.Group(); T.position.set(0, 0, -1.55); genset.add(T); rbox(T, 0.92, 0.14, 0.84, blk, 0, 0.07, 0, 0.01); rbox(T, 0.72, 0.98, 0.64, Y, 0, 0.71, 0, 0.03); [0.45, 0.95].forEach(y => rbox(T, 0.735, 0.03, 0.655, Y, 0, y, 0, 0.008)); [-1, 1].forEach(a => [-1, 1].forEach(b => rbox(T, 0.05, 0.12, 0.05, blk, a * 0.32, 0.18, b * 0.28, 0.005)));
+  cyl(T, 0.013, 0.7, M.glass(), 0.4, 0.72, 0, null, 12); cyl(T, 0.009, 0.52, std('fuel', 0xc2410c, 0, 0.4), 0.4, 0.63, 0, null, 10); [0.36, 1.08].forEach(y => { cyl(T, 0.018, 0.05, m.tin(), 0.385, y, 0, 'x', 12); K.torus(T, 0.018, 0.004, M.red(), 0.42, y, 0.03, 'z', 12); }); cyl(T, 0.15, 0.02, iron, 0, 1.21, 0, null, 26); K.boltRing(T, 0, 1.225, 0, 0.125, 10, 'y', 0.01);
+  cyl(T, 0.035, 0.12, pipe, -0.24, 1.26, -0.2, null, 16); cyl(T, 0.05, 0.03, M.red(), -0.24, 1.33, -0.2, null, 20); K.tube(T, [[0.24, 1.2, 0.2], [0.24, 1.42, 0.2], [0.24, 1.48, 0.13], [0.24, 1.42, 0.07]], 0.016, pipe, 14); K.label(T, '柴油 DIESEL\n990 L', 0.36, 0.15, 0, 0.72, -0.3285, '#facc15', '#111', Math.PI); K.warn(T, 0.2, -0.2, 0.55, -0.3285, '嚴禁煙火', Math.PI);
+  [[0.14, 0.24, 0.0], [0.22, 0.24, 0.12]].forEach(([x, y, d]) => { K.tube(T, [[x, y, 0.3], [x, 0.17, 0.42], [x, 0.44, 0.52], [x - 0.3 - d, 0.46, 0.8], [x - 0.6 - d, 0.76, 1.06], [x - 0.6 - d, 0.8, 1.21]], 0.011, M.copper(), 22); rbox(T, 0.05, 0.05, 0.05, m.tin(), x, y, 0.35, 0.008, false); rbox(T, 0.012, 0.012, 0.09, M.red(), x, y + 0.04, 0.37, 0.003, false); });
 
-    // 5. 發電機端 (Alternator) — 工業銀灰烤漆
-    const alternatorMat = new THREE.MeshStandardMaterial({ color: 0x3f3f46, metalness: 0.75, roughness: 0.25 });
-    const alternator = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 1.15, 24), alternatorMat);
-    alternator.rotation.z = Math.PI / 2;
-    alternator.position.set(1.15, 0.88, 0);
-    engineGroup.add(alternator);
-
-    // 6. 發電機內部的銅繞組 (Copper Stator Windings) — 可從保護罩縫隙中窺見
-    const windingMat = new THREE.MeshStandardMaterial({
-        color: 0xd97706,
-        metalness: 0.98,
-        roughness: 0.1,
-        emissive: 0xb45309,
-        emissiveIntensity: 0.22
-    });
-    const copperStator = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.45, 16), windingMat);
-    copperStator.rotation.z = Math.PI / 2;
-    copperStator.position.set(1.15, 0.88, 0);
-    engineGroup.add(copperStator);
-
-    // ── [NEW DETAIL] 發電機內部冷卻風扇 (Alternator Internal Cooling Fan Rotor) ──
-    const altFanGroup = new THREE.Group();
-    altFanGroup.position.set(0.82, 0.88, 0);
-    for (let f = 0; f < 10; f++) {
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.38, 0.06), frameMat);
-        blade.rotation.x = (f * Math.PI) / 5;
-        blade.rotation.y = 0.2;
-        altFanGroup.add(blade);
-    }
-    engineGroup.add(altFanGroup);
-
-    // 7. 發電機進出風網柵 (Alternator Vents Cage)
-    const ventCageMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.6, wireframe: true });
-    const ventCage = new THREE.Mesh(new THREE.CylinderGeometry(0.47, 0.47, 1.17, 20, 1, true), ventCageMat);
-    ventCage.rotation.z = Math.PI / 2;
-    ventCage.position.set(1.15, 0.88, 0);
-    engineGroup.add(ventCage);
-
-    // 8. 引擎散熱水箱風扇 (Cooling Fan Shroud & Blades)
-    const shroudMat = new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.8, roughness: 0.4 });
-    const fanShroud = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.12, 24, 1, true), shroudMat);
-    fanShroud.rotation.z = Math.PI / 2;
-    fanShroud.position.set(-1.58, 0.88, 0);
-    engineGroup.add(fanShroud);
-
-    // 風扇扇葉 (Fan Blades)
-    const fanGroup = new THREE.Group();
-    fanGroup.position.set(-1.58, 0.88, 0);
-    for(let f=0; f<8; f++) {
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.44, 0.14), shroudMat);
-        blade.rotation.x = (f * Math.PI) / 4;
-        blade.rotation.y = 0.26; // 扭轉角
-        fanGroup.add(blade);
-    }
-    engineGroup.add(fanGroup);
-
-    // ── [NEW DETAIL] 水箱散熱上下水系統橡膠防震軟管 (Cooling Radiator Hoses & Metal Clamps) ──
-    const hoseMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.85 });
-    const clampMat = APP.materials.aluminum;
-    
-    // 上水管
-    const upperHose = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.26, 12), hoseMat);
-    upperHose.rotation.z = Math.PI / 2;
-    upperHose.position.set(-1.42, 1.25, 0.15);
-    engineGroup.add(upperHose);
-    [-1.52, -1.32].forEach(hx => {
-        const clamp = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.02, 10), clampMat);
-        clamp.rotation.z = Math.PI / 2;
-        clamp.position.set(hx, 1.25, 0.15);
-        engineGroup.add(clamp);
-    });
-
-    // 下水管
-    const lowerHose = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.26, 12), hoseMat);
-    lowerHose.rotation.z = Math.PI / 2;
-    lowerHose.position.set(-1.42, 0.52, -0.15);
-    engineGroup.add(lowerHose);
-    [-1.52, -1.32].forEach(hx => {
-        const clamp = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.02, 10), clampMat);
-        clamp.rotation.z = Math.PI / 2;
-        clamp.position.set(hx, 0.52, -0.15);
-        engineGroup.add(clamp);
-    });
-
-    // 9. 工業機油與柴油雙級濾清器 (Double Oil & Fuel Filters)
-    const filterMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, metalness: 0.4, roughness: 0.3 }); // 標誌性藍色濾清器
-    [-0.95, -0.78].forEach(x => {
-        const filter = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.22, 12), filterMat);
-        filter.position.set(x, 0.72, 0.42);
-        engineGroup.add(filter);
-        const filterCap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.03, 12), frameMat);
-        filterCap.position.set(x, 0.82, 0.42);
-        engineGroup.add(filterCap);
-    });
-
-    // ── [NEW] 新增雙重啟動電瓶與紅黑高壓接線 ──────────────────────
-    const batteryMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.5 }); // 黑色電瓶殼
-    const copperWireMat = new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.8, roughness: 0.2 }); // 紅色高壓正極電纜
-    const groundWireMat = new THREE.MeshStandardMaterial({ color: 0x05070c, roughness: 0.8 }); // 黑色負極地線
-    
-    [-0.24, 0.24].forEach(zOffset => {
-        // 啟動蓄電池組 (2組，置於發電機底座旁)
-        const batBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.18), batteryMat);
-        batBox.position.set(0.65, 0.45, zOffset);
-        engineGroup.add(batBox);
-
-        // 電瓶金屬端子螺帽與正負極彩色保護蓋
-        [-0.07, 0.07].forEach(bx => {
-            const termMat = bx < 0 ? copperWireMat : groundWireMat;
-            const batTerm = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.02, 8), termMat);
-            batTerm.position.set(0.65 + bx, 0.54, zOffset);
-            engineGroup.add(batTerm);
-            
-            // 螺帽固定小墊片
-            const washer = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.005, 6), APP.materials.aluminum);
-            washer.position.set(0.65 + bx, 0.53, zOffset);
-            engineGroup.add(washer);
-        });
-
-        // 橫跨電池上方的金屬固定壓板與拉桿螺栓 (Battery Clamps)
-        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.012, 0.22), APP.materials.aluminum);
-        strap.position.set(0.65, 0.542, zOffset);
-        engineGroup.add(strap);
-        [-0.1, 0.1].forEach(bz => {
-            const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.2, 6), APP.materials.aluminum);
-            rod.position.set(0.65, 0.44, zOffset + bz);
-            engineGroup.add(rod);
-        });
-
-        // 高壓電纜線管 (紅/黑粗線模擬啟動線路，連接至引擎起步機，加粗並美化)
-        const cable = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.35, 0.024), zOffset < 0 ? groundWireMat : copperWireMat);
-        cable.position.set(0.62, 0.68, zOffset);
-        cable.rotation.z = -0.32;
-        engineGroup.add(cable);
-    });
-
-    // ── [NEW] 引擎進氣系統與雙側高精度空氣濾清器筒 (Dual Air Filters & Intake Manifold) ────
-    const filterBodyMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 }); // 黑色消光濾筒
-    const tubeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.9, roughness: 0.2 }); // 亮銀色進氣岐管
-    
-    [-0.32, 0.32].forEach(zOffset => {
-        // 進氣濾清器雙圓筒 (Air Intake Filters)
-        const airFilter = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.32, 16), filterBodyMat);
-        airFilter.rotation.x = Math.PI / 2;
-        airFilter.position.set(-1.12, 1.36, zOffset);
-        engineGroup.add(airFilter);
-
-        // 濾清器亮銀束環固定帶 (Clamps)
-        const clamp = new THREE.Mesh(new THREE.CylinderGeometry(0.136, 0.136, 0.02, 16), tubeMat);
-        clamp.rotation.x = Math.PI / 2;
-        clamp.position.set(-1.12, 1.36, zOffset);
-        engineGroup.add(clamp);
-
-        // 連接至渦輪的 90度 亮銀彎管 (Bent Intake Tubes)
-        const runTube = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.065, 0.065), tubeMat);
-        runTube.position.set(-0.88, 1.48, zOffset * 0.6);
-        runTube.rotation.z = 0.25;
-        engineGroup.add(runTube);
-    });
-
-    // ── [NEW] 高精度發電機頂部大功率接線盒 (Terminal Wiring Box) ─────────────────────
-    const junctionBox = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.34, 0.55), alternatorMat);
-    junctionBox.position.set(1.15, 1.46, 0); // 置於發電機組頂部
-    engineGroup.add(junctionBox);
-
-    // 接線盒側邊螺栓
-    for(let xB=0; xB<2; xB++) {
-        [-0.22, 0.22].forEach(zb => {
-            const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.02, 6), APP.materials.aluminum);
-            bolt.rotation.x = Math.PI / 2;
-            bolt.position.set(1.0 + xB * 0.3, 1.46, zb);
-            engineGroup.add(bolt);
-        });
-    }
-
-    // ── [NEW] 引擎控制壓力/機油溫度實體指針儀表板 (Mechanical Dial Gauges) ─────────────
-    const dialFrame = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.22, 0.02), frameMat);
-    dialFrame.position.set(-0.35, 1.25, 0.44); // 面向通道側的外側表面
-    engineGroup.add(dialFrame);
-
-    // 三個彩色迷你圓指針儀表 (Dials)
-    [0xef4444, 0x3b82f6, 0x10b981].forEach((color, idx) => {
-        const dialPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.008, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-        dialPlate.rotation.x = Math.PI / 2;
-        dialPlate.position.set(-0.46 + idx * 0.11, 1.25, 0.452);
-        engineGroup.add(dialPlate);
-
-        // 紅色指針 (Needles)
-        const needle = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.038, 0.004), new THREE.MeshBasicMaterial({ color: 0xdc2626 }));
-        needle.rotation.z = -0.5 + idx * 0.6;
-        needle.position.set(-0.46 + idx * 0.11, 1.25, 0.458);
-        engineGroup.add(needle);
-    });
-
-    // ── [NEW DETAIL] 高壓共軌柴油噴射系統管道 (Common Rail Fuel Injection Lines) ──
-    const railTube = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.5, 8), APP.materials.aluminum);
-    railTube.rotation.z = Math.PI / 2;
-    railTube.position.set(-0.35, 1.34, 0.28);
-    engineGroup.add(railTube);
-    
-    for (let p = 0; p < 4; p++) {
-        const fuelPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.12, 6), APP.materials.copper);
-        fuelPipe.position.set(-0.85 + p * 0.34, 1.38, 0.24);
-        fuelPipe.rotation.x = -0.3;
-        engineGroup.add(fuelPipe);
-    }
-
-    // ── [NEW DETAIL] 引擎-發電機聯軸器飛輪防護外殼與轉軸 (Engine-Alternator Coupling & Flywheel Housing) ──
-    const couplingHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.18, 24), frameMat);
-    couplingHousing.rotation.z = Math.PI / 2;
-    couplingHousing.position.set(0.52, 0.88, 0);
-    engineGroup.add(couplingHousing);
-
-    const innerShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.24, 12), APP.materials.aluminum);
-    innerShaft.rotation.z = Math.PI / 2;
-    innerShaft.position.set(0.52, 0.88, 0);
-    engineGroup.add(innerShaft);
-
-    // ── [NEW DETAIL] 黃色手拉式機油量尺針 (Engine Oil Dipstick) ──
-    const dipstickLoop = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 6, 12), canopyMat);
-    dipstickLoop.position.set(-0.08, 1.05, 0.44);
-    dipstickLoop.rotation.y = Math.PI / 2;
-    engineGroup.add(dipstickLoop);
-
-    const dipstickTube = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.26, 8), APP.materials.aluminum);
-    dipstickTube.rotation.z = -0.3;
-    dipstickTube.position.set(-0.04, 0.94, 0.44);
-    engineGroup.add(dipstickTube);
-
-    // ── [NEW DETAIL] 電子控制單元 (ECU) 與彩色感測線束 (Engine Control Unit & Wiring Harness) ──
-    const ecuBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, 0.08), APP.materials.aluminum);
-    ecuBox.position.set(0.1, 0.98, -0.44);
-    engineGroup.add(ecuBox);
-
-    const wireColors = [0xef4444, 0x3b82f6, 0x22c55e, 0xfbbf24];
-    wireColors.forEach((colorCode, wIdx) => {
-        const wireMat = new THREE.MeshStandardMaterial({ color: colorCode, roughness: 0.5 });
-        const wire = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.12, 0.008), wireMat);
-        wire.position.set(0.04 + wIdx * 0.03, 0.84, -0.44);
-        wire.rotation.z = 0.2 - wIdx * 0.1;
-        engineGroup.add(wire);
-    });
-
-    genset.add(engineGroup);
-
-    // ── 建立外殼防護群組 (Canopy Assembly) ──────────────────────────
-    const canopyAssembly = new THREE.Group();
-
-    // 3. 主機防音外殼 (Canopy)
-    const canopyGeo = new THREE.BoxGeometry(4.8, 1.8, 1.8);
-    const canopy = new THREE.Mesh(canopyGeo, canopyMat);
-    canopy.position.set(0, 1.3, 0);
-    canopyAssembly.add(canopy);
-
-    // 4. 高細節檢修門生成器 (帶橡膠條、把手、絞鏈)
-    const createDoor = (x, z, rotationY) => {
-        const doorGroup = new THREE.Group();
-        // 底部橡膠防水墊
-        const seal = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 0.02), rubberMat);
-        // 金屬門板
-        const panel = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.35, 0.04), darkPanelMat);
-        panel.position.z = 0.02;
-        // 把手
-        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.06), pipeMat);
-        handle.position.set(0.45, 0, 0.04);
-        // 絞鏈 (Hinges)
-        const hinge1 = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.1), frameMat);
-        hinge1.position.set(-0.58, 0.4, 0.02);
-        const hinge2 = hinge1.clone();
-        hinge2.position.set(-0.58, -0.4, 0.02);
-        
-        doorGroup.add(seal, panel, handle, hinge1, hinge2);
-        doorGroup.position.set(x, 1.3, z);
-        doorGroup.rotation.y = rotationY;
-        return doorGroup;
-    };
-
-    // 兩側共部署 6 扇檢修門
-    canopyAssembly.add(createDoor(-1.4, 0.9, 0));
-    canopyAssembly.add(createDoor(0, 0.9, 0));
-    canopyAssembly.add(createDoor(1.4, 0.9, 0));
-    canopyAssembly.add(createDoor(-1.4, -0.9, Math.PI));
-    canopyAssembly.add(createDoor(0, -0.9, Math.PI));
-    canopyAssembly.add(createDoor(1.4, -0.9, Math.PI));
-
-    // 5. 前端高密度散熱水箱百葉 (Radiator Louvers) - 空心外框與高對比金屬葉片
-    const grilleGroup = new THREE.Group();
-    // 深色凹槽背景板，強化鏤空陰影感
-    const grilleBack = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.42, 1.52), grilleBackMat);
-    grilleBack.position.set(0.02, 0, 0);
-    grilleGroup.add(grilleBack);
-    
-    // 空心外框四件套 (組合成與原 0.1 x 1.5 x 1.6 完全相同的外形界限)
-    const borderTop = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 1.6), frameMat);
-    borderTop.position.set(0, 0.72, 0);
-    const borderBottom = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 1.6), frameMat);
-    borderBottom.position.set(0, -0.72, 0);
-    const borderLeft = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.5, 0.06), frameMat);
-    borderLeft.position.set(0, 0, -0.77);
-    const borderRight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.5, 0.06), frameMat);
-    borderRight.position.set(0, 0, 0.77);
-    grilleGroup.add(borderTop, borderBottom, borderLeft, borderRight);
-    
-    // 亮銀灰色金屬葉片 (Louver Blades)
-    for(let i=0; i<12; i++) {
-        const louver = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 1.5), louverBladeMat);
-        louver.position.set(-0.02, 0.65 - (i * 0.12), 0);
-        louver.rotation.z = Math.PI / 6; // 傾斜百葉
-        grilleGroup.add(louver);
-    }
-    grilleGroup.position.set(-2.4, 1.3, 0);
-    canopyAssembly.add(grilleGroup);
-
-    // 6. 側邊數位控制面板與緊急停止按鈕 (Side HMI Control Panel & E-Stop)
-    const hmiGroup = new THREE.Group();
-    // 控制箱體 (極薄壁掛式，貼合在黃色外殼側邊)
-    const cBox = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.8, 0.12), darkPanelMat);
-    hmiGroup.add(cBox);
-    // HMI 邊框與 LCD 螢幕
-    const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.34, 0.02), rubberMat);
-    bezel.position.set(-0.06, 0.16, 0.06);
-    hmiGroup.add(bezel);
-    const lcd = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.3), screenMat);
-    lcd.position.set(-0.06, 0.16, 0.071);
-    hmiGroup.add(lcd);
-    // E-Stop 紅色按鈕與黃色底座
-    const eStopBase = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 10), new THREE.MeshStandardMaterial({color: 0xeab308}));
-    eStopBase.rotation.x = Math.PI / 2;
-    eStopBase.position.set(0.22, -0.16, 0.06);
-    const eStopBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.04, 10), dangerMat);
-    eStopBtn.rotation.x = Math.PI / 2;
-    eStopBtn.position.set(0.22, -0.16, 0.08);
-    hmiGroup.add(eStopBase, eStopBtn);
-    // 狀態指示燈
-    for (let i = 0; i < 2; i++) {
-        const light = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.02, 8), new THREE.MeshStandardMaterial({color: i===0?0x10b981:0xef4444, emissive: i===0?0x10b981:0xef4444, emissiveIntensity: 0.5}));
-        light.rotation.x = Math.PI / 2;
-        light.position.set(0.22, 0.04 + (i * 0.12), 0.06);
-        hmiGroup.add(light);
-    }
-    // 將整個控制箱體放置於黃色外殼的右側（z = 0.9m），靠近發電機端（x = 1.6m）
-    hmiGroup.position.set(1.6, 1.25, 0.9);
-    canopyAssembly.add(hmiGroup);
-
-    // 10. [NEW] 後端發電機室冷風吸氣口百葉 (Air Intake Louvers) - 空心外框與高對比金屬葉片
-    const intakeGrilleGroup = new THREE.Group();
-    // 深色凹槽背景板，強化鏤空陰影感
-    const intakeBack = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.42, 1.52), grilleBackMat);
-    intakeBack.position.set(-0.02, 0, 0);
-    intakeGrilleGroup.add(intakeBack);
-    
-    // 空心外框四件套 (組合成與原 0.1 x 1.5 x 1.6 完全相同的外形界限)
-    const intakeBorderTop = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 1.6), frameMat);
-    intakeBorderTop.position.set(0, 0.72, 0);
-    const intakeBorderBottom = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 1.6), frameMat);
-    intakeBorderBottom.position.set(0, -0.72, 0);
-    const intakeBorderLeft = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.5, 0.06), frameMat);
-    intakeBorderLeft.position.set(0, 0, -0.77);
-    const intakeBorderRight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.5, 0.06), frameMat);
-    intakeBorderRight.position.set(0, 0, 0.77);
-    intakeGrilleGroup.add(intakeBorderTop, intakeBorderBottom, intakeBorderLeft, intakeBorderRight);
-    
-    // 亮銀灰色金屬葉片 (Louver Blades)
-    for (let i = 0; i < 12; i++) {
-        const louver = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 1.5), louverBladeMat);
-        louver.position.set(0.02, 0.65 - (i * 0.12), 0);
-        louver.rotation.z = -Math.PI / 6; // 傾斜百葉 (朝向下方，防止雨水吸入)
-        intakeGrilleGroup.add(louver);
-    }
-    intakeGrilleGroup.position.set(2.4, 1.3, 0);
-    canopyAssembly.add(intakeGrilleGroup);
-
-    // 7. 屋頂排氣消音系統 (Exhaust Silencer with Brackets)
-    const mufflerGroup = new THREE.Group();
-    // 橫置主消音鼓
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 2.2, 32), pipeMat);
-    drum.rotation.z = Math.PI / 2;
-    mufflerGroup.add(drum);
-    
-    // 避震雙重金屬箍環 (Exhaust Muffler Clamps)
-    [-0.6, 0.6].forEach(xOff => {
-        const clampMat = APP.materials.aluminum;
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.016, 6, 32), clampMat);
-        ring.position.set(xOff, 0, 0);
-        ring.rotation.y = Math.PI / 2;
-        mufflerGroup.add(ring);
-        
-        // 箍環兩側的連接凸耳與固定螺栓 (Bolted Flange Ear)
-        [-0.37, 0.37].forEach(zOff => {
-            const ear = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.06, 0.04), frameMat);
-            ear.position.set(xOff, 0, zOff);
-            mufflerGroup.add(ear);
-            const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.08, 6), APP.materials.aluminum);
-            bolt.position.set(xOff, 0, zOff);
-            mufflerGroup.add(bolt);
-        });
-    });
-
-    // 固定支架 (Flanges/Brackets)
-    const bracketGeo = new THREE.BoxGeometry(0.1, 0.2, 0.65);
-    const bracket1 = new THREE.Mesh(bracketGeo, frameMat);
-    bracket1.position.set(-0.6, -0.3, 0);
-    const bracket2 = new THREE.Mesh(bracketGeo, frameMat);
-    bracket2.position.set(0.6, -0.3, 0);
-    mufflerGroup.add(bracket1, bracket2);
-
-    // 為 bracket 加裝固定基座墊片與避震彈簧 (Vibration Isolator Springs)
-    [-0.6, 0.6].forEach(xOff => {
-        [-0.22, 0.22].forEach(zOff => {
-            // 避震底座
-            const isoBase = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.08), frameMat);
-            isoBase.position.set(xOff, -0.42, zOff);
-            mufflerGroup.add(isoBase);
-            
-            // 避震彈簧 (以亮金屬圓柱體代替)
-            const spring = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.08, 8), APP.materials.aluminum);
-            spring.position.set(xOff, -0.38, zOff);
-            mufflerGroup.add(spring);
-        });
-    });
-    // 垂直排氣管 (連接引擎)
-    const vPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.6, 16), darkPanelMat);
-    vPipe.position.set(0.8, -0.5, 0);
-    mufflerGroup.add(vPipe);
-    // 防燙隔熱金屬網 (Heat Shield) 
-    const cageMat = new THREE.MeshStandardMaterial({color: 0xaaaaaa, wireframe: true});
-    const cage = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.5, 12), cageMat);
-    cage.position.set(0.8, -0.5, 0);
-    mufflerGroup.add(cage);
-    // 尾段排氣管與防雨帽 (Rain Cap)
-    const outPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.6, 16), pipeMat);
-    outPipe.position.set(-0.9, 0.5, 0);
-    mufflerGroup.add(outPipe);
-    const rainCap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.02, 16), frameMat);
-    rainCap.position.set(-0.9, 0.8, 0.04);
-    rainCap.rotation.x = -Math.PI / 5;
-    mufflerGroup.add(rainCap);
-    mufflerGroup.position.set(0, 2.6, 0);
-    canopyAssembly.add(mufflerGroup);
-
-    // 8. 警示標語 (Danger Decals)
-    const dangerLabel = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.15), dangerMat);
-    dangerLabel.position.set(0.6, 1.8, 0.93);
-    canopyAssembly.add(dangerLabel);
-
-    genset.add(canopyAssembly);
-    genset.canopyAssembly = canopyAssembly;
-    genset.engineGroup = engineGroup;
-    genset.fanGroup = fanGroup;
-    genset.altFanGroup = altFanGroup;
-
-    // 9. [NEW] 排氣口冒煙效果粒子組 (Exhaust Smoke Particle Group)
-    const smokeGroup = new THREE.Group();
-    smokeGroup.position.set(-0.9, 3.4, 0);
-    const smokeMat = new THREE.MeshBasicMaterial({
-        color: 0x334155, // slate-600
-        transparent: true,
-        opacity: 0.0,
-        depthWrite: false
-    });
-    for (let i = 0; i < 15; i++) {
-        const particle = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), smokeMat.clone());
-        particle.position.set(
-            -0.02 + Math.random() * 0.04,
-            -Math.random() * 0.6,
-            -0.02 + Math.random() * 0.04
-        );
-        particle.userData = {
-            speedY: 0.016 + Math.random() * 0.02,
-            speedX: -0.004 + Math.random() * 0.008,
-            speedZ: -0.004 + Math.random() * 0.008,
-            growSpeed: 0.008 + Math.random() * 0.012
-        };
-    smokeGroup.add(particle);
-    }
-    genset.add(smokeGroup);
-    genset.smokeGroup = smokeGroup;
-
-    // ── [NEW] 柴油日用油箱 (Diesel Day Tank) ──────────────────────────
-    const dayTank = new THREE.Group();
-    dayTank.position.set(0, 0, -1.55); // 位於發電機南側底座旁 (局部座標)
-
-    // 1. 油箱主體 (Tank Body) - 黃色金屬烤漆
-    const tankBodyMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.5, roughness: 0.3 });
-    const tankBody = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.2, 0.72), tankBodyMat);
-    tankBody.position.y = 0.6;
-    tankBody.castShadow = true;
-    tankBody.receiveShadow = true;
-    dayTank.add(tankBody);
-
-    // 2. 油箱底座角架 (Tank Feet)
-    for (let tx = -0.32; tx <= 0.32; tx += 0.64) {
-        for (let tz = -0.32; tz <= 0.32; tz += 0.64) {
-            const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.08, 6), frameMat);
-            foot.position.set(tx, 0.04, tz);
-            dayTank.add(foot);
-        }
-    }
-
-    // 3. 玻璃管油位計 (Fuel Level Gauge)
-    const gaugeFrameMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.8 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, roughness: 0.1 });
-    const fuelRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 }); // 紅色油位線
-
-    // 儀表背板
-    const gaugeBack = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.02), gaugeFrameMat);
-    gaugeBack.position.set(0.365, 0.6, 0);
-    gaugeBack.rotation.y = Math.PI / 2; // 面向外側 (Z = -1.55 面向南側)
-    dayTank.add(gaugeBack);
-
-    // 玻璃保護管
-    const glassTube = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.8, 8), glassMat);
-    glassTube.position.set(0.38, 0.6, 0);
-    dayTank.add(glassTube);
-
-    // 紅色液位線 (油位 85%)
-    const fuelLevel = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.68, 8), fuelRedMat);
-    fuelLevel.position.set(0.38, 0.6 - 0.06, 0);
-    dayTank.add(fuelLevel);
-
-    // 4. 頂部注油口與進油法蘭 (Filler & Inlets)
-    const inletPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 8), pipeMat);
-    inletPipe.position.set(-0.2, 1.25, -0.2);
-    dayTank.add(inletPipe);
-    const inletCap = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 10), dangerMat); // 紅色防護蓋
-    inletCap.position.set(-0.2, 1.31, -0.2);
-    dayTank.add(inletCap);
-
-    // 5. 頂部呼吸閥/安全閥 (Breather Valve)
-    const breatherBody = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.16, 8), pipeMat);
-    breatherBody.position.set(0.2, 1.28, 0.2);
-    dayTank.add(breatherBody);
-    const breatherCap = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2), frameMat);
-    breatherCap.position.set(0.2, 1.36, 0.2);
-    dayTank.add(breatherCap);
-
-    // 6. 底部排污球閥 (Drain Valve)
-    const drainPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.08, 8), pipeMat);
-    drainPipe.position.set(0, -0.04, 0);
-    dayTank.add(drainPipe);
-
-    // 7. 聯絡柴油管線 (Copper Fuel Supply Pipeline)
-    const fuelMat = APP.materials.copper || new THREE.MeshStandardMaterial({ color: 0xb45309, metalness: 0.8, roughness: 0.2 });
-    
-    // 段1: 油箱到底部 (Z = 0.1 -> 0.7)
-    const fSeg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.75, 8), fuelMat);
-    fSeg1.rotation.x = Math.PI / 2;
-    fSeg1.position.set(0.18, 0.06, 0.325);
-    dayTank.add(fSeg1);
-
-    // 段2: 橫行至發電機 (X = 0.18 -> -0.35)
-    const fSeg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.53, 8), fuelMat);
-    fSeg2.rotation.z = Math.PI / 2;
-    fSeg2.position.set(-0.085, 0.06, 0.7);
-    dayTank.add(fSeg2);
-
-    // 段3: 立管直升進入發電機內部 (Y = 0.06 -> 1.32)
-    const fSeg3 = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.26, 8), fuelMat);
-    fSeg3.position.set(-0.35, 0.69, 0.7);
-    dayTank.add(fSeg3);
-
-    // 段4: 接管，從立管 (Z = 0.7) 連接到 common rail (Z = 0.28, Y = 1.32)
-    const fSeg4 = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 8), fuelMat);
-    fSeg4.rotation.x = Math.PI / 2;
-    fSeg4.position.set(-0.35, 1.32, 0.49);
-    dayTank.add(fSeg4);
-
-    // 將 Day Tank 加入 genset (直接作為 genset 的子物件)
-    genset.add(dayTank);
-
-    // 陰影設定
-    genset.traverse((child) => {
-        if (child.isMesh) {
-            child.castShadow = true;
-            child.receiveShadow = true;
-        }
-    });
-
-    return genset;
+  Object.assign(genset, { canopyAssembly: C, engineGroup: E, fanGroup: fg, altFanGroup: af, smokeGroup: S });
+  return genset;
 }

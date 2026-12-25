@@ -1,12 +1,14 @@
 // ═══════════════════════════════════════════════════════════════════
 // 管路/配件幾何工具 (THREE r128)
 // - 直管 + 長半徑彎頭 (1.5D)，法蘭含螺栓 (InstancedMesh)
+// - 配件由 PlantParts 建模、同規格共用範本；finalize() 將管路合併成少數網格
 // - 蝶閥(手動/電動)、止回閥、Y 型過濾器、防震軟管、同心/偏心大小頭
 // - 吊架/落地支架自動配置，管線干涉檢查
 // ═══════════════════════════════════════════════════════════════════
 const PlantKit = (() => {
   const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
   const UP = V3(0, 1, 0);
+  const K = PlantParts;
   const toV = p => (p && p.isVector3 ? p.clone() : V3(p[0], p[1], p[2]));
 
   const SERVICES = {
@@ -51,6 +53,13 @@ const PlantKit = (() => {
     return best;
   }
 
+  // 螺栓：螺桿 + 兩端六角螺帽，合成一個幾何供 InstancedMesh 使用
+  function mergeSimple(grp) {
+    const p = [], n = [], uv = [], ix = [], v = V3(0, 0, 0);
+    grp.children.forEach(c => { c.updateMatrix(); const q = c.geometry.attributes, o = p.length / 3; for (let i = 0; i < q.position.count; i++) { p.push(...v.fromBufferAttribute(q.position, i).applyMatrix4(c.matrix).toArray()); n.push(q.normal.getX(i), q.normal.getY(i), q.normal.getZ(i)); uv.push(0, 0); } ix.push(...Array.from(c.geometry.index.array, i => i + o)); });
+    return K.geom(p, n, uv, ix);
+  }
+
   class Kit {
     constructor(scene, opt = {}) {
       this.scene = scene;
@@ -66,6 +75,8 @@ const PlantKit = (() => {
       this.boxes = [];       // {box, name}
       this.links = new Set();
       this.bolts = [];
+      this.spools = [];      // 直管段，finalize 時建立
+      this.cuts = [];
       this.runSeq = 0;
       this.PIPE = PLANT_SPEC.PIPE;
       this._initMats();
@@ -75,11 +86,12 @@ const PlantKit = (() => {
     _initMats() {
       const M = (k, o) => (this.mats[k] = new THREE.MeshStandardMaterial(o));
       M('steel', { color: 0x334155, metalness: 0.8, roughness: 0.4 });
-      M('galv', { color: 0x9ca3af, metalness: 0.85, roughness: 0.35 });
+      M('sealant', { color: 0xa33a2a, metalness: 0, roughness: 0.9 });
+      M('galv', { color: 0xaab2bc, metalness: 0.85, roughness: 0.35 });
       M('flange', { color: 0x64748b, metalness: 0.85, roughness: 0.3 });
-      M('bolt', { color: 0xcbd5e1, metalness: 0.9, roughness: 0.25 });
-      M('castIron', { color: 0x475569, metalness: 0.6, roughness: 0.45 });
-      M('valveBlue', { color: 0x1e40af, metalness: 0.5, roughness: 0.45 });
+      M('bolt', { color: 0xc2cad4, metalness: 0.85, roughness: 0.32 });
+      M('castIron', { color: 0x4a5a70, metalness: 0.45, roughness: 0.48 });
+      M('valveBlue', { color: 0x2f55a0, metalness: 0.5, roughness: 0.45 });
       M('actuator', { color: 0xea580c, metalness: 0.4, roughness: 0.45 });
       M('handwheel', { color: 0xdc2626, metalness: 0.4, roughness: 0.4 });
       M('gearbox', { color: 0x1f2937, metalness: 0.5, roughness: 0.5 });
@@ -87,13 +99,15 @@ const PlantKit = (() => {
       M('yellow', { color: 0xfacc15, metalness: 0.3, roughness: 0.5 });
       M('green', { color: 0x16a34a, metalness: 0.4, roughness: 0.5 });
       M('gaugeFace', { color: 0xffffff, roughness: 0.3 });
-      M('brass', { color: 0xb08d57, metalness: 0.7, roughness: 0.35 });
+      M('brass', { color: 0xc09a4a, metalness: 0.85, roughness: 0.35 });
       M('concrete', { color: 0x6b7280, roughness: 0.95 });
       M('support', { color: 0xb45309, metalness: 0.5, roughness: 0.55 }); // 支架 (防鏽漆)
       M('sleeve', { color: 0x9ca3af, metalness: 0.6, roughness: 0.5 });
       this._arrowTex = {};
+      this.tone = {};
       Object.entries(SERVICES).forEach(([k, s]) => {
-        this.mats['solid_' + k] = new THREE.MeshStandardMaterial({ color: s.color, metalness: 0.35, roughness: 0.45 });
+        const col = this.tone[k] = '#' + new THREE.Color(s.color).offsetHSL(0, -0.22, -0.03).getHexString();   // 3D 內略降彩度
+        this.mats['solid_' + k] = new THREE.MeshStandardMaterial({ color: col, metalness: 0.2, roughness: 0.42 });
       });
     }
     _arrowCanvas(color) {
@@ -101,20 +115,20 @@ const PlantKit = (() => {
       c.width = 64; c.height = 256;
       const g = c.getContext('2d');
       g.fillStyle = color; g.fillRect(0, 0, 64, 256);
-      g.fillStyle = 'rgba(255,255,255,0.38)';
+      g.fillStyle = 'rgba(255,255,255,0.62)';
       g.beginPath();
-      g.moveTo(32, 20); g.lineTo(60, 100); g.lineTo(40, 100); g.lineTo(40, 220);
-      g.lineTo(24, 220); g.lineTo(24, 100); g.lineTo(4, 100); g.fill();
+      g.moveTo(32, 70); g.lineTo(48, 116); g.lineTo(37, 116); g.lineTo(37, 190);
+      g.lineTo(27, 190); g.lineTo(27, 116); g.lineTo(16, 116); g.fill();
       return c;
     }
     // 每個 (服務, 流動群組) 一個材質，動畫時移動貼圖 offset
     flowMat(svc, group = 'main') {
       const key = 'flow_' + svc + '_' + group;
       if (this.mats[key]) return this.mats[key];
-      if (!this._arrowTex[svc]) this._arrowTex[svc] = this._arrowCanvas(SERVICES[svc].color);
+      if (!this._arrowTex[svc]) this._arrowTex[svc] = this._arrowCanvas(this.tone[svc]);
       const tex = new THREE.CanvasTexture(this._arrowTex[svc]);
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      const m = new THREE.MeshStandardMaterial({ map: tex, metalness: 0.3, roughness: 0.45 });
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8;
+      const m = new THREE.MeshStandardMaterial({ map: tex, metalness: 0.2, roughness: 0.42 });
       m.userData = { flowGroup: group, svc };
       this.mats[key] = m;
       this.flowMats.push(m);
@@ -162,12 +176,7 @@ const PlantKit = (() => {
         const e = b.clone().addScaledVector(d, -trimIn[i + 1]);
         const len = s.distanceTo(e);
         if (len > 1e-3) {
-          const g = new THREE.CylinderGeometry(r, r, len, 20, 1, true);
-          const uv = g.attributes.uv;
-          for (let k = 0; k < uv.count; k++) uv.setY(k, uv.getY(k) * len * 0.8);
-          const m = new THREE.Mesh(g, mat);
-          this.place(m, s.clone().add(e).multiplyScalar(0.5), d);
-          this.add(m, grp);
+          this.spools.push({ s, d, len, r, mat, svc, grp, wa: i > 0, wb: i < n - 2 });
           this.segs.push({ a: s, b: e, r, run });
         }
       }
@@ -175,17 +184,44 @@ const PlantKit = (() => {
       this.root.add(grp);
       return { run, pts: Q, r, dn, svc, group: grp };
     }
+    // 管段實體：扣除 cuts (閥件、軟管等內部不該有管) 後分段建立
+    _spool({ s, d, len, r, mat, svc, grp, wa, wb }) {
+      const v = V3(0, 0, 0), hit = [];
+      this.cuts.forEach(c => { v.copy(c.p).sub(s); const t = v.dot(d); if (Math.abs(c.d.dot(d)) > 0.99 && t > -c.h && t < len + c.h && v.addScaledVector(d, -t).length() < 0.02) hit.push([t - c.h, t + c.h]); });
+      hit.sort((a, b) => a[0] - b[0]);
+      const part = (a, b) => {
+        const L = b - a; if (L < 0.004) return;
+        const g = new THREE.CylinderGeometry(r, r, L, 36, 1, true), uv = g.attributes.uv, nu = Math.max(2, Math.round(r * Math.PI * 2 / 0.42));   // nu：圓周上的箭頭數
+        for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * nu, (a + uv.getY(k) * L) * 0.8);
+        const m = new THREE.Mesh(g, mat); this.place(m, s.clone().addScaledVector(d, (a + b) / 2), d); this.add(m, grp);
+        [a, b].forEach((t, i) => { const c = new THREE.Mesh(this.geo('cap' + r, () => new THREE.CircleGeometry(r, 36)), this.mats['solid_' + svc]); c.position.copy(s).addScaledVector(d, t); c.quaternion.setFromUnitVectors(V3(0, 0, 1), i ? d : d.clone().negate()); grp.add(c); });
+        this._joints(s.clone().addScaledVector(d, a), d, L, r, svc, grp, wa && a === 0, wb && b === len);
+      };
+      let a = 0; hit.forEach(([x, y]) => { if (x > a) part(a, x); a = Math.max(a, y); }); if (a < len) part(a, len);
+    }
+    cut(p, d, h) { this.cuts.push({ p: p.clone(), d: d.clone(), h }); }
+    // 保溫管：外覆金屬皮束帶；裸管：焊道
+    _joints(s, d, len, r, svc, grp, wa, wb) {
+      const ins = SERVICES[svc].insul > 0, m = ins ? this.mats.galv : this.mats['solid_' + svc], w = ins ? 0.012 : 0.006, e = ins ? 0.003 : 0.004;
+      const ring = t => { const o = new THREE.Mesh(K.latheG([[r, -w], [r + e, -w * 0.6], [r + e, w * 0.6], [r, w]], 36), m); this.place(o, s.clone().addScaledVector(d, t), d); grp.add(o); };
+      if (ins) for (let i = 0, k = Math.max(1, Math.round(len / 1.0)); i <= k; i++) { const t = Math.min(len - 0.02, Math.max(0.02, i / k * len)); if (len > 0.3) ring(t); }
+      else { if (wa) ring(0); if (wb) ring(len); }
+    }
     _elbow(p0, p, p1, R, r, mat, parent, run) {
       const a = p.clone().sub(p0).normalize(), b = p1.clone().sub(p).normalize();
       const S = p.clone().addScaledVector(a, -R), E = p.clone().addScaledVector(b, R);
       const C = S.clone().addScaledVector(b, R);
       const X = S.clone().sub(C).normalize(), Y = E.clone().sub(C).normalize();
       const Z = X.clone().cross(Y);
-      const g = new THREE.TorusGeometry(R, r, 14, 12, Math.PI / 2);
+      const g = new THREE.TorusGeometry(R, r, 36, 18, Math.PI / 2);
       const m = new THREE.Mesh(g, mat);
       m.matrixAutoUpdate = false;
       m.matrix.makeBasis(X, Y, Z).setPosition(C);
       this.add(m, parent);
+      if (r > 0.1) for (let i = 1; i < 4; i++) {              // 蝦米節接縫
+        const a = i / 4 * Math.PI / 2, x = X.clone().multiplyScalar(Math.cos(a)).addScaledVector(Y, Math.sin(a)), o = new THREE.Mesh(this.geo('sm' + r, () => new THREE.TorusGeometry(r, 0.0035, 5, 36)), mat);
+        o.position.copy(C).addScaledVector(x, R); o.quaternion.setFromUnitVectors(V3(0, 0, 1), Z.clone().cross(x)); parent.add(o);
+      }
       const mid = C.clone().addScaledVector(X.clone().add(Y).normalize(), R);
       this.segs.push({ a: S, b: mid, r, run }, { a: mid, b: E, r, run });
     }
@@ -194,16 +230,24 @@ const PlantKit = (() => {
     // 主管接支管處的補強圈 (焊接三通)
     tee(p, dir, header, branchDn) {
       const rb = this.PIPE[branchDn].od / 2;
-      const m = new THREE.Mesh(this.geo('tee' + branchDn, () => new THREE.CylinderGeometry(rb * 1.12, rb * 1.25, 0.08, 18)), this.mats['solid_' + header.svc]);
+      const e = SERVICES[header.svc].insul;
+      const m = new THREE.Mesh(K.latheG([[rb * 1.3 + e, -0.05], [rb * 1.18 + e, -0.005], [rb * 1.06 + e, 0.03], [rb + e, 0.045]], 32), this.mats['solid_' + header.svc]);
       this.place(m, toV(p).addScaledVector(dir, header.r), dir);
       this.add(m);
     }
 
     // ── 法蘭 / 配件 ────────────────────────────────────────
+    // 配件範本：局部 +y = 流向 d、+z = 閥桿/朝上方向；同規格只建一次
+    _basis(d, up) { const Y = d.clone().normalize(), Z = up.clone().addScaledVector(Y, -up.dot(Y)).normalize(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(Y.clone().cross(Z), Y, Z)); }
+    fit(key, p, d, up, build) {
+      const o = K.template(key, build); o.userData.raw = false;
+      o.position.copy(toV(p)); o.quaternion.copy(this._basis(d, up)); this.root.add(o); return o;
+    }
     flange(p, d, dn, opt = {}) {
       const P = this.PIPE[dn];
       const t = opt.thick || 0.03;
-      const m = new THREE.Mesh(this.geo('fl' + dn + t, () => new THREE.CylinderGeometry(P.fl / 2, P.fl / 2, t, 28)), this.mats.flange);
+      const R = P.fl / 2, ri = P.od / 2 + 0.012;
+      const m = new THREE.Mesh(K.latheG([[0, -t / 2], [ri, -t / 2], [R - 0.004, -t / 2], [R, -t / 2 + 0.004], [R, t / 2 - 0.004], [R - 0.004, t / 2], [0, t / 2]], 40), this.mats.flange);
       this.place(m, toV(p), d);
       this.add(m);
       // 螺栓
@@ -224,116 +268,112 @@ const PlantKit = (() => {
       const pc = toV(p), dd = toV(d).normalize();
       this.flange(pc, dd, dn);
       this.flange(pc.clone().addScaledVector(dd, 0.034), dd, dn);
+      this.fit('blind' + dn, pc.addScaledVector(dd, 0.049), dd, this.perpUp(dd), g => { K.torus(g, 0.035, 0.008, this.mats.bolt, 0, 0.005, 0, 'x', 16); K.drum(g, this.PIPE[dn].od * 0.36, 0.008, this.mats.flange, 0, 0.004, 0, null, { sh: false }); });
     }
-    _cyl(r1, r2, h, seg = 20) { return new THREE.CylinderGeometry(r1, r2, h, seg); }
 
     // 蝶閥 (對夾式)：motor=true 為電動閥
     butterfly(p, d, dn, opt = {}) {
-      const pc = toV(p), dd = toV(d).normalize(), P = this.PIPE[dn];
-      const g = new THREE.Group();
+      const pc = toV(p), dd = toV(d).normalize(), P = this.PIPE[dn], M = this.mats;
       this.flange(pc.clone().addScaledVector(dd, -0.075), dd, dn);
       this.flange(pc.clone().addScaledVector(dd, 0.075), dd, dn);
-      const body = new THREE.Mesh(this.geo('bfb' + dn, () => this._cyl(P.fl / 2 * 0.98, P.fl / 2 * 0.98, 0.11, 24)), opt.motor ? this.mats.castIron : this.mats.valveBlue);
-      this.place(body, pc, dd); this.add(body, g);
       const up = opt.stem ? toV(opt.stem).normalize() : this.perpUp(dd);
-      const neckL = P.fl / 2 + 0.08;
-      const neck = new THREE.Mesh(this.geo('bfn' + dn, () => this._cyl(0.035, 0.045, neckL, 10)), this.mats.castIron);
-      this.place(neck, pc.clone().addScaledVector(up, neckL / 2 + P.fl / 4), up); this.add(neck, g);
-      const top = pc.clone().addScaledVector(up, P.fl / 4 + neckL);
-      if (opt.motor) {
-        const act = new THREE.Mesh(this.geo('act', () => new THREE.BoxGeometry(0.26, 0.2, 0.2)), this.mats.actuator);
-        this.place(act, top.clone().addScaledVector(up, 0.1), up); this.add(act, g);
-        const ind = new THREE.Mesh(this.geo('actInd', () => new THREE.CylinderGeometry(0.045, 0.045, 0.05, 12)), this.mats.yellow);
-        this.place(ind, top.clone().addScaledVector(up, 0.225), up); this.add(ind, g);
-      } else {
-        const gb = new THREE.Mesh(this.geo('gb', () => new THREE.BoxGeometry(0.14, 0.12, 0.14)), this.mats.gearbox);
-        this.place(gb, top.clone().addScaledVector(up, 0.06), up); this.add(gb, g);
-        // 手輪：垂直於管軸
-        const hw = new THREE.Mesh(this.geo('hw', () => new THREE.TorusGeometry(0.11, 0.012, 8, 24)), this.mats.handwheel);
-        hw.position.copy(top.clone().addScaledVector(up, 0.06).addScaledVector(dd, 0.13));
-        hw.quaternion.setFromUnitVectors(V3(0, 0, 1), dd);
-        this.add(hw, g);
-      }
-      this.root.add(g);
-      return g;
+      this.cut(pc, dd, 0.075);
+      return this.fit(`bf${dn}${opt.motor ? 'm' : ''}`, pc, dd, up, g => {
+        const R = P.fl / 2, k = Math.min(1, 0.62 + P.od), body = opt.motor ? M.castIron : M.valveBlue, zt = P.fl / 4 + R + 0.08;
+        K.lathe(g, [[0, -0.055], [R * 0.8, -0.055], [R * 0.9, -0.048], [R * 0.9, -0.03], [R * 0.84, -0.022], [R * 0.84, 0.022], [R * 0.9, 0.03], [R * 0.9, 0.048], [R * 0.8, 0.055], [0, 0.055]], body, 0, 0, 0, null, 40);
+        for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; K.drum(g, 0.026 * k + 0.004, 0.1, body, Math.cos(a) * P.pcd / 2, 0, Math.sin(a) * P.pcd / 2, null, { s: 14, sh: false }); }  // 對位耳
+        K.rbox(g, 0.07 * k, 0.07, 0.05, body, 0, 0, -R * 0.9, 0.01, false); K.bolt(g, 0, 0, -R * 0.9 - 0.028, 'z', 0.012);   // 下軸承蓋
+        // 閥頸 + ISO 5211 安裝座
+        K.lathe(g, [[0.055 * k, 0], [0.036 * k, R * 0.35], [0.034 * k, zt - R * 0.85 - 0.03], [0.05 * k, zt - R * 0.85 - 0.012]], body, 0, 0, R * 0.85, 'z', 18);
+        K.drum(g, 0.066 * k, 0.018, body, 0, 0, zt - 0.009, 'z', { s: 20 }); K.boltRing(g, 0, 0, zt - 0.021, 0.052 * k, 4, 'z', 0.008);
+        if (opt.motor) {        // 電動執行器：機殼 + 上蓋 + 位置指示罩 + 手動輪 + 電纜接頭
+          K.rbox(g, 0.13, 0.13, 0.03, M.gearbox, 0, 0, zt + 0.015, 0.008); K.rbox(g, 0.24, 0.18, 0.1, M.actuator, 0, 0, zt + 0.08, 0.02); K.rbox(g, 0.255, 0.195, 0.012, M.gearbox, 0, 0, zt + 0.133, 0.004, false);
+          K.rbox(g, 0.24, 0.18, 0.065, M.actuator, 0, 0, zt + 0.17, 0.022); [-1, 1].forEach(a => [-1, 1].forEach(b => { K.cyl(g, 0.011, 0.045, M.actuator, a * 0.115, b * 0.085, zt + 0.15, 'z', 10); K.bolt(g, a * 0.115, b * 0.085, zt + 0.176, 'z', 0.008); }));
+          K.drum(g, 0.05, 0.014, M.gearbox, 0, 0, zt + 0.209, 'z', { sh: false }); K.lathe(g, [[0.042, 0], [0.042, 0.02], [0.03, 0.034], [0, 0.038]], M.yellow, 0, 0, zt + 0.215, 'z', 20, false); K.box(g, 0.075, 0.014, 0.012, M.gearbox, 0, 0, zt + 0.247, false);
+          K.cyl(g, 0.012, 0.06, M.bolt, 0.145, 0, zt + 0.08, 'x', 10); K.wheel(g, 0.062, 0.007, M.gearbox, 0.178, 0, zt + 0.08, 'x');
+          [-0.04, 0.04].forEach(y => { K.drum(g, 0.017, 0.03, M.brass, -0.133, y, zt + 0.08, 'x', { s: 12, sh: false }); K.hose(g, [[-0.148, y, zt + 0.08], [-0.2, y, zt + 0.07], [-0.2, y * 0.6, zt - 0.05], [-0.09 * k, y * 0.4, zt - R * 0.35]], 0.007, M.rubber, 16); });
+          [1, -1].forEach(s => K.label(g, 'MOV\n24V 4–20mA', 0.12, 0.06, 0, s * 0.0905, zt + 0.08, { bg: '#1f2937', fg: '#ffffff', sub: '#fbbf24' }).rotation.x = -s * Math.PI / 2);
+        } else {                // 蝸輪箱 + 手輪 (手輪面垂直管軸)
+          K.rbox(g, 0.1, 0.1, 0.02, M.gearbox, 0, 0, zt + 0.01, 0.005); K.drum(g, 0.075, 0.07, M.gearbox, 0, -0.012, zt + 0.055, 'z', { s: 28 }); K.drum(g, 0.05, 0.012, M.gearbox, 0, -0.012, zt + 0.095, 'z', { s: 20, sh: false }); K.boltRing(g, 0, -0.012, zt + 0.092, 0.063, 6, 'z', 0.006);
+          K.box(g, 0.012, 0.05, 0.006, M.yellow, 0, 0, zt + 0.104, false); K.drum(g, 0.028, 0.17, M.gearbox, 0.055, 0.02, zt + 0.052, null, { s: 16 }); K.cyl(g, 0.01, 0.09, M.bolt, 0.055, 0.14, zt + 0.052, null, 10);
+          K.wheel(g, 0.11, 0.011, M.handwheel, 0.055, 0.17, zt + 0.052, 'y');
+        }
+      });
     }
     // 靜音式止回閥
     check(p, d, dn) {
       const pc = toV(p), dd = toV(d).normalize(), P = this.PIPE[dn];
-      const L = Math.max(0.22, P.od * 0.9);
+      const L = Math.max(0.22, P.od * 0.9), R = P.fl / 2, M = this.mats, ri = P.od / 2 + 0.01;
       this.flange(pc.clone().addScaledVector(dd, -L / 2), dd, dn);
       this.flange(pc.clone().addScaledVector(dd, L / 2), dd, dn);
-      const body = new THREE.Mesh(this.geo('ck' + dn, () => this._cyl(P.fl / 2 * 0.8, P.fl / 2 * 0.8, L - 0.04, 24)), this.mats.castIron);
-      this.place(body, pc, dd); this.add(body);
-      const band = new THREE.Mesh(this.geo('ckb' + dn, () => this._cyl(P.fl / 2 * 0.82, P.fl / 2 * 0.82, 0.04, 24)), this.mats.green);
-      this.place(band, pc, dd); this.add(band);
+      this.cut(pc, dd, L / 2);
+      this.fit('ck' + dn, pc, dd, this.perpUp(dd), g => {
+        const h = L / 2 - 0.015; K.lathe(g, [[ri, -h], [ri + 0.006, -h * 0.7], [R * 0.84, -h * 0.25], [R * 0.86, 0], [R * 0.84, h * 0.25], [ri + 0.006, h * 0.7], [ri, h]], M.castIron, 0, 0, 0, null, 40);
+        K.drum(g, R * 0.875, 0.035, M.green, 0, 0, 0, null, { sh: false }); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3, o = K.rbox(g, 0.016, L * 0.62, 0.03, M.castIron, Math.sin(a) * R * 0.8, 0, Math.cos(a) * R * 0.8, 0.004, false); o.rotation.y = a; }
+        [1, -1].forEach(s => { K.slab(g, [[-0.014, -0.05], [0.014, -0.05], [0.014, 0.005], [0.034, 0.005], [0, 0.05], [-0.034, 0.005], [-0.014, 0.005]], 0.012, M.yellow, 0, 0, s * (R * 0.875 + 0.004), false); });   // 流向箭頭
+      });
     }
     // Y 型過濾器 (濾網腳順流向下 45°)；垂直管段以 side 指定濾網腳朝向
     strainer(p, d, dn, side) {
       const pc = toV(p), dd = toV(d).normalize(), P = this.PIPE[dn];
-      const L = P.od * 2.2;
+      const L = P.od * 2.2, M = this.mats;
       this.flange(pc.clone().addScaledVector(dd, -L / 2), dd, dn);
       this.flange(pc.clone().addScaledVector(dd, L / 2), dd, dn);
-      const body = new THREE.Mesh(this.geo('stb' + dn, () => this._cyl(P.od * 0.62, P.od * 0.62, L - 0.05, 24)), this.mats.castIron);
-      this.place(body, pc, dd); this.add(body);
-      const legDir = dd.clone().add(side ? toV(side).normalize() : V3(0, -1, 0)).normalize();
-      const legL = P.od * 1.15, root = pc.clone().addScaledVector(dd, -L * 0.2);
-      const at = t => root.clone().addScaledVector(legDir, t);
-      const leg = new THREE.Mesh(this.geo('stl' + dn, () => this._cyl(P.od * 0.5, P.od * 0.5, legL, 20)), this.mats.castIron);
-      this.place(leg, at(legL / 2 + P.od * 0.2), legDir); this.add(leg);
-      const cap = new THREE.Mesh(this.geo('stc' + dn, () => this._cyl(P.od * 0.62, P.od * 0.62, 0.05, 20)), this.mats.flange);
-      this.place(cap, at(legL + P.od * 0.2), legDir); this.add(cap);
-      const bd = new THREE.Mesh(this.geo('stbd', () => this._cyl(0.02, 0.02, 0.12, 8)), this.mats.brass);
-      this.place(bd, at(legL + P.od * 0.2 + 0.07), legDir); this.add(bd);
+      this.fit('st' + dn, pc, dd, side ? toV(side) : V3(0, -1, 0), g => {
+        const o = P.od, h = L / 2 - 0.015, leg = new THREE.Group(); leg.position.y = -L * 0.2; leg.rotation.x = Math.PI / 4; g.add(leg);   // 腳朝 +y+z
+        K.lathe(g, [[o * 0.51, -h], [o * 0.53, -h * 0.8], [o * 0.62, -h * 0.5], [o * 0.62, h * 0.5], [o * 0.53, h * 0.8], [o * 0.51, h]], M.castIron, 0, 0, 0, null, 40);
+        const e = o * 1.35; K.lathe(leg, [[o * 0.5, 0], [o * 0.5, e - 0.06], [o * 0.62, e - 0.045], [o * 0.62, e - 0.025]], M.castIron, 0, 0, 0, null, 32);
+        K.drum(leg, o * 0.62, 0.028, M.flange, 0, e - 0.008, 0); K.boltRing(leg, 0, e + 0.012, 0, o * 0.55, 10, 'y', 0.012); K.drum(leg, o * 0.36, 0.014, M.flange, 0, e + 0.012, 0, null, { sh: false });
+        K.cyl(leg, 0.018, 0.06, M.brass, 0, e + 0.05, 0); K.drum(leg, 0.026, 0.04, M.brass, 0, e + 0.085, 0, null, { s: 12, sh: false }); K.box(leg, 0.09, 0.008, 0.016, M.handwheel, 0.03, e + 0.085, 0.03, false); K.cyl(leg, 0.02, 0.025, M.brass, 0, e + 0.118, 0, null, 6);   // 排污球閥
+        [1, -1].forEach(s => K.slab(g, [[-0.016, -0.06], [0.016, -0.06], [0.016, 0.005], [0.04, 0.005], [0, 0.06], [-0.04, 0.005], [-0.016, 0.005]], 0.012, M.castIron, s * (o * 0.62 + 0.003), 0.02, 0, false).rotation.y = Math.PI / 2);
+      });
     }
     // 吸入擴散過濾器 (suction diffuser)：頂部進水、水平出水直接鎖於泵吸入口，
     // 內含導流片 + 濾筒，尾端盲蓋可抽出濾網。p=出口法蘭面，d=出水方向；回傳進口法蘭中心
     suctionDiffuser(p, d, dnIn, dnOut, run) {
-      const pc = toV(p), dd = toV(d).normalize(), A = this.PIPE[dnIn], B = this.PIPE[dnOut];
+      const pc = toV(p), dd = toV(d).normalize(), A = this.PIPE[dnIn], B = this.PIPE[dnOut], M = this.mats;
       const rb = A.od * 0.62, cone = 0.14, a = cone + A.fl / 2 + 0.02, h = rb + 0.2, end = a + rb + 0.06;
       const at = t => pc.clone().addScaledVector(dd, -t);
-      const M = this.mats.castIron, put = (g, c, dir, m = M) => { const o = new THREE.Mesh(g, m); this.place(o, c, dir); this.add(o); };
       this.flange(at(0.015), dd, dnOut);
-      put(this._cyl(B.od / 2, rb, cone, 28), at(cone / 2 + 0.01), dd);                 // 出口漸縮段
-      put(this._cyl(rb, rb, end - cone, 28), at((end + cone) / 2), dd);                // 濾筒本體
-      put(this._cyl(A.od / 2, A.od / 2, h, 24), at(a).addScaledVector(UP, h / 2), UP); // 頂部進口
-      [0.35, 0.65].forEach(k => put(this._cyl(rb + 0.012, rb + 0.012, 0.02, 28), at(cone + (end - cone) * k), dd));
+      this.fit(`sd${dnIn}_${dnOut}`, pc, dd, UP, g => {      // 局部 -y 為往尾端
+        K.lathe(g, [[rb * 0.9, -end], [rb, -end + 0.03], [rb, -cone - 0.03], [rb * 0.985, -cone], [B.od / 2 + 0.012, -0.04], [B.od / 2 + 0.008, -0.01]], M.castIron, 0, 0, 0, null, 40);
+        K.lathe(g, [[A.od / 2 + 0.03, rb * 0.72], [A.od / 2 + 0.008, rb + 0.03], [A.od / 2 + 0.004, h]], M.castIron, 0, -a, 0, 'z', 32);
+        [0.35, 0.65].forEach(k => K.lathe(g, [[rb, -0.012], [rb + 0.012, -0.008], [rb + 0.012, 0.008], [rb, 0.012]], M.castIron, 0, -(cone + (end - cone) * k), 0, null, 40, false));
+        for (let i = 0; i < 4; i++) { const t = i * Math.PI / 2 + Math.PI / 4, o = K.rbox(g, 0.014, 0.12, 0.05, M.castIron, Math.sin(t) * (rb - 0.012), -cone * 0.62, Math.cos(t) * (rb - 0.012), 0.004, false); o.rotation.y = t; }
+        K.torus(g, 0.07, 0.011, M.bolt, 0, -end - 0.05, 0, 'x', 20, Math.PI).rotation.z = Math.PI;                                                    // 拉把
+        K.cyl(g, 0.016, 0.07, M.brass, 0, -end + 0.12, -rb - 0.03, 'z', 10); K.drum(g, 0.024, 0.036, M.brass, 0, -end + 0.12, -rb - 0.075, 'z', { s: 12, sh: false }); K.box(g, 0.08, 0.014, 0.007, M.handwheel, 0.03, -end + 0.145, -rb - 0.075, false);   // 排污
+        [1, -1].forEach(s => K.label(g, 'SUCTION DIFFUSER', 0.24, 0.04, s * (rb + 0.002), -(cone + end) / 2, 0, { bg: '#d9dee5' }).rotation.set(s * Math.PI / 2, s * Math.PI / 2, 0, 'YXZ'));
+      });
       this.flange(at(a).addScaledVector(UP, h - 0.015), UP, dnIn);
       this.blind(at(end), dd.clone().negate(), dnIn);                                  // 尾端檢修蓋
-      const hd = new THREE.Mesh(this.geo('sdh', () => new THREE.TorusGeometry(0.07, 0.011, 8, 18, Math.PI)), this.mats.bolt);
-      hd.position.copy(at(end + 0.05)); hd.quaternion.setFromUnitVectors(V3(0, 0, 1), V3(0, 0, 1)); hd.rotation.z = Math.PI / 2 * Math.sign(dd.x || 1); this.add(hd);
-      put(this.geo('stbd', () => this._cyl(0.02, 0.02, 0.12, 8)), at(end - 0.12).addScaledVector(UP, -rb - 0.04), UP, this.mats.brass);   // 排污
       this.segs.push({ a: at(rb), b: at(end), r: rb, run });
       this.stand(at(a), dd, rb, run);                                                  // 本體支撐腳
       return { inlet: at(a).addScaledVector(UP, h), rb, a };
     }
     // 防震軟管 (雙球型橡膠伸縮接頭 + 限位桿)
     flex(p, d, dn) {
-      const pc = toV(p), dd = toV(d).normalize(), P = this.PIPE[dn];
+      const pc = toV(p), dd = toV(d).normalize(), P = this.PIPE[dn], M = this.mats;
       const L = 0.3;
       this.flange(pc.clone().addScaledVector(dd, -L / 2), dd, dn);
       this.flange(pc.clone().addScaledVector(dd, L / 2), dd, dn);
-      [-0.055, 0.055].forEach(o => {
-        const t = new THREE.Mesh(this.geo('flx' + dn, () => new THREE.TorusGeometry(P.od / 2 * 0.98, P.od * 0.13, 10, 28)), this.mats.rubber);
-        t.position.copy(pc.clone().addScaledVector(dd, o));
-        t.quaternion.setFromUnitVectors(V3(0, 0, 1), dd);
-        this.add(t);
-      });
-      const core = new THREE.Mesh(this.geo('flc' + dn, () => this._cyl(P.od / 2 * 1.02, P.od / 2 * 1.02, L - 0.04, 20)), this.mats.rubber);
-      this.place(core, pc, dd); this.add(core);
-      const q = this.quatFor(dd);
-      [0, 1, 2, 3].forEach(i => { // 限位桿
-        const ang = i / 4 * Math.PI * 2 + Math.PI / 4;
-        const off = V3(Math.cos(ang) * P.fl / 2 * 0.92, 0, Math.sin(ang) * P.fl / 2 * 0.92).applyQuaternion(q);
-        const rod = new THREE.Mesh(this.geo('flr', () => this._cyl(0.009, 0.009, L + 0.08, 6)), this.mats.bolt);
-        this.place(rod, pc.clone().add(off), dd); this.add(rod);
+      this.cut(pc, dd, L / 2);
+      this.fit('fx' + dn, pc, dd, this.perpUp(dd), g => {
+        const r = P.od / 2, b = P.od * 0.13, pts = []; pts.push([P.pcd / 2 - 0.02, -0.134], [P.pcd / 2 - 0.02, -0.122], [r * 1.04, -0.11]);
+        [-0.055, 0.055].forEach(c => { for (let i = 0; i <= 8; i++) { const t = -Math.PI / 2 + i / 8 * Math.PI; pts.push([r * 1.02 + b * Math.cos(t), c + 0.05 * Math.sin(t)]); } });
+        pts.push([r * 1.04, 0.11], [P.pcd / 2 - 0.02, 0.122], [P.pcd / 2 - 0.02, 0.134]);
+        K.lathe(g, pts, M.rubber, 0, 0, 0, null, 40); K.drum(g, r * 1.05, 0.02, M.galv, 0, 0, 0, null, { sh: false });
+        for (let i = 0; i < 4; i++) {   // 限位桿 + 耳板
+          const t = i / 4 * Math.PI * 2 + Math.PI / 4, q = P.fl / 2 + 0.022, x = Math.cos(t) * q, z = Math.sin(t) * q; K.cyl(g, 0.009, L + 0.12, M.bolt, x, 0, z, null, 10);
+          [-1, 1].forEach(s => { K.rbox(g, 0.075, 0.014, 0.05, M.flange, Math.cos(t) * (q - 0.018), s * (L / 2 + 0.022), Math.sin(t) * (q - 0.018), 0.003, false).rotation.y = -t; K.cyl(g, 0.017, 0.014, M.bolt, x, s * (L / 2 + 0.037), z, null, 6); K.cyl(g, 0.016, 0.012, M.rubber, x, s * (L / 2 + 0.008), z, null, 10); });
+        }
       });
     }
     // 大小頭：沿 d 方向由 dn1 → dn2；eccentric=true 時頂部平齊 (泵吸入口)
     reducer(p, d, dn1, dn2, len, svc, eccentric) {
       const pc = toV(p), dd = toV(d).normalize();
       const r1 = this.rad(dn1, svc), r2 = this.rad(dn2, svc);
-      const g = new THREE.CylinderGeometry(r2, r1, len, 24, 4);
+      const N = 8, pts = []; for (let i = 0; i <= N; i++) { const t = i / N, s = t * t * (3 - 2 * t); pts.push([r1 + (r2 - r1) * s, (t - 0.5) * len]); }
+      const g = K.latheG(pts, 32).clone();
       if (eccentric) {
         const pos = g.attributes.position;
         for (let i = 0; i < pos.count; i++) {
@@ -353,22 +393,19 @@ const PlantKit = (() => {
       this.flange(pc.clone().addScaledVector(dd, -len / 2), dd, dn1);
       this.flange(pc.clone().addScaledVector(dd, len / 2), dd, dn2);
     }
-    // 壓力錶 (dir: 錶桿方向)
+    // 壓力錶 (dir: 錶桿方向)：管座 + 考克 + 錶頭
     gauge(p, dir, face) {
-      const pc = toV(p), dd = toV(dir).normalize();
-      const stem = new THREE.Mesh(this.geo('gst', () => this._cyl(0.008, 0.008, 0.12, 6)), this.mats.brass);
-      this.place(stem, pc.clone().addScaledVector(dd, 0.06), dd); this.add(stem);
-      const fd = toV(face || V3(0, 0, 1)).normalize();
-      const dial = new THREE.Mesh(this.geo('gdl', () => this._cyl(0.045, 0.045, 0.03, 16)), this.mats.gaugeFace);
-      this.place(dial, pc.clone().addScaledVector(dd, 0.16), fd); this.add(dial);
-      const rim = new THREE.Mesh(this.geo('grm', () => new THREE.TorusGeometry(0.045, 0.006, 6, 16)), this.mats.flange);
-      rim.position.copy(pc.clone().addScaledVector(dd, 0.16).addScaledVector(fd, 0.016));
-      rim.quaternion.setFromUnitVectors(V3(0, 0, 1), fd); this.add(rim);
+      const dd = toV(dir).normalize(), M = this.mats;
+      this.fit('gauge', toV(p), dd, toV(face || V3(0, 0, 1)), g => {
+        K.drum(g, 0.017, 0.03, M.flange, 0, 0.01, 0, null, { s: 14, sh: false }); K.cyl(g, 0.008, 0.13, M.brass, 0, 0.07, 0, null, 10); K.drum(g, 0.015, 0.034, M.brass, 0, 0.055, 0, null, { s: 6, sh: false }); K.box(g, 0.05, 0.01, 0.006, M.handwheel, 0.018, 0.055, 0.02, false);
+        K.cyl(g, 0.012, 0.016, M.brass, 0, 0.108, 0, null, 6); K.dial(g, 0.052, 0, 0.165, 0);
+      });
     }
-    // 穿牆套管
+    // 穿牆套管 (兩側壓板 + 防火填塞)
     sleeve(p, d, r) {
-      const m = new THREE.Mesh(this._cyl(r + 0.06, r + 0.06, 0.32, 24), this.mats.sleeve);
-      this.place(m, toV(p), toV(d)); this.add(m);
+      const c = toV(p), dd = toV(d).normalize(), g = new THREE.Group(), M = this.mats; this.place(g, c, dd); this.root.add(g);
+      K.lathe(g, [[r + 0.058, -0.16], [r + 0.066, -0.15], [r + 0.066, 0.15], [r + 0.058, 0.16]], M.sleeve, 0, 0, 0, null, 40);
+      [-1, 1].forEach(s => { K.drum(g, r + 0.057, 0.02, M.sealant, 0, s * 0.146, 0, null, { sh: false }); K.drum(g, r + 0.14, 0.01, M.sleeve, 0, s * 0.06, 0, null, { sh: false }); K.boltRing(g, 0, s * 0.068, 0, r + 0.105, 8, 'y', 0.012); });
     }
 
     // ── 支撐 ───────────────────────────────────────────────
@@ -382,35 +419,37 @@ const PlantKit = (() => {
     }
     // 吊桿 + U 型吊環
     hanger(p, axis, r, run) {
-      const c = toV(p), top = this.ceilingY, y0 = c.y + r + 0.012;
+      const c = toV(p), top = this.ceilingY, y0 = c.y + r + 0.012, M = this.mats;
       const len = top - y0;
-      const rod = new THREE.Mesh(this.geo('rod', () => this._cyl(0.012, 0.012, 1, 6)), this.mats.galv);
+      this.fit('hg' + r.toFixed(4), c, UP, toV(axis).normalize(), g => {   // 局部 z = 管軸
+        const R = r + 0.004, b = new THREE.Group(); b.rotation.x = Math.PI / 2; g.add(b);
+        K.lathe(b, [[R, -0.022], [R + 0.007, -0.022], [R + 0.007, 0.022], [R, 0.022]], M.galv, 0, 0, 0, null, 40, false);   // 管夾
+        [-1, 1].forEach(s => { K.rbox(g, 0.007, 0.075, 0.044, M.galv, s * 0.016, r + 0.036, 0, 0.002, false); });
+        K.cyl(g, 0.008, 0.07, M.bolt, 0, r + 0.05, 0, 'x', 8); [-1, 1].forEach(s => K.cyl(g, 0.014, 0.01, M.bolt, s * 0.028, r + 0.05, 0, 'x', 6)); K.cyl(g, 0.017, 0.016, M.bolt, 0, r + 0.085, 0, null, 6);
+      });
+      const rod = new THREE.Mesh(this.geo('rod', () => new THREE.CylinderGeometry(0.009, 0.009, 1, 8)), this.mats.galv);
       rod.scale.y = len; rod.position.set(c.x, y0 + len / 2, c.z); this.add(rod);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(r + 0.014, 0.012, 6, 18, Math.PI), this.mats.galv);
-      const ax = toV(axis).normalize(), X = V3(1, 0, 0);
-      // 弧在 XY 平面 (+y 側)，翻成下半圈並使其平面垂直於管軸
-      const Zp = ax, Yp = V3(0, -1, 0), Xp = Yp.clone().cross(Zp).normalize();
-      ring.matrixAutoUpdate = false;
-      ring.matrix.makeBasis(Xp, Yp, Zp).setPosition(c);
-      this.add(ring);
-      const base = new THREE.Mesh(this.geo('rodBase', () => new THREE.BoxGeometry(0.16, 0.02, 0.16)), this.mats.galv);
-      base.position.set(c.x, top - 0.01, c.z); this.add(base);
+      this.fit('hgTop', V3(c.x, top, c.z), UP, V3(0, 0, 1), g => { K.rbox(g, 0.16, 0.012, 0.16, M.galv, 0, -0.006, 0, 0.003, false); [-1, 1].forEach(a => [-1, 1].forEach(b => K.bolt(g, a * 0.055, -0.018, b * 0.055, null, 0.01))); K.cyl(g, 0.018, 0.018, M.bolt, 0, -0.022, 0, null, 6); });
       this.segs.push({ a: V3(c.x, y0, c.z), b: V3(c.x, top, c.z), r: 0.012, run: 'sup:' + run });
-      void X;
     }
-    // 落地支架 (方管立柱 + 鞍座)
-    stand(p, axis, r, run) {
-      const c = toV(p), h = c.y - r - 0.02;
+    // 落地支架 (H 型鋼立柱 + 鞍座 + 底板錨栓)
+    // clamp：直管用 U 型螺栓固定；彎頭/設備下方只做托座
+    stand(p, axis, r, run, clamp) {
+      const c = toV(p), h = c.y - r - 0.02, M = this.mats;
       if (h < 0.08) return;
-      const post = new THREE.Mesh(this.geo('post', () => new THREE.BoxGeometry(0.1, 1, 0.1)), this.mats.support);
-      post.scale.y = h; post.position.set(c.x, h / 2, c.z); this.add(post);
       const ax = toV(axis).normalize();
-      const along = Math.abs(ax.x) > 0.5;
-      const saddle = new THREE.Mesh(this.geo('sad', () => new THREE.BoxGeometry(0.22, 0.03, 0.22)), this.mats.support);
-      saddle.scale.set(along ? 1.2 : r * 2.6 / 0.22, 1, along ? r * 2.6 / 0.22 : 1.2);
-      saddle.position.set(c.x, h + 0.015, c.z); this.add(saddle);
-      const bp = new THREE.Mesh(this.geo('bp', () => new THREE.BoxGeometry(0.26, 0.02, 0.26)), this.mats.support);
-      bp.position.set(c.x, 0.01, c.z); this.add(bp);
+      const along = Math.abs(ax.x) > 0.5, w = r * 2.6;
+      this.fit(`sp${h.toFixed(3)}_${r.toFixed(3)}${clamp ? 'c' : ''}`, V3(c.x, 0, c.z), UP, along ? V3(1, 0, 0) : V3(0, 0, 1), g => {      // 局部 z = 管軸
+        [-1, 1].forEach(s => K.box(g, 0.1, h, 0.009, M.support, 0, h / 2, s * 0.0455)); K.box(g, 0.007, h, 0.084, M.support, 0, h / 2, 0);
+        K.rbox(g, 0.26, 0.018, 0.26, M.support, 0, 0.012, 0, 0.004); K.box(g, 0.24, 0.006, 0.24, M.concrete, 0, 0.002, 0, false);
+        [-1, 1].forEach(a => [-1, 1].forEach(b => { K.cyl(g, 0.007, 0.05, M.bolt, a * 0.1, 0.04, b * 0.1, null, 8); K.cyl(g, 0.014, 0.012, M.bolt, a * 0.1, 0.028, b * 0.1, null, 6); }));
+        if (h > 0.3) [-1, 1].forEach(s => { K.slab(g, [[0, 0], [0.065, 0], [0, 0.11]], 0.009, M.support, 0.003, 0.02, 0, false).rotation.y = s > 0 ? 0 : Math.PI; });
+        K.rbox(g, w, 0.02, 0.22, M.support, 0, h - 0.005, 0, 0.004);                                                        // 鞍座
+        if (clamp) [-1, 1].forEach(s => { const o = K.box(g, 0.01, r * 0.42, 0.16, M.support, s * r * 0.8, h + r * 0.2, 0, false); o.rotation.z = -s * 0.32; });
+        K.box(g, r * 1.1, 0.012, 0.16, M.rubber, 0, h + 0.011, 0, false);
+        if (!clamp) return;
+        K.torus(g, r + 0.006, 0.007, M.bolt, 0, c.y, 0, 'z', 24, Math.PI); [-1, 1].forEach(s => { K.cyl(g, 0.007, r + 0.03, M.bolt, s * (r + 0.006), c.y - r / 2 - 0.01, 0, null, 8); K.cyl(g, 0.013, 0.012, M.bolt, s * (r + 0.006), h + 0.012, 0, null, 6); });   // U 型螺栓
+      });
       this.segs.push({ a: V3(c.x, 0, c.z), b: V3(c.x, h, c.z), r: 0.06, run: 'sup:' + run });
     }
     // 依管段自動配置支撐 (水平段最大間距 spacing)
@@ -431,12 +470,12 @@ const PlantKit = (() => {
             const useStand = !this.indoor(c) || c.y < 2.4 || opt.stand;
             if (useStand) {
               const h = c.y - res.r - 0.02;
-              if (this._clearOf(V3(c.x, 0.02, c.z), V3(c.x, h, c.z), 0.07, res.run)) { this.stand(c, d, res.r, res.run); break; }
+              if (this._clearOf(V3(c.x, 0.02, c.z), V3(c.x, h, c.z), 0.07, res.run)) { this.stand(c, d, res.r, res.run, true); break; }
             } else {
               const y0 = c.y + res.r + 0.02;
               if (this._clearOf(V3(c.x, y0, c.z), V3(c.x, this.ceilingY, c.z), 0.03, res.run)) { this.hanger(c, d, res.r, res.run); break; }
               const h = c.y - res.r - 0.02;
-              if (this._clearOf(V3(c.x, 0.02, c.z), V3(c.x, h, c.z), 0.07, res.run)) { this.stand(c, d, res.r, res.run); break; }
+              if (this._clearOf(V3(c.x, 0.02, c.z), V3(c.x, h, c.z), 0.07, res.run)) { this.stand(c, d, res.r, res.run, true); break; }
             }
           }
         }
@@ -483,8 +522,11 @@ const PlantKit = (() => {
     }
 
     finalize() {
+      this.spools.forEach(o => this._spool(o));
+      K.bake(this.root);
       if (this.bolts.length) {
-        const g = new THREE.CylinderGeometry(0.011, 0.011, 0.085, 6);
+        const g0 = new THREE.Group(), u = this.mats.bolt; K.cyl(g0, 0.0085, 0.085, u, 0, 0, 0, null, 8); [-1, 1].forEach(s => K.cyl(g0, 0.0165, 0.014, u, 0, s * 0.0235, 0, null, 6));
+        const g = mergeSimple(g0);
         const im = new THREE.InstancedMesh(g, this.mats.bolt, this.bolts.length);
         const m4 = new THREE.Matrix4();
         this.bolts.forEach((b, i) => { m4.compose(b.p, b.q, V3(b.s, 1, b.s)); im.setMatrixAt(i, m4); });

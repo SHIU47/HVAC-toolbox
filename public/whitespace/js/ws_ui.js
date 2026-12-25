@@ -57,13 +57,13 @@ Object.assign(DTC, {
   setCamera(preset) {
     const V = (x, y, z) => new THREE.Vector3(x, y, z), k = Math.max(1, 1.5 / this.camera.aspect);      // 直式畫面自動退後
     let c = {
-      overview: [V(-5.0, 5.4, 10.9), V(-1.2, 2.0, 0)], aisle: [V(5.2, 1.65, 4.7), V(-2.6, 1.35, 1.6)], hot_aisle: [V(-3.35, 1.85, 0.12), V(0.4, 1.4, -0.35)],
-      rack_close: [V(-0.62, 1.5, 4.5), V(-0.62, 1.25, 1.5)], cdu_close: [V(-6.35, 1.75, 4.35), V(-5.0, 1.2, 1.3)], piping: [V(-7.3, 4.1, 4.4), V(-2.2, 3.0, 0.2)], fanwall_close: [V(3.7, 2.0, 5.4), V(6.6, 1.3, 3.5)],
+      overview: [V(-4.8, 4.9, 10.2), V(-1.1, 1.7, 0)], aisle: [V(5.2, 1.65, 4.7), V(-2.6, 1.35, 1.6)], hot_aisle: [V(-3.35, 1.85, 0.12), V(0.4, 1.4, -0.35)],
+      rack_close: [V(-0.62, 1.5, 4.5), V(-0.62, 1.25, 1.5)], cdu_close: [V(-6.35, 1.75, 4.35), V(-5.0, 1.2, 1.3)], piping: [V(-7.2, 3.5, 4.5), V(-2.2, 2.6, 0.2)], fanwall_close: [V(3.7, 2.0, 5.4), V(6.6, 1.3, 3.5)],
     }[preset];
     if (!c) return;
     if (this.isExploded) {                                                      // 拆解後設備已往四周外移，機位跟著外移
-      const e = { overview: [V(-7.0, 10.5, 18.5), V(0, 2.2, 0)], aisle: [V(6.2, 2.6, 7.3), V(-3.5, 1.6, 3.4)], rack_close: [V(-0.42, 2.6, 7.6), V(-0.42, 1.6, 3.4)],
-        cdu_close: [V(-9.2, 2.1, 7.2), V(-7.0, 1.3, 3.0)], piping: [V(-9.7, 5.2, 7.2), V(-2.6, 3.0, 0.4)], fanwall_close: [V(3.6, 2.6, 7.4), V(8.4, 1.5, 5.6)] }[preset];
+      const e = { overview: [V(-7.0, 9.8, 17.8), V(0, 2.0, 0)], aisle: [V(6.2, 2.6, 7.3), V(-3.5, 1.6, 3.4)], rack_close: [V(-0.42, 2.6, 7.6), V(-0.42, 1.6, 3.4)],
+        cdu_close: [V(-9.2, 2.1, 7.2), V(-7.0, 1.3, 3.0)], piping: [V(-9.7, 4.7, 7.2), V(-2.6, 2.7, 0.4)], fanwall_close: [V(3.6, 2.6, 7.4), V(8.4, 1.5, 5.6)] }[preset];
       if (e) c = e;
     }
     document.querySelectorAll('.btn-tool[id^="cam_"]').forEach(b => b.classList.toggle('active', b.id === 'cam_' + preset));

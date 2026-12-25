@@ -20,7 +20,7 @@
     const seg = (k, opts, cur, label) => `<div class="field"><span class="lbl">${label}</span><div class="seg" data-seg="${k}" role="group" aria-label="${label}">${Object.entries(opts).map(([v, t]) => `<button type="button" data-v="${v}" aria-pressed="${v === cur}">${t}</button>`).join('')}</div></div>`;
     const sel = (k, opts, cur, label) => `<div class="field"><label for="f-${k}">${label}</label><div class="iw"><select id="f-${k}" data-sel="${k}">${Object.entries(opts).map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>`;
     const icon = d => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-    const IC = { del: icon('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'), copy: icon('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V4h12"/>'), grip: icon('<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3"/>') };
+    const IC = { xls: icon('<path d="M14 3H6v18h12V7zM14 3v4h4M9 12l6 6M15 12l-6 6"/>'), del: icon('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'), copy: icon('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V4h12"/>'), grip: icon('<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3"/>') };
 
     const UNIT = { w: 'mm', h: 'mm', w2: 'mm', h2: 'mm', l: 'm', ang: '°', rr: '', qty: '' };
     const label = (f, k) => Duct.isRound(k) && f === 'w' ? T.f.d : (k === 'cred' || k === 'sqrd') && f === 'w2' ? T.f.d2 : k === 'celbow' && f === 'rr' ? T.f.rd : T.f[f];
@@ -86,21 +86,22 @@
             <div class="tbl-wrap"><table class="tbl list"><thead><tr><th class="no-print"></th><th>${T.thKind}</th><th>${T.thSize}</th><th>${T.thLen}</th><th>${T.thQty}</th><th>${T.thIns}</th><th>${T.thG}</th><th>${T.thArea}</th><th>${T.thKg}</th><th>${T.thSt}</th><th class="no-print"></th></tr></thead>
             <tbody id="rows">${segs.map((s, i) => `<tr data-row="${s.id}">
                 <td class="c-grip no-print"><button type="button" class="ib grip" data-grip="${s.id}" title="${T.drag}" aria-label="${T.drag}">${IC.grip}</button></td>
-                <td class="c-kind"><b>${i + 1}</b> ${T.kinds[s.shape]}</td><td class="c-size"><div class="dims">${size(s)}</div></td>
+                <td class="c-kind"><b>${i + 1}</b> ${T.kinds[s.shape]}${s.note ? `<small>${esc(s.note)}</small>` : ''}</td><td class="c-size"><div class="dims">${size(s)}</div></td>
                 <td class="c-len"><div class="dims">${s.ang !== undefined ? cell(s, 'ang', 'sm') + '<i>°</i><i>R</i>' + cell(s, 'rr', 'sm') : cell(s, 'l', 'sm') + '<i>m</i>'}</div></td>
                 <td class="c-qty"><div class="dims">${cell(s, 'qty', 'sm')}</div></td>
                 <td class="c-ins"><label class="ck"><input type="checkbox" data-id="${s.id}" data-f="isInsul"${s.isInsul ? ' checked' : ''} aria-label="${T.insul}"><span>${T.insul}</span></label></td>
                 <td class="c-g"><select data-id="${s.id}" data-f="g" aria-label="${T.thG}"></select></td>
                 <td class="c-a" data-o="a"></td><td class="c-kg" data-o="kg"></td><td class="c-st" data-o="st"></td>
-                <td class="c-act no-print"><button type="button" class="ib" data-copy="${s.id}" title="${T.copyRow}" aria-label="${T.copyRow}">${IC.copy}</button><button type="button" class="ib dg" data-del="${s.id}" title="${T.del}" aria-label="${T.del}">${IC.del}</button></td></tr>`).join('')}</tbody></table></div>` : `<p class="empty">${T.empty}</p>`);
+                <td class="c-act no-print"><button type="button" class="ib" data-copy="${s.id}" title="${T.copyRow}" aria-label="${T.copyRow}">${IC.copy}</button><button type="button" class="ib dg" data-del="${s.id}" title="${T.del}" aria-label="${T.del}">${IC.del}</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><p>${T.empty}</p><button class="btn xl" id="btnXls2" type="button">${IC.xls}${T.im.btn}</button></div>`);
     }
     const warnText = w => typeof T.w[w.k] === 'function' ? T.w[w.k](w.k === 'taper' ? Math.round(w.v) : w.v) : T.w[w.k];
 
     // ---------- 計算與輸出 ----------
     function update() {
         const t = lastTotal = Duct.total(segs, cfg);
+        const trs = segs.length ? $('rows').children : [];
         segs.forEach((s, i) => {
-            const tr = document.querySelector(`[data-row="${s.id}"]`), r = t.rows[i];
+            const tr = trs[i], r = t.rows[i];
             tr.querySelector('[data-o=a]').textContent = nf(r.gross, 2);
             tr.querySelector('[data-o=kg]').textContent = nf(r.kgGross);
             tr.querySelector('[data-o=st]').innerHTML = r.warn.length ? r.warn.map(w => `<span class="tag l${w.lv}">${warnText(w)}</span>`).join('') : `<span class="tag l0">${T.ok}</span>`;
@@ -200,10 +201,19 @@
         };
         d.showModal();
     }
+    function importRows(rows, replace) {
+        const old = [...segs];
+        dropFlags();
+        if (replace) segs = [];
+        rows.forEach(s => segs.push({ ...s, id: uid++ }));
+        list(); update();
+        const n = lastTotal.rows.slice(-rows.length).filter(r => r.warn.some(w => w.lv === 2)).length;
+        toast(T.im.done(rows.length, n), old);
+    }
     function csv() {
         const t = lastTotal, q = v => { v = v === undefined || v === null ? '' : String(v); if (/^[=+\-@]/.test(v) && isNaN(v)) v = `'${v}`; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
         const L = [[T.proj, cfg.projName || T.projPh], [T.date, new Date().toLocaleDateString('en-CA')], [T.pressure, `${T.pr[cfg.pressure]} ${T.prU[cfg.pressure]}`], [T.mat, T.mats[cfg.mat] + (cfg.mat === 'G' ? ` ${cfg.coat}` : '')], [T.basis, T.bases[cfg.basis]], [T.waste, cfg.waste], [T.wasteFit, cfg.wasteFit], [T.flange, T.fl[cfg.flange]], [], T.csvH,
-            ...segs.map((s, i) => { const r = t.rows[i]; return [i + 1, T.kinds[s.shape], s.w, s.h, s.l, s.w2, s.h2, s.ang, s.rr, s.qty, s.isInsul ? T.yes : T.no, `${r.gauge}#`, cfg.th[r.gauge], r.net.toFixed(3), r.gross.toFixed(3), r.kgGross.toFixed(2), r.insul.toFixed(3), r.warn.map(warnText).join('；') || T.ok]; }),
+            ...segs.map((s, i) => { const r = t.rows[i]; return [i + 1, T.kinds[s.shape], s.w, s.h, s.l, s.w2, s.h2, s.ang, s.rr, s.qty, s.isInsul ? T.yes : T.no, `${r.gauge}#`, cfg.th[r.gauge], r.net.toFixed(3), r.gross.toFixed(3), r.kgGross.toFixed(2), r.insul.toFixed(3), r.warn.map(warnText).join('；') || T.ok, s.note]; }),
             [], [T.bomG, `${T.bomT} (mm)`, `${T.bomA} (m²)`, `3'×7' ${T.bomS}`, `4'×8' ${T.bomS}`, `${T.bomKg} (kg)`], ...t.bom.map(b => [`${b.g}#`, cfg.th[b.g], b.gross.toFixed(2), Duct.ceil(b.s37), Duct.ceil(b.s48), b.kg.toFixed(1)]),
             [T.sum, '', t.gross.toFixed(2), t.s37, t.s48, t.kgGross.toFixed(1)], [T.kNet, '', '', '', '', t.kgNet.toFixed(1)], [], [T.accI, T.accQ], ...acc(t)];
         const a = document.createElement('a');
@@ -277,6 +287,7 @@
             else if (D.copy) { const i = segs.findIndex(s => s.id === +D.copy); segs.splice(i + 1, 0, { ...segs[i], id: uid++ }); list(); update(); }
             else if (b.id === 'btnAdd') add();
             else if (b.id === 'btnBatch') openBatch();
+            else if (b.id === 'btnXlsTop' || b.id === 'btnXls2') ImportUI.open({ T, cfg, esc, count: segs.length, done: importRows });
             else if (b.id === 'btnClear') { const old = segs; dropFlags(); segs = []; list(); update(); toast(T.cleared, old); }
             else if (b.id === 'btnCsv') csv();
             else if (b.id === 'btnPrint') window.print();
@@ -344,6 +355,7 @@
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-TW';
     document.title = T.appTitle;
     document.querySelectorAll('[data-i18n]').forEach(e => { e.textContent = T[e.dataset.i18n]; });
+    $('btnXlsTop').innerHTML = IC.xls + T.im.btn;
     theme(store.get('theme') === 'dark' ? 'dark' : 'light');
     $('notesCard').innerHTML = `<div class="card-head"><h2 class="card-title">${T.notes}</h2></div><ul class="notes">${T.noteList.map(n => `<li><span>${n}</span></li>`).join('')}</ul>`;
     panel(); list(); bind(); update();

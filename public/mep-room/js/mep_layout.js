@@ -12,14 +12,14 @@ const MepLayout = (() => {
 
   function build(scene) {
     const root = new THREE.Group(); scene.add(root);
-    const out = { root, interactables: [], gensets: [], doors: [] };
+    const out = { root, interactables: [], gensets: [], doors: [], units: [] };
     const put = (g, x, z, rot, data) => {
       g.position.set(x, 0, z); g.rotation.y = rot; root.add(g);
       if (data) {
         const s = g.size, hit = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.h, s.d), new THREE.MeshBasicMaterial({ visible: false }));
         hit.position.y = s.h / 2; hit.userData = { front: [Math.sin(rot), Math.cos(rot)], ...data, group: g }; g.add(hit); out.interactables.push(hit);
       }
-      if (g.door) out.doors.push(g);
+      if (g.door) out.doors.push(g); out.units.push(g);
       return g;
     };
     const item = (type, side, tag, name, rating, role, up, down, maint) => ({ type, side, tag, name, rating, role, up, down, maint });
@@ -95,7 +95,7 @@ const MepLayout = (() => {
       const gs = createDetailedGenerator(); gs.size = { w: 5.4, h: 2.8, d: 2.2 };
       put(gs, -0.6, zg, Math.PI, item('Generator', k, 'EDG-0' + n, `柴油發電機 EDG-0${n}`, `${D.genKW} kW / ${D.genKVA} kVA · ${D.genV} V 60 Hz`, '雙路市電失電時啟動，經升壓變壓器供電至 MV 母線；單台即可帶全載 (N+1)', '日用油箱 + 啟動電瓶', 'TR-G' + n, '每月帶載試車；檢查油量、冷卻水、電瓶與排煙管'));
       out.gensets.push(gs);
-      plate(gs, ['EDG-0' + n, `${D.genKW} kW / ${D.genKVA} kVA`], 1.3, -1.4, 1.95, -0.955, '#fdba74', Math.PI);
+      plate(gs.canopyAssembly, ['EDG-0' + n, `${D.genKW} kW / ${D.genKVA} kVA`], 1.3, -1.4, 1.95, -0.955, '#fdba74', Math.PI);
       put(E.stepUp(n), -6.2, zg, 0, item('Aux', k, 'TR-G' + n, `發電機升壓變壓器 TR-G${n}`, `${D.genKVA} kVA · ${D.genV} V / 22.8 kV`, '將發電機低壓升至 22.8 kV，併入 MV 母線', 'EDG-0' + n, 'MV-G' + k, '油中氣體分析、油位油溫、套管清潔'));
       run(root, [[-3.2, 0.05, zg], [-5.5, 0.05, zg]], { kind: 'floor', group: 'gen' + k, color: C.gen });
       const xg = k === 'A' ? X.mv : X.mv - 0.45;
@@ -104,6 +104,7 @@ const MepLayout = (() => {
     });
 
     sprite(root, ['柴油發電機 N+1', `${D.genCount} × ${D.genKW} kW`], -1, 4.6, -15.3, '#fdba74', 0.9);
+    out.units.forEach(MepKit.bake); MepKit.bakeLoose(root);      // 合併同材質幾何，細節增加但繪製次數下降
     MepLayout.X = X; MepLayout.Z = Z;
     return out;
   }

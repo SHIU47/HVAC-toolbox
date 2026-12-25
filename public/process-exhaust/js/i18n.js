@@ -1,0 +1,67 @@
+/* 介面文字 */
+const I18N = {
+    zh: {
+        appTitle: '製程排氣計算', appSub: '管徑選型 · 支管匯流 · 最不利路徑 · 風機靜壓', open: '開啟專案', save: '儲存專案', print: '列印', xls: '匯出 Excel', dark: '深色', light: '淺色',
+        secSys: '系統', secAir: '氣流條件', secFan: '風機', secAdd: '新增管段', proj: '專案名稱', projPh: '未命名專案',
+        sys: { AEX: '酸性排氣', SOX: '有機排氣', SEX: '一般酸排', GEX: '熱排氣' }, mats: { PP: 'PP', SUS304: 'SUS304', FRP: 'FRP', 'Galv.': '鍍鋅鋼板' },
+        vMin: '最低流速', vMax: '最高流速', vT: '選管目標流速', rough: '粗糙度 ε', T: '氣流溫度', alt: '海拔', basis: '輸入風量為', bases: { act: '實際風量', std: '標準 20 °C' }, sf: '壓損餘裕', vOut: '排放口流速', eta: '風機全壓效率',
+        name: '管段名稱', to: '接至', fan: '風機', q: '進風量', shape: '斷面', shapes: { round: '圓管', rect: '矩形' }, D: '直徑 D', W: '寬 W', H: '高 H', L: '長度 L', add: '加入管段', addHint: '管徑依目標流速自動選定，之後可在清單修改', seg: '管段', K: 'ΣK', kx: '其他 K 值', ps: '端點需求靜壓', pd: '壓損',
+        kQ: '風機風量', kSP: '風機靜壓', kTP: '風機全壓', kKW: '軸功率', kPath: '最不利路徑', kChk: '檢核', kSPs: (a, b) => `${a} mmAq，${b} inWG`, kTPs: v => `含排放口動壓 ${v} Pa`, kKWs: m => `建議馬達 ${m} kW`, kNone: '尚無管段', segN: n => `${n} 段`, kChkV: n => n ? `${n} 項` : '通過', kChkS: (a, b) => `流速 ${a}–${b} m/s`,
+        net: '管網圖', netSub: '按 ＋ 加支管，點管段修改。藍線為最不利路徑', tabs: { seg: '管段', sys: '系統條件', fan: '設備與風機' }, plus: n => `在「${n}」上游加支管`, sib: '並聯一支', up: '上游加支管', pickSeg: '在管網圖點一段，就能在這裡修改。', sizeM: '管徑', sizes: { a: '自動選', m: '自己填' }, sumQ: '合計風量', ownQ: '本段另有進風', flowS: (a, b) => `建議 ${a}–${b} m/s`, fits: '配件', fitAdd: '加入配件', noFit: '尚未加配件', inlet: '機台端', more: '其他設定', next: '看下一項', none0: '沒有待處理項目', fixD: '以風門補足', fixA: '改為自動選管', okMsg: '流速與匯流平衡都符合', critMsg: '這段在最不利路徑上，風機靜壓由它決定',
+        start: '三步開始', st1: '選排氣系統', st2: '加入第一個機台', st3: '在圖上按 ＋ 接其他支管', st3s: '管徑、主管風量與風機靜壓會自動算好', stGo: '加入第一個機台', tool: '機台', list: '管段清單', resize: '全部重新選管', clear: '清空', thName: '管段 / 接至', thQ: '進風 / 合計 CMH', thSize: '尺寸 mm', thL: '長度 m', thK: 'ΣK', thV: '流速 m/s', thP: '壓損 Pa', thCum: '累計 Pa', thSt: '檢核', auto: '自動', autoT: '依目標流速自動選管', edit: '配件與端點', del: '刪除', copy: '複製',
+        empty: '', demo: '載入範例',
+        w: { noQ: '沒有風量', slow: '流速偏低', fast: '流速過高', trans: 'Re < 4000', ar: v => `寬高比 ${v}:1，超過 4:1` }, ok: 'OK', crit: '最不利',
+        bal: { damp: (p, k) => `風門補 ${p} Pa（K ${k}）`, big: (p, k) => `差 ${p} Pa，縮小管徑或以風門補（K ${k}）` },
+        loss: '最不利路徑壓損', lEnd: '端點', lFric: '摩擦', lFit: '配件', lEq: '設備', lSf: '餘裕', lOut: '排放口動壓', total: '風機靜壓', totalT: '風機全壓', item: '項目', share: '占比',
+        eq: '設備壓損', eqAdd: '加入設備', eqCustom: '自訂設備', eqNone: '未選設備，風機靜壓未含處理設備', eqSum: '合計', toFan: '到風機選型',
+        eqN: { aex_wet_scrubber: '濕式洗滌塔', aex_venturi: '文氏洗滌塔', aex_filter: '除霧器', aex_hepa: 'HEPA 過濾器', sox_rto: '蓄熱式焚化爐 RTO', sox_to: '直燃式焚化爐', sox_carbon: '活性碳塔', sox_zeolite: '沸石轉輪', sox_condenser: '冷凝器', sex_scrubber: '濕式洗滌塔', sex_packed_tower: '填充塔', sex_baghouse: '袋濾器', gex_silencer: '消音器', gex_damper: '防火風門', gex_heater: '空氣加熱器', common_flex: '軟管接頭', common_vcd: '風量調節閥', common_stack: '防雨罩' },
+        fit: { hood_plain: '氣罩 平口', hood_flange: '氣罩 附法蘭', hood_bell: '氣罩 喇叭口', elbow90: '彎頭 90°，R/D 1.5', elbow45: '彎頭 45°', br30: '斜接支管 30°', br45: '斜接支管 45°', tee_br: 'T 型三通 支流', tee_st: '三通 直流', red: '漸縮 / 漸擴管', flex: '軟管', blast: '閘刀閥 全開', vcd: '調節閥 VCD 全開', pneu: '氣動閥 全開', check: '逆止風門' },
+        dTitle: n => `${n}：配件與端點`, dHint: '匯流處的三通或斜接，請加在支管上。係數以該管段動壓計。', dPs: '機台或氣罩接點要求的負壓（絕對值），0 表示由配件的氣罩損失計算。只用於有進風的管段。', done: '完成', dSum: '合計 ΣK',
+        added: '已加入', removed: '已刪除，上游改接下一段', cleared: '已清空', undo: '復原', loaded: '專案已開啟', badFile: '無法開啟，請選擇由本工具儲存的 JSON 專案檔', dropped: n => `有 ${n} 段資料無效，未載入`, v4: '已帶入舊版資料。舊版只有串聯，並聯的支管請修改「接至」', errLib: 'Excel 元件載入失敗，請重新整理後再試',
+        invalid: f => `輸入值有誤：${f}`, vOrder: '最低流速須小於最高流速',
+        notes: '計算依據',
+        noteList: [
+            '管網由末端支管匯入主管再到風機，主管風量為上游合計。風機靜壓取累計壓損最大的一條路徑，並聯支管不相加。',
+            '摩擦損失 <code>ΔP = f · L/D · ρV²/2</code>，f 於紊流採 Haaland 式，Re 2300–4000 線性內插。矩形管以 Huebscher 等效直徑、同風量計算摩擦，配件損失採實際斷面流速。',
+            '<code>風機靜壓 = (端點 + 摩擦 + 配件 + 設備) × (1 + 餘裕)</code>；<code>風機全壓 = 風機靜壓 + 排放口動壓</code>，此處假設風機出口與排放口流速相同。',
+            '端點需求靜壓 Ps 換算為全壓損失 <code>Ps − ρV²/2</code>。已填 Ps 時不要再加氣罩配件，避免重複。',
+            '匯流點平衡：各支路壓損相差 5% 內視為平衡，20% 內可用風門補足，更大建議縮小管徑。表列 K 為風門需增加的係數。',
+            '空氣密度依溫度與海拔換算，未計濕度與製程氣體成分。黏度採 Sutherland 式。',
+            '配件 K 值、設備壓損、粗糙度與流速範圍為估算預設值，定案前請以廠商資料取代。'
+        ],
+        xS: ['系統', '管段', '壓損與設備'], xH: ['管段', '接至', '進風 (CMH)', '合計風量 (CMH)', '斷面', '尺寸 (mm)', '等效直徑 (mm)', '長度 (m)', 'ΣK', '配件', '端點靜壓 (Pa)', '流速 (m/s)', '動壓 (Pa)', 'Re', 'f', '單位摩擦 (Pa/m)', '摩擦 (Pa)', '配件損失 (Pa)', '管段壓損 (Pa)', '累計 (Pa)', '匯流差壓 (Pa)', '最不利路徑', '檢核'], yes: '是', rho: '密度', mu: '黏度', date: '日期', motor: '建議馬達', file: '製程排氣',
+        demoN: ['機台 A', '機台 B', '機台 C', '機台 D', '支主管 1', '支主管 2', '主管']
+    },
+    en: {
+        appTitle: 'Process Exhaust Calculator', appSub: 'Duct sizing · branch junctions · critical path · fan static pressure', open: 'Open', save: 'Save', print: 'Print', xls: 'Export Excel', dark: 'Dark', light: 'Light',
+        secSys: 'System', secAir: 'Air conditions', secFan: 'Fan', secAdd: 'Add segment', proj: 'Project name', projPh: 'Untitled project',
+        sys: { AEX: 'Acid exhaust', SOX: 'Solvent exhaust', SEX: 'Scrubber exhaust', GEX: 'General exhaust' }, mats: { PP: 'PP', SUS304: 'SUS304', FRP: 'FRP', 'Galv.': 'Galvanized' },
+        vMin: 'Min. velocity', vMax: 'Max. velocity', vT: 'Sizing velocity', rough: 'Roughness ε', T: 'Air temperature', alt: 'Altitude', basis: 'Airflow entered as', bases: { act: 'Actual', std: 'Std. 20 °C' }, sf: 'Pressure margin', vOut: 'Discharge velocity', eta: 'Fan total eff.',
+        name: 'Segment name', to: 'Connects to', fan: 'Fan', q: 'Inlet flow', shape: 'Section', shapes: { round: 'Round', rect: 'Rect.' }, D: 'Diameter D', W: 'Width W', H: 'Height H', L: 'Length L', add: 'Add segment', addHint: 'The size follows the sizing velocity. You can edit it in the list', seg: 'Segment', K: 'ΣK', kx: 'Other K', ps: 'Required static', pd: 'Loss',
+        kQ: 'Fan airflow', kSP: 'Fan static pressure', kTP: 'Fan total pressure', kKW: 'Shaft power', kPath: 'Critical path', kChk: 'Checks', kSPs: (a, b) => `${a} mmAq, ${b} inWG`, kTPs: v => `incl. ${v} Pa discharge`, kKWs: m => `Motor ${m} kW`, kNone: 'No segments yet', segN: n => `${n} segments`, kChkV: n => n ? `${n} open` : 'Pass', kChkS: (a, b) => `Velocity ${a}–${b} m/s`,
+        net: 'Network', netSub: 'Press + to add a branch, click a segment to edit. Blue is the critical path', tabs: { seg: 'Segment', sys: 'System', fan: 'Equipment & fan' }, plus: n => `Add a branch upstream of ${n}`, sib: 'Add parallel', up: 'Add upstream', pickSeg: 'Click a segment in the network to edit it here.', sizeM: 'Size', sizes: { a: 'Automatic', m: 'Manual' }, sumQ: 'Total airflow', ownQ: 'Extra inlet on this segment', flowS: (a, b) => `Recommended ${a}–${b} m/s`, fits: 'Fittings', fitAdd: 'Add fitting', noFit: 'No fittings yet', inlet: 'Tool side', more: 'More settings', next: 'Show next', none0: 'Nothing to resolve', fixD: 'Balance with damper', fixA: 'Use automatic size', okMsg: 'Velocity and junction balance are fine', critMsg: 'This segment is on the critical path and sets the fan static pressure',
+        start: 'Start in three steps', st1: 'Choose the exhaust system', st2: 'Add the first tool', st3: 'Press + in the drawing to connect more branches', st3s: 'Sizes, main airflow and fan static pressure follow automatically', stGo: 'Add the first tool', tool: 'Tool', list: 'Segments', resize: 'Resize all', clear: 'Clear', thName: 'Segment / connects to', thQ: 'Inlet / total CMH', thSize: 'Size mm', thL: 'Length m', thK: 'ΣK', thV: 'Velocity m/s', thP: 'Loss Pa', thCum: 'Cumul. Pa', thSt: 'Check', auto: 'Auto', autoT: 'Size from the sizing velocity', edit: 'Fittings & inlet', del: 'Delete', copy: 'Duplicate',
+        empty: '', demo: 'Load example',
+        w: { noQ: 'No airflow', slow: 'Velocity low', fast: 'Velocity high', trans: 'Re < 4000', ar: v => `Aspect ratio ${v}:1, over 4:1` }, ok: 'OK', crit: 'Critical',
+        bal: { damp: (p, k) => `Damper ${p} Pa (K ${k})`, big: (p, k) => `${p} Pa off, reduce size or damper (K ${k})` },
+        loss: 'Critical path losses', lEnd: 'Inlet', lFric: 'Friction', lFit: 'Fittings', lEq: 'Equipment', lSf: 'Margin', lOut: 'Discharge velocity pressure', total: 'Fan static pressure', totalT: 'Fan total pressure', item: 'Item', share: 'Share',
+        eq: 'Equipment losses', eqAdd: 'Add equipment', eqCustom: 'Custom', eqNone: 'No equipment. Fan static pressure excludes abatement', eqSum: 'Total', toFan: 'Go to fan selection',
+        eqN: { aex_wet_scrubber: 'Wet scrubber', aex_venturi: 'Venturi scrubber', aex_filter: 'Mist eliminator', aex_hepa: 'HEPA filter', sox_rto: 'RTO', sox_to: 'Thermal oxidizer', sox_carbon: 'Activated carbon', sox_zeolite: 'Zeolite wheel', sox_condenser: 'Condenser', sex_scrubber: 'Wet scrubber', sex_packed_tower: 'Packed tower', sex_baghouse: 'Bag filter', gex_silencer: 'Silencer', gex_damper: 'Fire damper', gex_heater: 'Air heater', common_flex: 'Flexible joint', common_vcd: 'VCD', common_stack: 'Rain cap' },
+        fit: { hood_plain: 'Hood, plain opening', hood_flange: 'Hood, flanged', hood_bell: 'Hood, bellmouth', elbow90: 'Elbow 90°, R/D 1.5', elbow45: 'Elbow 45°', br30: 'Branch entry 30°', br45: 'Branch entry 45°', tee_br: 'Tee, branch', tee_st: 'Tee, straight', red: 'Reducer', flex: 'Flexible duct', blast: 'Blast gate, open', vcd: 'VCD, open', pneu: 'Pneumatic damper, open', check: 'Check damper' },
+        dTitle: n => `${n}: fittings & inlet`, dHint: 'Put a tee or branch entry on the branch segment. Coefficients use this segment’s velocity pressure.', dPs: 'Suction required at the tool or hood connection, as a positive number. 0 means the hood fitting covers it. Only used where air enters.', done: 'Done', dSum: 'Total ΣK',
+        added: 'Added', removed: 'Deleted, upstream segments moved to the next one', cleared: 'Cleared', undo: 'Undo', loaded: 'Project opened', badFile: 'Cannot open this. Choose a JSON project saved by this tool', dropped: n => `${n} segment(s) had invalid data and were not loaded`, v4: 'Data from the old version loaded as one series run. Edit “Connects to” for parallel branches', errLib: 'The Excel component did not load. Refresh and try again',
+        invalid: f => `Invalid input: ${f}`, vOrder: 'Min. velocity must be below max. velocity',
+        notes: 'Basis of calculation',
+        noteList: [
+            'Branches join mains and run to the fan; a main carries the sum of its upstream flows. Fan static pressure uses the path with the largest cumulative loss. Parallel branches are not added together.',
+            'Friction <code>ΔP = f · L/D · ρV²/2</code> with Haaland’s f in turbulent flow and linear interpolation for Re 2300–4000. Rectangular friction uses the Huebscher diameter at equal airflow; fitting losses use the actual section velocity.',
+            '<code>Fan static = (inlet + friction + fittings + equipment) × (1 + margin)</code>; <code>fan total = fan static + discharge velocity pressure</code>, assuming the fan outlet and discharge velocities are equal.',
+            'A required static Ps converts to a total pressure loss of <code>Ps − ρV²/2</code>. Do not add a hood fitting as well.',
+            'Junction balance: within 5% counts as balanced, within 20% can be trimmed with a damper, and beyond that a smaller duct is advised. K is the coefficient the damper must add.',
+            'Air density follows temperature and altitude, without humidity or process gas composition. Viscosity uses Sutherland’s law.',
+            'Fitting K, equipment losses, roughness and velocity ranges are estimating defaults. Replace them with supplier data before finalising.'
+        ],
+        xS: ['System', 'Segments', 'Losses'], xH: ['Segment', 'Connects to', 'Inlet (CMH)', 'Total flow (CMH)', 'Section', 'Size (mm)', 'Equiv. dia. (mm)', 'Length (m)', 'ΣK', 'Fittings', 'Inlet static (Pa)', 'Velocity (m/s)', 'Vel. pressure (Pa)', 'Re', 'f', 'Friction (Pa/m)', 'Friction (Pa)', 'Fittings (Pa)', 'Segment loss (Pa)', 'Cumulative (Pa)', 'Junction gap (Pa)', 'Critical path', 'Check'], yes: 'Yes', rho: 'Density', mu: 'Viscosity', date: 'Date', motor: 'Motor', file: 'Process_Exhaust',
+        demoN: ['Tool A', 'Tool B', 'Tool C', 'Tool D', 'Submain 1', 'Submain 2', 'Main']
+    }
+};

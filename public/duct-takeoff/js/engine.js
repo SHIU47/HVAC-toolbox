@@ -126,7 +126,8 @@ const Duct = (() => {
             const m = ends + rings * 4 * r[2] / 1000;
             angle = { spec: r[1], m: m * s.qty, kg: m * r[3] * s.qty };
         }
-        const warn = [];
+        const warn = [], au = s.g ? autoGauge(s, c) : gauge;
+        if (gauge > au && (rd || c.basis !== 'sm')) warn.push({ k: 'low', lv: 2, v: au });      // 指定號數比所選依據薄（SMACNA 由下方補強檢核判定）
         // 補強檢核
         let reinf = 0;
         if (!rd) {
@@ -225,6 +226,7 @@ const Duct = (() => {
             const s = { shape: KINDS.includes(o.shape) ? o.shape : 'rect', qty: Number(o.qty), isInsul: !!o.isInsul };
             FIELDS[s.shape].forEach(f => { s[f] = Number(o[f]); });
             if (GAUGES.includes(+o.g)) s.g = +o.g;
+            if (o.note) s.note = String(o.note).slice(0, 40);
             check(s).length ? out.dropped++ : out.segments.push(s);
         });
         return out;
