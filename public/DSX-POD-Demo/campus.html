@@ -26,6 +26,7 @@
       <li>⚠ 貨櫃間距、走道寬、群間距：文件未寫，可在「配置參數」調整。NVIDIA BOD 要求 dry cooler 間距以案場外部 CFD 確認。</li>
       <li>⚠ Storage／CPU POD 台數：文件未寫，預設各 2 台為示意。</li>
       <li>⚠ 光纖路由、配線匯流點、35 kV 變電站與饋線：僅示意走向，非設計。</li>
+      <li>⚠ 變電站（161 kV、主變台數與容量、佈置）與部署動畫的工序、機具、動線、道路：本頁假設，不是施工計畫；吊裝須另做吊重、地耐力與動線計算。</li>
       <li>⚠ GPU 數以每櫃 72 顆計（依 NVL72 命名）：64 × 7 × 72 ＝ 32,256。</li>
       <li>⚠ 同群兩排 POD 鏡像擺放（IT 端朝中間車道、電力貨櫃朝外），為本頁假設。</li>
       <li>非 GPU POD 文件只有單一功率值，三種負載模式下相同。</li>
@@ -70,12 +71,35 @@
   </div>
 </section>
 
+<!-- 施工部署動畫：上方進度數字、下方時間軸 -->
+<section class="dep-stat" id="dep-stat" hidden>
+  <div><b id="ds-pod"></b><span>POD 就位</span></div><div><b id="ds-lift"></b><span>吊次</span></div>
+  <div><b id="ds-sst"></b><span>MW SST 就位</span></div><div><b id="ds-mw"></b><span>MW IT 上線</span></div>
+</section>
+<div class="dep-tag" id="dep-tag" hidden></div>
+<div class="dep-labs" id="dep-labs" aria-hidden="true"></div>
+<aside class="info dep-qty" id="dep-qty" hidden></aside>
+<section class="tour dep" id="deploy" hidden aria-label="施工部署動畫">
+  <div class="tour-top"><span class="tour-n" id="dep-n"></span><h3 id="dep-title"></h3><button class="x" id="dep-close" aria-label="離開部署動畫">×</button></div>
+  <p id="dep-text"></p>
+  <div class="dep-bar"><div class="dep-seg" id="dep-seg" aria-hidden="true"></div><input type="range" id="dep-range" min="0" step="0.05" aria-label="部署時間軸"></div>
+  <div class="row">
+    <button class="pill" id="dep-qbtn" aria-pressed="false" aria-controls="dep-qty">工程量與核算</button>
+    <button class="pill" id="dep-cam" aria-pressed="true" title="拖曳畫面會停止跟拍">跟拍</button>
+    <button class="pill" id="dep-speed" aria-label="播放速度">1×</button>
+    <button class="pill" id="dep-prev">上一階段</button>
+    <button class="pill main" id="dep-play">暫停</button>
+    <button class="pill" id="dep-next">下一階段</button>
+  </div>
+</section>
+
 <div class="tip" id="tip" hidden role="tooltip"><b id="tip-t"></b><span id="tip-b"></span></div>
 
 <!-- 右下：控制 -->
 <div class="panel slim" role="group" aria-label="配置與顯示">
   <div class="row">
     <button class="pill main" id="tour-btn" aria-pressed="false">運作導覽</button>
+    <button class="pill main" id="dep-btn">部署動畫</button>
     <button class="pill danger" id="fail-btn" aria-pressed="false">模擬故障</button>
     <span class="seg2"><button class="pill" id="bird" aria-pressed="true">鳥瞰</button><button class="pill" id="top" aria-pressed="false">俯視</button></span>
   </div>
@@ -100,8 +124,23 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="js/core/util.js"></script>
 <script src="js/equipment/pod_dims.js"></script>
+<script src="js/textures/shell.js"></script>
+<script src="js/materials.js"></script>
 <script src="js/equipment/pod_configs.js"></script>
+<!-- 精細外觀（園區低面數版） -->
+<script src="js/fine/kit.js"></script>
+<script src="js/fine/campus_fine.js"></script>
+<script src="js/fine/vehicles.js"></script>
+<script src="js/fine/machines.js"></script>
+<script src="js/fine/rigging.js"></script>
+<script src="js/fine/site.js"></script>
+<script src="js/fine/substation.js"></script>
+<script src="js/fine/apply.js"></script>
+<script src="js/campus_civil.js"></script>
+<script src="js/campus_sub.js"></script>
+<script src="js/campus_deploy.js"></script>
 <script src="js/campus.js"></script>
 </body>
 </html>

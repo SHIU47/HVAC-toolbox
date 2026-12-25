@@ -16,22 +16,25 @@ renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene();scene.background=new THREE.Color('#050607');scene.fog=new THREE.Fog('#050607',90,320);
 const camera=new THREE.PerspectiveCamera(40,1,0.1,900);
 const controls=new THREE.OrbitControls(camera,canvas);
-controls.enableDamping=true;controls.maxPolarAngle=Math.PI*0.48;controls.minDistance=2.5;controls.maxDistance=200;
+controls.enableDamping=true;controls.maxPolarAngle=Math.PI*0.48;controls.minDistance=1.2;controls.maxDistance=200;
 
-scene.add(new THREE.HemisphereLight('#dfe8f5','#15110c',0.45));
+camera.layers.enable(2);                       // 圖層 2：小細節（見 fine/kit.js）
+scene.environment=DSX.fine.environment(renderer);
+scene.add(new THREE.HemisphereLight('#dfe8f5','#15110c',0.3));
 const key=new THREE.DirectionalLight('#fff3e2',1.0);key.position.set(25,40,30);key.castShadow=true;
-key.shadow.mapSize.set(4096,4096);Object.assign(key.shadow.camera,{left:-60,right:60,top:40,bottom:-40,near:1,far:150});key.shadow.bias=-0.0004;scene.add(key);
+key.shadow.mapSize.set(4096,4096);Object.assign(key.shadow.camera,{left:-60,right:60,top:40,bottom:-40,near:1,far:150});key.shadow.bias=-0.0004;scene.add(key,key.target);
+renderer.shadowMap.autoUpdate=false;          // 陰影只在畫面內容有變時重算（見 tick）
 const fill=new THREE.DirectionalLight('#9cc7ff',0.4);fill.position.set(-20,12,-15);scene.add(fill);
 
 // ---------- 地板：黑色拋光地磚＋即時鏡面反射 ----------
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(800,800),new THREE.MeshStandardMaterial({color:'#030304',roughness:1,metalness:0}));
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(800,800),new THREE.MeshStandardMaterial({color:'#030304',roughness:1,metalness:0,envMapIntensity:0}));
 ground.rotation.x=-Math.PI/2;ground.position.y=-0.03;ground.receiveShadow=true;scene.add(ground);
 const texTile=tex(512,512,(g,w,h)=>{
   for(let i=0;i<4;i++)for(let j=0;j<4;j++){const v=8+Math.floor(Math.random()*5);g.fillStyle=`rgb(${v},${v+1},${v+3})`;g.fillRect(i*128,j*128,128,128);
     for(let k=0;k<260;k++){const a=Math.random()*0.05;g.fillStyle=`rgba(255,255,255,${a})`;g.fillRect(i*128+Math.random()*128,j*128+Math.random()*128,1,1);}}
   g.fillStyle='#17191d';for(let i=0;i<=4;i++){g.fillRect(i*128-1,0,2,h);g.fillRect(0,i*128-1,w,2);}});
 texTile.wrapS=texTile.wrapT=THREE.RepeatWrapping;texTile.repeat.set(800/4.8,800/4.8);
-const floor=new THREE.Mesh(new THREE.PlaneGeometry(800,800),new THREE.MeshStandardMaterial({map:texTile,color:'#ffffff',roughness:.66,metalness:.12,transparent:true,opacity:.86}));
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(800,800),new THREE.MeshStandardMaterial({map:texTile,color:'#ffffff',roughness:.66,metalness:.12,envMapIntensity:0,transparent:true,opacity:.86}));
 floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
 if(THREE.Reflector){const dpr=Math.min(devicePixelRatio,2);
   const mirror=new THREE.Reflector(new THREE.PlaneGeometry(110,60),{textureWidth:Math.round(innerWidth*dpr*0.5),textureHeight:Math.round(innerHeight*dpr*0.5),color:0x50545a});
@@ -52,6 +55,7 @@ const pods=ORDER.map((type,i)=>{
   pod.busbar.add(flow);
   // 每台自己的檢視狀態
   pod.state={doorsOpen:true,explodeGoal:0,explodeK:0,enabled:new Set(['structure','shell','rack','floor','piping','cabling','cooler','power'])};
+  pod.fine=DSX.fine.apply(pod);flow.layers.set(0);
   pod.flow=flow;pod.index=i;pod.type=type;
   return pod;
 });
@@ -120,11 +124,17 @@ function viewGoal(){
 }
 const GROUPS={shell:['structure','shell'],rack:['rack'],floor:['floor','piping','cabling'],cooler:['cooler'],power:['power']};
 const CTRL_IDS=['doors','assemble','explode'];
+// 陰影範圍：全景涵蓋六台；選中一台時縮到該台，陰影較清楚
+let shadowDirty=4;
+function fitShadow(){const c=key.shadow.camera,o=sel<0?{x:0,z:0}:pods[sel].group.position,s=sel<0?[60,40,1,150]:[21,15,10,120];
+  key.target.position.set(o.x-(sel<0?0:4),0,o.z);key.position.set(key.target.position.x+25,40,o.z+30);
+  Object.assign(c,{left:-s[0],right:s[0],top:s[1],bottom:-s[1],near:s[2],far:s[3]});c.updateProjectionMatrix();shadowDirty=4;}
 function select(i){
   sel=i;autoCam=true;
   pods.forEach((p,idx)=>{p.label.classList.toggle('on',p.index===i);rosterCards[idx].classList.toggle('on',p.index===i);});
   // 選後排時，隱藏正前方同一欄的 POD（否則會擋住鏡頭）
-  pods.forEach(p=>{const blk=i>=0&&p.index!==i&&p.index%3===i%3&&p.group.position.z>pods[i].group.position.z;p.group.visible=!blk;p.label.hidden=blk;});
+  pods.forEach(p=>{const blk=i>=0&&p.index!==i&&p.index%3===i%3&&p.group.position.z>pods[i].group.position.z;p.group.visible=!blk;p.label.hidden=blk;p.fine.setNear(p.index===i);});
+  fitShadow();
   const has=i>=0;
   CTRL_IDS.forEach(id=>$(id).disabled=!has);document.querySelectorAll('[data-group]').forEach(cb=>cb.disabled=!has);
   $('overview').disabled=!has;$('hint').hidden=has;$('info').hidden=!has;
@@ -179,7 +189,7 @@ aidc.addEventListener('click',e=>{if(e.target===aidc)openAidc(false);});
 // ---------- 控制 ----------
 const cur=()=>sel>=0?pods[sel]:null;
 document.querySelectorAll('[data-group]').forEach(cb=>cb.addEventListener('change',()=>{const p=cur();if(!p)return;
-  GROUPS[cb.dataset.group].forEach(c=>cb.checked?p.state.enabled.add(c):p.state.enabled.delete(c));}));
+  GROUPS[cb.dataset.group].forEach(c=>cb.checked?p.state.enabled.add(c):p.state.enabled.delete(c));shadowDirty=4;}));
 $('doors').addEventListener('click',()=>{const p=cur();if(!p)return;const s=p.state;s.doorsOpen=!s.doorsOpen;
   $('doors').textContent=s.doorsOpen?'關門':'開門';$('doors').setAttribute('aria-pressed',s.doorsOpen);});
 $('explode').addEventListener('input',e=>{const p=cur();if(!p)return;p.state.explodeGoal=e.target.value/100;$('explode-val').textContent=e.target.value+'%';autoCam=true;});
@@ -190,7 +200,8 @@ let xray=false;
 $('xray').addEventListener('click',()=>{xray=!xray;$('xray').setAttribute('aria-pressed',xray);});
 controls.addEventListener('start',()=>{autoCam=false;});
 // 點模型選取：按下與放開的位置差不到 5 px 才算點擊（避免拖曳旋轉時誤選）
-const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();let downAt=null;
+const ray=new THREE.Raycaster();ray.layers.set(1);   // 點選用原零件（圖層 1）
+const ndc=new THREE.Vector2();let downAt=null;
 canvas.addEventListener('pointerdown',e=>{downAt=[e.clientX,e.clientY];});
 canvas.addEventListener('pointerup',e=>{if(!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5)return;
   ndc.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(ndc,camera);
@@ -224,20 +235,22 @@ let last=performance.now(),time=0;
 function tick(now){
   const dt=Math.min(0.25,(now-last)/1000);last=now;time+=dt;
   pods.forEach(p=>{const s=p.state;
+    if(Math.abs(s.explodeGoal-s.explodeK)>1e-4)shadowDirty=2;
     s.explodeK+=(s.explodeGoal-s.explodeK)*Math.min(1,dt*5);
     E.explodePOD(p,s.explodeK,d=>s.enabled.has(d.cat));E.explodePOD(p,0,d=>!s.enabled.has(d.cat));
-    p.doors.forEach((d,i)=>{const g=s.doorsOpen?-1.72*d.userData.dir:0;d.rotation.y+=(g-d.rotation.y)*Math.min(1,dt*(3+i*0.25));});
-    p.fans.forEach((f,i)=>{f.rotation.y+=dt*(9+i%3);});
-    for(let i=0;i<FLOW;i++){const u=((i/FLOW)+time*0.35)%1;dummy.position.set(-busLen/2+busLen*u,0.42,0);dummy.updateMatrix();p.flow.setMatrixAt(i,dummy.matrix);}
+    p.doors.forEach((d,i)=>{const g=s.doorsOpen?-1.72*d.userData.dir:0;if(Math.abs(g-d.rotation.y)>1e-3)shadowDirty=2;d.rotation.y+=(g-d.rotation.y)*Math.min(1,dt*(3+i*0.25));});
+    p.fans.forEach((f,i)=>{f.rotation.y+=dt*(9+i%3);});p.fine.tick();
+    for(let i=0;i<FLOW;i++){const u=((i/FLOW)+time*0.35)%1;dummy.position.set(-busLen/2+busLen*u,0.07,0);dummy.updateMatrix();p.flow.setMatrixAt(i,dummy.matrix);}
     p.flow.instanceMatrix.needsUpdate=true;});
   // 透視：外殼材質（所有 POD 共用 shellMats）
   const op=xray?0.12:1;DSX.mat.shellMats.forEach(m=>{m.opacity+=(op-m.opacity)*0.12;m.depthWrite=m.opacity>0.9;});
   // 鏡頭跟隨：依時間內插（約 0.5 秒到位），不受畫面更新率影響
   if(autoCam){viewGoal();const a=1-Math.exp(-dt*5);camera.position.lerp(camGoal.p,a);controls.target.lerp(camGoal.t,a);}
+  if(shadowDirty>0){shadowDirty--;renderer.shadowMap.needsUpdate=true;}
   controls.update();renderer.render(scene,camera);placeLabels();updateHover();requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
 // 給除錯／截圖工具用
-window.DSXViewer={scene,camera,controls,pods,select,setExplode:k=>{const p=cur();if(p){p.state.explodeGoal=p.state.explodeK=clamp(k);}},
+window.DSXViewer={renderer,scene,camera,controls,pods,select,setExplode:k=>{const p=cur();if(p){p.state.explodeGoal=p.state.explodeK=clamp(k);shadowDirty=4;}},
   setXray:on=>{xray=on;$('xray').setAttribute('aria-pressed',on);}};
 })();

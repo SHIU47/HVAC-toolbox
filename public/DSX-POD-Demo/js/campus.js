@@ -34,13 +34,14 @@ const P={storage:2,cpu:2,side:3,aisle:8,gap:15};
 const canvas=document.getElementById('scene');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.outputEncoding=THREE.sRGBEncoding;
-renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.shadowMap.enabled=true;renderer.shadowMap.autoUpdate=false;let shadowSig='';
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene();scene.background=new THREE.Color('#06080a');scene.fog=new THREE.Fog('#06080a',300,900);
 const camera=new THREE.PerspectiveCamera(40,1,0.5,2000);
 const controls=new THREE.OrbitControls(camera,canvas);controls.enableDamping=true;controls.maxPolarAngle=Math.PI*0.49;controls.maxDistance=700;
-scene.add(new THREE.HemisphereLight('#dfe8f5','#15110c',0.55));
+const hemi=new THREE.HemisphereLight('#dfe8f5','#15110c',0.55);scene.add(hemi);
 const sun=new THREE.DirectionalLight('#fff3e2',0.95);sun.position.set(80,140,100);sun.castShadow=true;sun.shadow.mapSize.set(4096,4096);
-Object.assign(sun.shadow.camera,{left:-140,right:140,top:140,bottom:-140,near:10,far:450});sun.shadow.bias=-0.0005;scene.add(sun);
+Object.assign(sun.shadow.camera,{left:-160,right:160,top:160,bottom:-160,near:10,far:480});sun.shadow.bias=-0.0005;scene.add(sun);
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(2000,2000),new THREE.MeshStandardMaterial({color:'#050608',roughness:.95}));
 ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
 
@@ -67,7 +68,7 @@ const fanTex=ctex(1024,256,(g,w,h)=>{g.fillStyle='#8a9098';g.fillRect(0,0,w,h);
     g.strokeStyle='#666c74';g.lineWidth=3;for(let a=0;a<4;a++){g.beginPath();g.moveTo(cx,cy);g.lineTo(cx+40*Math.cos(a*1.57+.4),cy+40*Math.sin(a*1.57+.4));g.stroke();}}});
 const fanGlow=ctex(1024,256,(g,w,h)=>{g.fillStyle='#000';g.fillRect(0,0,w,h);
   for(let r=0;r<2;r++)for(let k=0;k<10;k++){const cx=w/20+k*w/10,cy=h/4+r*h/2,gr=g.createRadialGradient(cx,cy,4,cx,cy,46);
-    gr.addColorStop(0,'#fff');gr.addColorStop(1,'#000');g.fillStyle=gr;g.beginPath();g.arc(cx,cy,46,0,7);g.fill();}});
+    gr.addColorStop(0,'#fff');gr.addColorStop(0.75,'#ddd');gr.addColorStop(1,'#000');g.fillStyle=gr;g.beginPath();g.arc(cx,cy,46,0,7);g.fill();}});
 const CDU_TOP={},CDU_MAT={};
 const cduSideGray=plain('#7d848c'),cduBottom=plain('#5b6169');
 Object.keys(TYPES).forEach(ty=>{CDU_TOP[ty]=new THREE.MeshStandardMaterial({map:fanTex,emissiveMap:fanGlow,emissive:'#ff6a1a',emissiveIntensity:0,roughness:.6,metalness:.3});
@@ -78,6 +79,12 @@ const sstSide=new THREE.MeshStandardMaterial({map:ctex(512,220,(g,w,h)=>{g.fillS
 const SST_MAT=[plain('#bfc3c8'),plain('#bfc3c8'),plain('#d4d7db'),plain('#bfc3c8'),sstSide,sstSide];
 const busM=new THREE.MeshStandardMaterial({color:'#3a3f46',roughness:.6,metalness:.2,emissive:'#ffb020',emissiveIntensity:0});
 const G40=new THREE.BoxGeometry(L40,H40,W),G20=new THREE.BoxGeometry(L20,H20,W),GBUS=new THREE.BoxGeometry(BUS,0.3,0.8);
+// 精細外觀（js/fine/campus_fine.js）：CDU、母線方塊改到圖層 1（只供點選），畫面顯示疊上去的細部；CDU 頂蓋板沿用排熱發光材質
+DSX.fine.mats.o.envMap=DSX.fine.environment(renderer);
+const GLID=new THREE.BoxGeometry(L40-1.3,0.06,W-0.12);
+function refine(it,cdu,sst,bus){const K=DSX.fine.campus;[cdu,bus].forEach(m=>{m.layers.set(1);m.castShadow=false;});
+  it.add(K.it());sst.add(K.sst());bus.add(K.bus());cdu.add(K.cdu());
+  const lid=new THREE.Mesh(GLID,cdu.material);lid.position.set(-0.5,H40/2-0.09,0);lid.castShadow=true;lid.raycast=()=>{};cdu.add(lid);}
 
 // 線材：地面帶狀（E/W 綠、N/S 藍、電力黃）；呼吸燈在 tick 改顏色亮度。選中 POD 的線換亮色；故障時通往 Core A 的線變暗紅
 const bm=c=>new THREE.MeshBasicMaterial({color:c,toneMapped:false});
@@ -89,7 +96,7 @@ const LM_DEAD=bm('#4a1512');
 const LW={ew:0.45,ns:0.45,power:0.6},LY={ew:0.06,ns:0.12,power:0.03};
 
 // ---------- 建立園區 ----------
-let campus=null,pods=[],lines={ew:[],ns:[],power:[]},zones=[],coolers=[],labels=[],extent={w:0,d:0},layout={};
+let deploy=null,campus=null,site=null,pods=[],lines={ew:[],ns:[],power:[]},zones=[],coolers=[],labels=[],extent={w:0,d:0},layout={};
 const v=(x,y,z)=>new THREE.Vector3(x,y,z);
 function mkLine(pts,kind,host,opt){const l=new THREE.Group();l.userData.kind=kind;l.userData.to=opt&&opt.to||null;
   for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);if(len<0.01)continue;
@@ -104,6 +111,7 @@ function mkPOD(type,x,z,mirror,info){
   const sst=new THREE.Mesh(G20,SST_MAT);sst.position.set(SST_X,H20/2,0);
   const bus=new THREE.Mesh(GBUS,busM);bus.position.set(SST_X+L20/2+BUS/2,0.15,0);
   [it,cdu,sst,bus].forEach(m=>{m.castShadow=m.receiveShadow=true;g.add(m);});
+  refine(it,cdu,sst,bus);
   campus.add(g);g.updateMatrixWorld(true);
   const s=mirror?-1:1;
   const pod=Object.assign({type,group:g,it,lines:[],s,inner:v(x+s*U/2,0,z),outer:v(x-s*U/2,0,z)},info);
@@ -116,7 +124,8 @@ function mkZone(x0,x1,z0,z1,color,text){
   campus.add(m,e);zones.push(m,e);if(text)labels.push({text,pos:v(x0+8,0,z0),cls:'zone',color});}
 
 function build(){
-  if(campus){scene.remove(campus);campus.traverse(o=>{if(o.geometry&&![G40,G20,GBUS].includes(o.geometry))o.geometry.dispose();});}
+  if(deploy&&deploy.active)deploy.stop();
+  if(campus){scene.remove(campus);campus.traverse(o=>{if(o.geometry&&![G40,G20,GBUS,GLID].includes(o.geometry)&&!o.userData.fine)o.geometry.dispose();});}
   campus=new THREE.Group();scene.add(campus);pods=[];lines={ew:[],ns:[],power:[]};zones=[];coolers=[];labels=[];
   const pitch=W+P.side,GD=8*pitch+W,GW=2*U+P.aisle;          // 一群：兩排 × 9 位
   const gx=GW/2+P.gap+U/2,gz=GD/2+P.gap/2;                   // 群中心
@@ -130,7 +139,7 @@ function build(){
   mkZone(-U/2-3,U/2+3,zA-W/2-3,zB+W/2+3,'#7fb6ff',null);labels.push({text:'核心區',pos:v(0,0,zA/2),cls:'zone',color:'#7fb6ff'});
   ns.forEach(n=>labels.push({text:n.core==='A'?'Core A':'Core B',pos:v(0,H40*2+1,n.group.position.z),cls:'pod',core:n.core}));
   // 4 個運算群
-  let gpuNo=0;const groups=[];
+  let gpuNo=0;const groups=[],vaults=[];
   [[-gx,-gz],[gx,-gz],[-gx,gz],[gx,gz]].forEach(([cx,cz],gi)=>{
     const ax=cx-(U/2+P.aisle/2),bx=cx+(U/2+P.aisle/2),hub=v(cx,0,cz),yE=0.25,yN=0.4;
     const laneE=cx-1.2,laneN=cx+1.2,members=[];
@@ -147,7 +156,7 @@ function build(){
       const l=mkLine([v(laneE,yE,cz),v(laneE,yE,zc),v(lxE,yE,zc),v(lxE,yE,ze),v(sxE*U/2,yE,ze)],'ew',e);members.forEach(m=>m.lines.push(l));});
     // 光纖匯流點（右排第 5 位，⚠ 示意）
     const vault=new THREE.Mesh(new THREE.CylinderGeometry(1.2,1.2,0.5,20),new THREE.MeshStandardMaterial({color:'#7fb6ff',emissive:'#1d3a66',roughness:.4}));
-    vault.position.set(cx,0.25,cz);campus.add(vault);
+    vault.position.set(cx,0.25,cz);campus.add(vault);vaults.push(vault);
     // 匯流點 → 核心區 A／B（N/S＋OOB trunk）
     const sx=Math.sign(cx),lx=sx*laneX;
     [['A',zA],['B',zB]].forEach(([c,zt])=>mkLine([v(cx,0.5,cz),v(cx,0.5,0),v(lx,0.5,0),v(lx,0.5,zt),v(sx*U/2,0.5,zt)],'ns',null,{to:c}));
@@ -157,10 +166,12 @@ function build(){
   // Storage／CPU → A／B
   pods.filter(p=>p.type==='storage'||p.type==='cpu'||p.type==='ew').forEach(p=>{const z=p.group.position.z;
     [['A',zA],['B',zB]].forEach(([c,zt])=>mkLine([v(U/2,0.5,z),v(laneX,0.5,z),v(laneX,0.5,zt),v(U/2,0.5,zt)],'ns',p,{to:c}));});
-  // 35 kV 電力（⚠ 示意）：北側變電站 → 各排電力貨櫃外側饋線 → 每台 SST
-  const zSub=zA-W/2-30,sub=new THREE.Mesh(new THREE.BoxGeometry(40,7,14),new THREE.MeshStandardMaterial({color:'#4a4f57',roughness:.7,emissive:'#ffb020',emissiveIntensity:0}));
-  sub.position.set(0,3.5,zSub);sub.castShadow=true;campus.add(sub);
-  labels.push({text:'35 kV 變電站 ⚠',pos:v(0,8,zSub),cls:'zone',color:'#f2c23a'});
+  // 永久工程與 35 kV 電力（⚠ 示意，見 fine/site.js）：北側變電站 → 各排電力貨櫃外側饋線 → 每台 SST
+  // 環路離 POD 區 38 m：退後吊裝時，最後一排的吊車與板車站在環路內側，且板車留有兩個 11 m 半徑轉彎的長度
+  const RZ=gz+GD/2+38,RX=gx+GW/2+11,zSub=-(RZ+16),nTx=DSX.site.txCount(pods.length);
+  site=DSX.site.build(campus,pods,{RX,RZ,lane:laneX,acc:RZ+170,zSub,nTx,subHw:nTx*8+8},{IT_X,SST_X});
+  const sub=site.sub.wires;
+  labels.push({text:'161/35 kV 變電站 ⚠',pos:v(0,15,zSub-20),cls:'zone',color:'#f2c23a'});
   const feeders=new Map();
   pods.forEach(p=>{const s=Math.sign(p.outer.x-p.inner.x),fx=p.outer.x+s*1.5;const key=fx.toFixed(2);
     if(!feeders.has(key))feeders.set(key,{x:fx,zs:[]});feeders.get(key).zs.push(p.group.position.z);
@@ -169,7 +180,7 @@ function build(){
   // 範圍
   const xs=pods.flatMap(p=>[p.inner.x,p.outer.x]),zs=pods.map(p=>p.group.position.z);
   extent={w:Math.max(...xs)-Math.min(...xs),d:Math.max(...zs)-Math.min(...zs)+W};
-  layout={groups,zA,zB,zSub,sub,gx,gz};
+  layout={vaults,RX,RZ,laneX,groups,zA,zB,zSub,sub,gx,gz,feeders:[...feeders.values()],pitch};
   applyLayers();renderStats();renderLabels();pick(null);setFail(failA);
 }
 
@@ -189,7 +200,7 @@ function updateBreath(time){
     CDU_TOP[ty].emissiveIntensity=heatOn?load*(0.2+0.8*breath(time,3.6/(0.6+load*0.6))):0;});
   // 電力：變電站、母線
   const pw=(on('power')&&!focusKind)||focusKind==='power';
-  layout.sub.material.emissiveIntensity=pw?0.12+0.35*breath(time,3.2):0;busM.emissiveIntensity=pw?0.7*breath(time,3.2,0.3):0;
+  layout.sub.material.emissiveIntensity=pw?0.4+0.9*breath(time,3.2):0;busM.emissiveIntensity=pw?0.7*breath(time,3.2,0.3):0;
   failM.emissiveIntensity=0.25+0.75*breath(time,0.9);
 }
 
@@ -243,11 +254,12 @@ function pick(p,fly){
   $('pick-x').addEventListener('click',()=>pick(null));
   if(fly){const o=p.group.position;flyTo(v(o.x+22,15,o.z+32),v(o.x,2,o.z));}
 }
-const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();let downAt=null,hoverEv=null;
-const hitPod=e=>{ndc.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(ndc,camera);
+const ray=new THREE.Raycaster();ray.layers.enable(1);
+const ndc=new THREE.Vector2();let downAt=null,hoverEv=null;
+const hitPod=e=>{if(deploy.active)return null;ndc.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(ndc,camera);
   const h=ray.intersectObjects(pods.map(p=>p.group),true).find(h=>h.object.visible);return h?h.object.userData.pod:null;};
 canvas.addEventListener('pointerdown',e=>{downAt=[e.clientX,e.clientY];});
-canvas.addEventListener('pointerup',e=>{if(!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5)return;const p=hitPod(e);pick(p,!!p);});
+canvas.addEventListener('pointerup',e=>{if(!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5)return;if(deploy.active)return;const p=hitPod(e);pick(p,!!p);});
 canvas.addEventListener('pointermove',e=>{hoverEv=e;});
 canvas.addEventListener('pointerleave',()=>{hoverEv=null;setHover(null);});
 const tip=$('tip');
@@ -292,7 +304,7 @@ function placeLabels(){labels.forEach(l=>{_v.copy(l.pos);_v.project(camera);cons
 // ---------- 鏡頭 ----------
 let mode='bird',autoCam=true;const goal={p:new THREE.Vector3(),t:new THREE.Vector3()};
 function camGoal(){if(mode==='custom')return;const r=Math.max(extent.w,extent.d),tf=Math.tan(camera.fov*Math.PI/360);
-  if(mode==='top'){const h=Math.max((extent.d+70)/2/tf,(extent.w+20)/2/(tf*camera.aspect));goal.p.set(0,h,0.01);goal.t.set(0,0,-12);}else{goal.p.set(r*0.5,r*0.62,r*0.85);goal.t.set(0,0,8);}}
+  if(mode==='top'){const h=Math.max((extent.d+70)/2/tf,(extent.w+20)/2/(tf*camera.aspect));goal.p.set(0,h*1.15,-19.99);goal.t.set(0,0,-20);}else{goal.p.set(r*0.5,r*0.62,r*0.85);goal.t.set(0,0,-6);}}
 function setMode(m){mode=m;autoCam=true;$('bird').setAttribute('aria-pressed',m==='bird');$('top').setAttribute('aria-pressed',m==='top');}
 function flyTo(p,t){goal.p.copy(p);goal.t.copy(t);setMode('custom');}
 $('bird').addEventListener('click',()=>setMode('bird'));$('top').addEventListener('click',()=>setMode('top'));
@@ -314,8 +326,8 @@ function steps(){
       cam:[v(55,75,95),v(0,0,0)],focus:'ew'},
     {t:'核心區與 N/S 網路（藍）',x:`對外、儲存、控制、管理流量：各 POD 經群內匯流點送到 N/S Core A 與 B（HA，北、南兩端分開放）。Storage、CPU POD 也接到這裡。可按「模擬故障」看 HA 切換。（p34、p35）`,
       cam:[v(75,120,115),v(0,0,0)],focus:'ns'},
-    {t:'供電（黃）',x:`35 kV 中壓 → 每台 POD 一台 SST 電力貨櫃（1:1）→ 800 VDC 母線 → IT 貨櫃。${n} 台 × 2.5 MW ＝ ${fmt(n*SST_MW)} MW 額定容量。變電站與饋線為 ⚠ 示意。（p11、p13）`,
-      cam:[v(70,90,layout.zSub+160),v(0,0,layout.zSub+40)],focus:'power'},
+    {t:'供電（黃）',x:`35 kV 中壓 → 每台 POD 一台 SST 電力貨櫃（1:1）→ 800 VDC 母線 → IT 貨櫃。${n} 台 × 2.5 MW ＝ ${fmt(n*SST_MW)} MW 額定容量。變電站為 ⚠ 假設：161 kV 兩回線進站，主變 ${site.sub.nTx} 台 × ${DSX.site.TX_MVA} MVA（N+1，停一台仍可供全部 SST 額定容量，功因 ${DSX.site.PF}）。（p11、p13）`,
+      cam:[v(62,46,layout.zSub+78),v(0,2,layout.zSub-8)],focus:'power'},
     {t:'排熱（每台 POD 各自散熱）',x:`PG35、50 °C 進水，晶片熱由上層 Dry Cooler 直接排到外氣，不需冰水主機和冷卻水塔，幾乎不耗水。CDU 頂面橘光越亮代表負載越大。⚠ 排熱回流與間距須做案場外部 CFD。（p11、p46）`,
       cam:[v(g4.cx+35,32,g4.cz+60),v(g4.cx,6,g4.cz)],focus:'heat'},
     {t:'總容量',x:`${n} 台 POD：IT 負載 ${(itKw(0)/1000).toFixed(1)} MW（MaxP）／${(itKw(1)/1000).toFixed(1)}（MaxQ）／${(itKw(2)/1000).toFixed(1)}（MaxLPS）；SST 容量 ${fmt(n*SST_MW)} MW；散熱容量 ${fmt(n*CDU_MW)} MW；GPU ${fmt((cnt.gpu||0)*GPU_PER_POD)}。場站總用電 ＝ IT × PUE，文件未提供 PUE。`,
@@ -339,15 +351,22 @@ addEventListener('keydown',e=>{if(e.key==='Escape'){if(tourIdx>=0)endTour();else
   if(tourIdx>=0&&e.key==='ArrowRight')$('tour-next').click();if(tourIdx>=0&&e.key==='ArrowLeft'&&tourIdx>0)$('tour-prev').click();});
 
 // ---------- 主迴圈 ----------
+// 施工部署動畫（js/campus_deploy.js）
+deploy=DSX.deploy({scene,campus:()=>campus,ground,sun,hemi,controls,camera,goal,dims:{L40,H40,W,L20,H20,BUS,U,IT_X,SST_X},SST_MW,
+  get site(){return site;},get pods(){return pods;},get lines(){return lines;},get zones(){return zones;},get layout(){return layout;},
+  busM,CDU_TOP,typeName:t=>TYPES[t].name,podKw:p=>kwOf(p.type),setCam(f){mode='custom';autoCam=f;},get follow(){return autoCam;},
+  prepare(){if(tourIdx>=0)endTour();if(failA)setFail(false);pick(null);setHover(null);},
+  restore(){applyLayers();renderer.shadowMap.needsUpdate=true;setMode('bird');}});
 build();camGoal();camera.position.copy(goal.p);controls.target.copy(goal.t);
 let last=performance.now(),time=0;
 function tick(now){const dt=Math.min(.1,(now-last)/1000);last=now;time+=dt;
   if(autoCam){camGoal();const a=1-Math.exp(-dt*3);camera.position.lerp(goal.p,a);controls.target.lerp(goal.t,a);}
-  updateBreath(time);
+  updateBreath(time);if(deploy.active&&deploy.tick(dt))renderer.shadowMap.needsUpdate=true;
   if(tourIdx>=0&&tourPlay){tourT+=dt;$('tour-prog').style.width=Math.min(100,tourT/TOUR_SEC*100)+'%';
     if(tourT>TOUR_SEC){if(tourIdx>=steps().length-1)setPlay(false);else showStep(tourIdx+1);}}
+  const sig=campus.uuid+(coolers[0]&&coolers[0].visible);if(sig!==shadowSig){shadowSig=sig;renderer.shadowMap.needsUpdate=true;}   // 園區靜止，陰影只在重排／開關圖層時重算
   controls.update();renderer.render(scene,camera);placeLabels();updateHover();requestAnimationFrame(tick);}
 requestAnimationFrame(tick);
-window.DSXCampus={scene,camera,get pods(){return pods;},build,pick,setMode,setLoad,setFail,showStep,endTour,P,itKw,
+window.DSXCampus={scene,camera,deploy,get pods(){return pods;},build,pick,setMode,setLoad,setFail,showStep,endTour,P,itKw,
   look:(p,t)=>{autoCam=false;camera.position.copy(p);controls.target.copy(t);}};
 })();
